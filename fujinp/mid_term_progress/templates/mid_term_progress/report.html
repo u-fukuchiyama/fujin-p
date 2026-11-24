@@ -355,14 +355,51 @@
         }
         .btn-return:hover { background: #c0392b; color: #fff; }
 
+    /* ── トップ画面からの直接編集（編集者以上） ── */
+    .view-edit-pen{display:inline-block;margin-left:6px;padding:0 4px;font-size:0.8rem;line-height:1.4;
+        background:#eef2ff;border:1px solid #c7d2fe;border-radius:5px;cursor:pointer;color:#4338ca;}
+    .view-edit-pen:hover{background:#e0e7ff;}
+    .ve-backdrop{display:none;position:fixed;inset:0;background:rgba(15,23,42,.45);z-index:3000;}
+    .ve-backdrop.open{display:block;}
+    .ve-modal{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);z-index:3001;
+        background:#fff;border-radius:12px;box-shadow:0 10px 40px rgba(0,0,0,.3);
+        width:min(900px,94vw);max-height:88vh;display:none;flex-direction:column;}
+    .ve-modal.open{display:flex;}
+    .ve-head{padding:14px 20px;border-bottom:1px solid #e5e7eb;display:flex;align-items:center;gap:10px;}
+    .ve-head h3{flex:1;font-size:1rem;color:#1e293b;margin:0;}
+    .ve-head .ve-x{border:none;background:#f1f5f9;border-radius:6px;padding:4px 10px;cursor:pointer;font-size:1rem;}
+    .ve-body{padding:14px 20px;overflow-y:auto;}
+    .ve-foot{padding:12px 20px;border-top:1px solid #e5e7eb;display:flex;justify-content:flex-end;gap:10px;}
+    .ve-btn{padding:7px 18px;border:none;border-radius:7px;cursor:pointer;font-size:0.9rem;}
+    .ve-btn.save{background:#1e3a5f;color:#fff;}
+    .ve-btn.cancel{background:#e2e8f0;color:#334155;}
+    .ve-btn:disabled{opacity:.5;cursor:default;}
+    .ve-item{border:1px solid #e5e7eb;border-radius:9px;padding:12px;margin-bottom:14px;}
+    .ve-item-hd{font-size:0.82rem;color:#64748b;margin-bottom:6px;font-weight:600;}
+    .ve-item textarea{width:100%;box-sizing:border-box;min-height:150px;padding:9px;border:1px solid #cbd5e1;
+        border-radius:7px;font-family:inherit;font-size:0.9rem;line-height:1.6;resize:vertical;}
+    .ve-item.saved{border-color:#86efac;background:#f0fdf4;}
+    .ve-item.conflict{border-color:#fca5a5;background:#fef2f2;}
+    .ve-status{font-size:0.8rem;margin-top:6px;min-height:1.2em;}
+    .ve-status.ok{color:#16a34a;}
+    .ve-status.warn{color:#b91c1c;font-weight:600;}
+    .ve-conflict-box{margin-top:8px;border:1px dashed #fca5a5;border-radius:7px;padding:8px;background:#fff;}
+    .ve-conflict-box .lbl{font-size:0.76rem;color:#b91c1c;font-weight:700;margin-bottom:4px;}
+    .ve-conflict-box .latest{font-size:0.84rem;white-space:pre-wrap;color:#1e293b;background:#f8fafc;
+        border:1px solid #e5e7eb;border-radius:6px;padding:7px;max-height:180px;overflow:auto;}
+    .ve-conflict-box .mine{font-size:0.8rem;color:#64748b;margin-top:6px;white-space:pre-wrap;
+        border-left:3px solid #cbd5e1;padding-left:8px;}
+    .ve-hint{font-size:0.78rem;color:#64748b;margin-bottom:10px;line-height:1.5;}
     </style>
 </head>
 {% macro cmt_box(cs) %}{% for c in cs %}<div class="cmt-box"><span class="cmt-lbl">💬 {{ c.label }}</span>{{ md_to_html(c.text)|safe }}</div>{% endfor %}{% endmacro %}
+{# 編集者以上のときだけ出す鉛筆ボタン。targets は [{table,id,field,updated_at,text,detail_no?}, ...] #}
+{% macro edit_pen(label, targets) %}{% if can_upload and targets %}<button type="button" class="view-edit-pen" title="{{ label }}を編集" data-label="{{ label }}" data-targets='{{ targets|tojson }}'>✏️</button>{% endif %}{% endmacro %}
 {% macro eval_rows(yr, evs) %}{% for ev in evs %}
 <tr class="eval-row">
     <td class="no-cell"><span class="m-year">{{ yr }}年度</span>評価{% if ev.no_label %}<br>{{ ev.no_label }}{% endif %}</td>
-    <td><span class="cell-label">大学の自己評価</span><span class="ev-lbl">自己評価</span>{% if ev.self_eval is not none %}<span class="ev-sc">{{ ev.self_eval }}</span>{% else %}<span class="empty-cell">－</span>{% endif %}{% if ev.drafting and ev.committee_eval is none %}<span class="ev-st">とりまとめ中</span>{% endif %}{% if ev.self_reason %}<div class="cell-content">{{ md_to_html(ev.self_reason)|safe }}</div>{% endif %}</td>
-    <td><span class="cell-label">評価委員会の評価</span><span class="ev-lbl">評価委員会</span>{% if ev.committee_eval is not none %}<span class="ev-sc com">{{ ev.committee_eval }}</span>{% else %}<span class="empty-cell">－</span>{% endif %}{% if ev.committee_comment %}<div class="cell-content">{{ md_to_html(ev.committee_comment)|safe }}</div>{% endif %}</td>
+    <td><span class="cell-label">大学の自己評価</span><span class="ev-lbl">自己評価</span>{% if ev.self_eval is not none %}<span class="ev-sc">{{ ev.self_eval }}</span>{% else %}<span class="empty-cell">－</span>{% endif %}{% if ev.drafting and ev.committee_eval is none %}<span class="ev-st">とりまとめ中</span>{% endif %}{{ edit_pen('自己評価の理由', [ev.edit_self] if ev.edit_self else []) }}{% if ev.self_reason %}<div class="cell-content">{{ md_to_html(ev.self_reason)|safe }}</div>{% endif %}</td>
+    <td><span class="cell-label">評価委員会の評価</span><span class="ev-lbl">評価委員会</span>{% if ev.committee_eval is not none %}<span class="ev-sc com">{{ ev.committee_eval }}</span>{% else %}<span class="empty-cell">－</span>{% endif %}{{ edit_pen('評価委員会のコメント', [ev.edit_committee] if ev.edit_committee else []) }}{% if ev.committee_comment %}<div class="cell-content">{{ md_to_html(ev.committee_comment)|safe }}</div>{% endif %}</td>
 </tr>{% endfor %}{% endmacro %}
 <body>
 
@@ -541,6 +578,7 @@ function toggleTools(){
                                     <td>
                                         <span class="cell-label">年度計画</span>
                                         {% if sub.plan_badge %}<span class="fb">{{ sub.plan_badge }}</span>{% endif %}
+                                        {{ edit_pen('年度計画', sub.edit_plans|default([])) }}
                                         {% if sub.annual_plan %}
                                             <div class="cell-content">{{ md_to_html(sub.annual_plan)|safe }}</div>
                                         {% else %}<span class="empty-cell">－</span>{% endif %}
@@ -549,6 +587,7 @@ function toggleTools(){
                                     <td>
                                         <span class="cell-label">年度実績</span>
                                         {% if sub.report_badge %}<span class="fb">{{ sub.report_badge }}</span>{% endif %}
+                                        {{ edit_pen('年度実績', sub.edit_reports|default([])) }}
                                         {% if sub.report_content %}
                                             <div class="cell-content">{{ md_to_html(sub.report_content)|safe }}</div>
                                         {% else %}<span class="empty-cell">－</span>{% endif %}
@@ -570,18 +609,25 @@ function toggleTools(){
                     </table>
                 </div>
 
-                {% if plan.report_4yr or plan.report_mid %}
+                {% set prog_targets = [] %}{% set res_targets = [] %}
+                {% if can_upload %}
+                    {% for d in plan.edit_mid_details|default([]) %}
+                        {% set _ = prog_targets.append({'table':'T_mid_plan_details','field':'progress_text','id':d.id,'updated_at':d.updated_at,'text':d.progress_text,'detail_no':d.detail_no}) %}
+                        {% set _ = res_targets.append({'table':'T_mid_plan_details','field':'result_text','id':d.id,'updated_at':d.updated_at,'text':d.result_text,'detail_no':d.detail_no}) %}
+                    {% endfor %}
+                {% endif %}
+                {% if plan.report_4yr or plan.report_mid or (can_upload and plan.edit_mid_details) %}
                 <div class="midterm-reports">
-                    {% if plan.report_4yr %}
+                    {% if plan.report_4yr or (can_upload and prog_targets) %}
                     <div class="midterm-report-row">
-                        <div class="midterm-report-label">4年終了時業務実績報告</div>
-                        <div class="midterm-report-body cell-content">{{ md_to_html(plan.report_4yr)|safe }}</div>
+                        <div class="midterm-report-label">4年終了時業務実績報告{{ edit_pen('4年終了時業務実績報告', prog_targets) }}</div>
+                        <div class="midterm-report-body cell-content">{% if plan.report_4yr %}{{ md_to_html(plan.report_4yr)|safe }}{% else %}<span class="empty-cell">－</span>{% endif %}</div>
                     </div>
                     {% endif %}
-                    {% if plan.report_mid %}
+                    {% if plan.report_mid or (can_upload and res_targets) %}
                     <div class="midterm-report-row">
-                        <div class="midterm-report-label">目標期間業務実績報告</div>
-                        <div class="midterm-report-body cell-content">{{ md_to_html(plan.report_mid)|safe }}</div>
+                        <div class="midterm-report-label">目標期間業務実績報告{{ edit_pen('目標期間業務実績報告', res_targets) }}</div>
+                        <div class="midterm-report-body cell-content">{% if plan.report_mid %}{{ md_to_html(plan.report_mid)|safe }}{% else %}<span class="empty-cell">－</span>{% endif %}</div>
                     </div>
                     {% endif %}
                 </div>
@@ -626,8 +672,8 @@ function toggleTools(){
                         <tr>
                             {% if loop.first %}<td class="year-cell" rowspan="{{ subs|length + (yr_data.evals|default([])|length) }}">{{ yr }}</td>{% endif %}
                             <td class="no-cell"><span class="m-year">{{ yr }}年度</span>{{ sub.no_label or '－' }}</td>
-                            <td><span class="cell-label">年度計画</span>{% if sub.plan_badge %}<span class="fb">{{ sub.plan_badge }}</span>{% endif %}{% if sub.annual_plan %}<div class="cell-content">{{ md_to_html(sub.annual_plan)|safe }}</div>{% else %}<span class="empty-cell">－</span>{% endif %}{{ cmt_box(sub.plan_comments|default([])) }}</td>
-                            <td><span class="cell-label">年度実績</span>{% if sub.report_badge %}<span class="fb">{{ sub.report_badge }}</span>{% endif %}{% if sub.report_content %}<div class="cell-content">{{ md_to_html(sub.report_content)|safe }}</div>{% else %}<span class="empty-cell">－</span>{% endif %}{{ cmt_box(sub.report_comments|default([])) }}</td>
+                            <td><span class="cell-label">年度計画</span>{% if sub.plan_badge %}<span class="fb">{{ sub.plan_badge }}</span>{% endif %}{{ edit_pen('年度計画', sub.edit_plans|default([])) }}{% if sub.annual_plan %}<div class="cell-content">{{ md_to_html(sub.annual_plan)|safe }}</div>{% else %}<span class="empty-cell">－</span>{% endif %}{{ cmt_box(sub.plan_comments|default([])) }}</td>
+                            <td><span class="cell-label">年度実績</span>{% if sub.report_badge %}<span class="fb">{{ sub.report_badge }}</span>{% endif %}{{ edit_pen('年度実績', sub.edit_reports|default([])) }}{% if sub.report_content %}<div class="cell-content">{{ md_to_html(sub.report_content)|safe }}</div>{% else %}<span class="empty-cell">－</span>{% endif %}{{ cmt_box(sub.report_comments|default([])) }}</td>
                         </tr>
                         {% endfor %}{{ eval_rows(yr, yr_data.evals|default([])) }}{% else %}
                         <tr><td class="year-cell">{{ yr }}</td><td class="no-cell"><span class="m-year">{{ yr }}年度</span>－</td><td><span class="cell-label">年度計画</span><span class="empty-cell">－</span></td><td><span class="cell-label">年度実績</span><span class="empty-cell">－</span></td></tr>
@@ -728,5 +774,157 @@ function toggleTools(){
     // 初期列幅を適用
     setPlanRatio(document.getElementById('planRatio').value);
 </script>
+{% if can_upload %}
+<!-- トップ画面からの直接編集モーダル（編集者以上） -->
+<div class="ve-backdrop" id="veBackdrop"></div>
+<div class="ve-modal" id="veModal" role="dialog" aria-modal="true" aria-labelledby="veTitle">
+    <div class="ve-head">
+        <h3 id="veTitle">編集</h3>
+        <button type="button" class="ve-x" id="veClose" title="閉じる">✕</button>
+    </div>
+    <div class="ve-body" id="veBody"></div>
+    <div class="ve-foot">
+        <button type="button" class="ve-btn cancel" id="veCancel">閉じる</button>
+        <button type="button" class="ve-btn save" id="veSave">保存</button>
+    </div>
+</div>
+<script>
+(function(){
+    const SAVE_URL  = "{{ url_for('mid_term_progress.api_view_save_field') }}";
+    const FIELD_URL = "{{ url_for('mid_term_progress.api_view_field') }}";
+    const backdrop = document.getElementById('veBackdrop');
+    const modal    = document.getElementById('veModal');
+    const body     = document.getElementById('veBody');
+    const titleEl  = document.getElementById('veTitle');
+    const saveBtn  = document.getElementById('veSave');
+    let items = [];   // 編集中の各細目の状態
+
+    function openModal(label, targets){
+        titleEl.textContent = label + ' の編集';
+        items = targets.map((t, i) => ({
+            table: t.table, field: t.field, id: t.id,
+            base: t.updated_at || '',           // 編集を始めた時点の updated_at（楽観ロックの基準）
+            detail_no: t.detail_no,
+            orig: (t.text || ''),               // サーバの現在値
+            saved: false
+        }));
+        renderItems(label, targets.length > 1);
+        backdrop.classList.add('open');
+        modal.classList.add('open');
+        saveBtn.disabled = false;
+    }
+
+    function renderItems(label, multi){
+        let hint = '保存したあと，編集中に別の人がこの項目を書き換えていた場合は，書き込まずに知らせます．'
+                 + 'そのときは，あなたの書きかけを控えたうえで最新の内容を読み直しますので，最新の上に直し直してからもう一度保存してください．';
+        let html = '<div class="ve-hint">' + esc(hint) + '</div>';
+        items.forEach((it, i) => {
+            const hd = multi ? ('細目 ' + (it.detail_no!=null?it.detail_no:(i+1))) : label;
+            html += '<div class="ve-item" data-i="'+i+'">'
+                 +  '<div class="ve-item-hd">'+esc(hd)+'</div>'
+                 +  '<textarea data-i="'+i+'">'+esc(it.orig)+'</textarea>'
+                 +  '<div class="ve-status" data-i="'+i+'"></div>'
+                 +  '<div class="ve-conflict" data-i="'+i+'"></div>'
+                 +  '</div>';
+        });
+        body.innerHTML = html;
+    }
+
+    function esc(s){return (s==null?'':String(s)).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
+
+    function ta(i){ return body.querySelector('textarea[data-i="'+i+'"]'); }
+    function statusEl(i){ return body.querySelector('.ve-status[data-i="'+i+'"]'); }
+    function conflictEl(i){ return body.querySelector('.ve-conflict[data-i="'+i+'"]'); }
+    function itemBox(i){ return body.querySelector('.ve-item[data-i="'+i+'"]'); }
+
+    async function saveOne(i){
+        const it = items[i];
+        if(it.saved) return true;
+        const mine = ta(i).value;             // いま編集欄にある自分の書きかけ
+        const st = statusEl(i), cf = conflictEl(i), box = itemBox(i);
+        st.className = 've-status'; st.textContent = '保存中…';
+        let resp, data;
+        try{
+            resp = await fetch(SAVE_URL, {method:'POST', headers:{'Content-Type':'application/json'},
+                body: JSON.stringify({table:it.table, field:it.field, id:it.id,
+                                      base_updated_at: it.base, text: mine})});
+            data = await resp.json();
+        }catch(e){
+            st.className='ve-status warn'; st.textContent='通信エラー：'+e; return false;
+        }
+        if(data.success){
+            it.base = data.updated_at;        // 次回保存に備えて基準を更新
+            it.orig = data.text; it.saved = true;
+            box.classList.remove('conflict'); box.classList.add('saved');
+            st.className='ve-status ok'; st.textContent='保存しました';
+            cf.innerHTML='';
+            return true;
+        }
+        if(resp.status === 409 || data.conflict){
+            // 編集中に書き換えられた：自分の書きかけを退避し，最新を読み込んで並べて見せる
+            box.classList.add('conflict');
+            st.className='ve-status warn'; st.textContent='⚠ '+(data.error||'編集中にこの項目が別の編集で書き換えられました');
+            it.base = data.updated_at || it.base;   // 基準を最新に更新（次の保存で通るように）
+            const latest = (data.text!=null?data.text:'');
+            cf.innerHTML =
+                '<div class="ve-conflict-box">'
+              + '<div class="lbl">最新の内容（他の人が書いた，今の正）</div>'
+              + '<div class="latest">'+esc(latest)+'</div>'
+              + '<div class="mine">あなたの書きかけ（控え）：'+esc(mine)+'</div>'
+              + '<div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;">'
+              + '<button type="button" class="ve-btn cancel" data-act="take-latest" data-i="'+i+'" style="padding:5px 12px;">最新を編集欄に入れる</button>'
+              + '<button type="button" class="ve-btn cancel" data-act="keep-mine" data-i="'+i+'" style="padding:5px 12px;">書きかけのまま直す</button>'
+              + '</div></div>';
+            return false;
+        }
+        st.className='ve-status warn'; st.textContent='エラー：'+(data.error||resp.status);
+        return false;
+    }
+
+    async function saveAll(){
+        saveBtn.disabled = true;
+        let allOk = true;
+        for(let i=0;i<items.length;i++){
+            const ok = await saveOne(i);
+            if(!ok) allOk = false;
+        }
+        if(allOk){
+            // 全細目が成功 → 画面を最新にするため再読込
+            location.reload();
+            return;
+        }
+        saveBtn.disabled = false;   // 衝突した細目が残っている → 直し直してもう一度「保存」
+    }
+
+    // 衝突ボックスのボタン（最新を入れる／書きかけのまま）
+    body.addEventListener('click', function(e){
+        const b = e.target.closest('button[data-act]');
+        if(!b) return;
+        const i = +b.getAttribute('data-i');
+        if(b.getAttribute('data-act')==='take-latest'){
+            // 最新の内容を編集欄に入れて，その上で直してもらう（最新は conflict-box の .latest に出してある）
+            const latestEl = conflictEl(i).querySelector('.latest');
+            if(latestEl){ ta(i).value = latestEl.textContent; ta(i).focus(); }
+        }
+        // keep-mine は何もしない（編集欄はそのまま＝書きかけを保持）
+    });
+
+    function closeModal(){ backdrop.classList.remove('open'); modal.classList.remove('open'); body.innerHTML=''; items=[]; }
+
+    document.addEventListener('click', function(e){
+        const pen = e.target.closest('.view-edit-pen');
+        if(!pen) return;
+        let targets;
+        try{ targets = JSON.parse(pen.getAttribute('data-targets')); }catch(err){ return; }
+        if(!targets || !targets.length) return;
+        openModal(pen.getAttribute('data-label')||'編集', targets);
+    });
+    saveBtn.addEventListener('click', saveAll);
+    document.getElementById('veClose').addEventListener('click', closeModal);
+    document.getElementById('veCancel').addEventListener('click', closeModal);
+    backdrop.addEventListener('click', closeModal);
+})();
+</script>
+{% endif %}
 </body>
 </html>

@@ -496,6 +496,24 @@ def view():
 
         # (term, plan_no, sub_term) → 細目をまとめた1版
         vers = OrderedDict()
+        # トップ画面からの直接編集（編集者以上）のために，中期細目の行 id と updated_at を
+        # (term, plan_no, sub_term) ごとに細目単位で控えておく（4年終了時報告＝progress_text，
+        # 6年終了時報告＝result_text を，合成前の細目に書き戻せるようにする）
+        mid_detail_edit = {}  # (term, plan_no, sub_term) -> [ {detail_no,id,progress_updated_at,result_updated_at}, ... ]
+        can_edit_view = can_upload()
+        if can_edit_view:
+            for r in mid_rows:
+                dk = (r['term'], r['mid_plan_no'], r['sub_term'])
+                mid_detail_edit.setdefault(dk, []).append({
+                    'detail_no': r.get('detail_no'),
+                    'id': r.get('id'),
+                    'updated_at': _s(r.get('updated_at')),
+                    'progress_text': r.get('progress_text') or '',
+                    'result_text': r.get('result_text') or '',
+                })
+            for lst in mid_detail_edit.values():
+                lst.sort(key=lambda x: (x['detail_no'] or 0))
+
         for r in mid_rows:
             k = (r['term'], r['mid_plan_no'], r['sub_term'])
             v = vers.get(k)
@@ -564,6 +582,16 @@ def view():
                         sorted(p.pop('_versions'), key=lambda x: (x['valid_from'] or 0, x['sub_term'])), vkeys)
                     plan_index[(t, pno)] = p
 
+        # 各計画番号に，4年終了時報告（progress_text）・6年終了時報告（result_text）の編集対象細目を添える。
+        # 版（sub_term）が複数あるときは最新版の細目を編集対象とする（報告は最新版に書く）。
+        if can_edit_view:
+            for (t, pno), p in plan_index.items():
+                subs = [st for (tt, pp, st) in mid_detail_edit if tt == t and pp == pno]
+                p['edit_mid_details'] = mid_detail_edit.get((t, pno, max(subs)), []) if subs else []
+        else:
+            for p in plan_index.values():
+                p['edit_mid_details'] = []
+
         def term_of(year):
             for t, (lo, hi) in term_years.items():
                 if lo is not None and lo <= year and (hi is None or year <= hi):
@@ -611,11 +639,28 @@ def view():
             for st, lb in (('progress', '進捗状況報告'), ('result', '業務実績報告')):
                 if cmt_on(yr, st) and cmts.get(rk + (st,)):
                     rep_cmts.append({'label': '評価室からのコメント（%s）' % lb, 'text': cmts[rk + (st,)]})
-            a['entries'].append({'annual_sub_no': r.get('detail_no') or '',
-                                 'annual_plan_no': r.get('annual_plan_no'),
-                                 'annual_plan': plan, 'plan_badge': plan_badge,
-                                 'report_content': rep_, 'report_badge': rep_badge,
-                                 'plan_comments': plan_cmts, 'report_comments': rep_cmts})
+            entry = {'annual_sub_no': r.get('detail_no') or '',
+                     'annual_plan_no': r.get('annual_plan_no'),
+                     'annual_plan': plan, 'plan_badge': plan_badge,
+                     'report_content': rep_, 'report_badge': rep_badge,
+                     'plan_comments': plan_cmts, 'report_comments': rep_cmts}
+            # トップ画面からの直接編集（編集者以上）：この細目行（T_ann_plan_details）の id・updated_at と
+            # 各列の正本テキストを添える。【同上】のまとめで消える細目も，まとめる前にここで控える。
+            if can_edit_view:
+                entry['edit'] = {
+                    'id': r.get('id'), 'updated_at': _s(r.get('updated_at')),
+                    'detail_no': r.get('detail_no'),
+                    'is_same': is_same(r.get('plan_text')), 'is_done': is_done(r.get('plan_text')),
+                    'plan_text': r.get('plan_text') or '',
+                    'progress_text': r.get('progress_text') or '',
+                    'result_text': r.get('result_text') or '',
+                    # 実績欄が今どちらの段階を出しているか（編集対象の列を決めるため）
+                    'report_stage': ('result' if (shown(yr, 'result') and (r.get('result_text') or '').strip())
+                                     else ('progress' if (not (r.get('result_text') or '').strip()
+                                                          and not is_done(r.get('plan_text')) and shown(yr, 'progress'))
+                                           else 'result')),
+                }
+            a['entries'].append(entry)
         for mid in terms.values():
             mid['years'].sort()
         all_years = sorted({y for m in terms.values() for y in m['years']})
@@ -626,8 +671,28 @@ def view():
                 if not terms[t]['years']:
                     del terms[t]
         # 【同上】の細目は直前の細目にまとめる（計画は1回，業務実績は細目の順に並べる）
+        def _edit_targets(e, stage):
+            """この entry（まとめ前の1細目）の，指定段階の編集ターゲット（行 id・列・updated_at・現在値）。
+            計画は【同上】・対応済みを除く。実績は進捗/業務実績のうち表示中の段階の列。"""
+            ed = e.get('edit')
+            if not ed:
+                return []
+            if stage == 'plan':
+                if ed['is_same'] or ed['is_done']:
+                    return []
+                return [{'id': ed['id'], 'table': 'T_ann_plan_details', 'field': 'plan_text',
+                         'updated_at': ed['updated_at'], 'detail_no': ed['detail_no'], 'text': ed['plan_text']}]
+            # report：進捗状況報告 か 業務実績報告 の，表示中の段階の列を編集
+            fld = 'result_text' if ed['report_stage'] == 'result' else 'progress_text'
+            return [{'id': ed['id'], 'table': 'T_ann_plan_details', 'field': fld,
+                     'updated_at': ed['updated_at'], 'detail_no': ed['detail_no'], 'text': ed[fld]}]
+
         for p in plan_index.values():
             for a in p['annual'].values():
+                if can_edit_view:
+                    for e in a['entries']:
+                        e['edit_plans'] = _edit_targets(e, 'plan')
+                        e['edit_reports'] = _edit_targets(e, 'report')
                 merged = []
                 for e in a['entries']:
                     prev = merged[-1] if merged else None
@@ -637,6 +702,9 @@ def view():
                             prev['report_badge'] = prev.get('report_badge') or e.get('report_badge')
                             prev['plan_comments'] = prev.get('plan_comments', []) + e.get('plan_comments', [])
                             prev['report_comments'] = prev.get('report_comments', []) + e.get('report_comments', [])
+                            if can_edit_view:
+                                # まとめられた細目の実績も編集できるよう，まとめ先に実績ターゲットを足す
+                                prev['edit_reports'] = prev.get('edit_reports', []) + e.get('edit_reports', [])
                             continue
                         e['annual_plan'] = ''      # 相手のない【同上】は空欄として出す
                     merged.append(e)
@@ -665,10 +733,20 @@ def view():
                         ce, cc = None, ''
                     if se is None and ce is None and not sr and not cc:
                         continue
-                    a['evals'].append({'no_label': str(ap) if len(aps) > 1 and ap is not None else '',
-                                       'self_eval': se, 'self_reason': sr,
-                                       'drafting': q.get('self_eval_status') == 'drafting',
-                                       'committee_eval': ce, 'committee_comment': cc})
+                    ev_row = {'no_label': str(ap) if len(aps) > 1 and ap is not None else '',
+                              'self_eval': se, 'self_reason': sr,
+                              'drafting': q.get('self_eval_status') == 'drafting',
+                              'committee_eval': ce, 'committee_comment': cc}
+                    if can_edit_view:
+                        ev_row['edit_self'] = ({'id': q.get('id'), 'table': 'T_ann_plan_evaluations',
+                                                'field': 'self_eval_reason', 'updated_at': _s(q.get('updated_at')),
+                                                'text': q.get('self_eval_reason') or ''}
+                                               if shown(yr, 'result') else None)
+                        ev_row['edit_committee'] = ({'id': q.get('id'), 'table': 'T_ann_plan_evaluations',
+                                                     'field': 'committee_comment', 'updated_at': _s(q.get('updated_at')),
+                                                     'text': q.get('committee_comment') or ''}
+                                                    if shown(yr, 'hojin') else None)
+                    a['evals'].append(ev_row)
         # 年度計画番号の見出し：同じ年度計画に細目が複数あるときだけ「番号-細目」にする
         for p in plan_index.values():
             for a in p['annual'].values():
@@ -691,6 +769,7 @@ def view():
             selected_years=sel,
             year_choices=sorted(y for y in disc if disclose_view(disc, y)['show']['plan']),
             init_focus=_init_focus(terms),
+            can_edit_view=can_edit_view,
         )
     except Exception as e:
         logging.error('view error: %s', e, exc_info=True)

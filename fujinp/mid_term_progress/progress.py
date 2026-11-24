@@ -335,3 +335,107 @@ def api_editor_plan_text():
             conn.rollback()
             raise
     return jsonify({'success': True})
+
+
+# -----------------------------------------------
+# トップ画面（/view）からの直接編集：楽観ロック付きの統一保存／再読込
+#
+# 編集者以上（管理者含む）が，トップ画面に並ぶ本文を細目（行 id）単位でその場で直す。
+# 競合対策は行単位の楽観ロック：保存のとき，画面が持っていた元の updated_at を送り，
+# サーバは「その行の updated_at が今も同じなら書き込む」ようにする（UPDATE ... WHERE id=%s AND updated_at=%s）。
+# 一致せず 0 行なら，編集を始めてから誰かが書き換えているので保存せず，最新の本文と updated_at を返す。
+# 画面側はそれを受けて，自分の書きかけを退避→最新を読み直し→両方を並べて見せ→再保存，を成功するまで繰り返す。
+# 全面書き込み禁止や時間基準のロックは置かない。サーバ側に編集中ロックのテーブルも作らない。
+#
+# どの表のどの列を直せるかはここで固定する（キー列や未使用列を触らせない）。
+# -----------------------------------------------
+_VIEW_EDIT_WHITELIST = {
+    'T_mid_plan_details':     {'progress_text', 'result_text'},
+    'T_ann_plan_details':     {'plan_text', 'progress_text', 'result_text', 'self_eval_reason'},
+    'T_ann_plan_evaluations': {'self_eval_reason', 'committee_comment', 'response_to_committee'},
+    'T_mid_plan_evaluations': {'self_eval_reason', 'committee_comment', 'response_to_committee'},
+}
+
+
+def _fetch_view_field(cur, table, field, rid):
+    """1行の本文と現在の updated_at を返す（再読込・衝突時の最新取得に使う）。"""
+    cur.execute('SELECT `%s` AS val, updated_at FROM `%s` WHERE id=%%s' % (field, table), (rid,))
+    r = cur.fetchone()
+    if r is None:
+        return None
+    return {'text': (r['val'] or ''), 'updated_at': _s(r.get('updated_at'))}
+
+
+@mid_term_progress_bp.route('/api/view/field', methods=['GET'])
+@login_required
+@require_upload_perm
+def api_view_field():
+    """トップ画面の編集で，ある行の最新の本文と updated_at を取り直す（編集開始時・衝突時の読み直し）。"""
+    table = (request.args.get('table') or '').strip()
+    field = (request.args.get('field') or '').strip()
+    if table not in _VIEW_EDIT_WHITELIST or field not in _VIEW_EDIT_WHITELIST[table]:
+        return jsonify({'success': False, 'error': '編集できない項目です'}), 400
+    rid = safe_int(request.args.get('id'))
+    if not rid:
+        return jsonify({'success': False, 'error': '行を指定してください'}), 400
+    with _fdb() as (cur, conn):
+        cur_val = _fetch_view_field(cur, table, field, rid)
+    if cur_val is None:
+        return jsonify({'success': False, 'error': '行が見つかりません'}), 404
+    return jsonify({'success': True, 'table': table, 'field': field, 'id': rid,
+                    'text': cur_val['text'], 'updated_at': cur_val['updated_at']})
+
+
+@mid_term_progress_bp.route('/api/view/save_field', methods=['POST'])
+@login_required
+@require_upload_perm
+def api_view_save_field():
+    """トップ画面からの本文の直接保存（楽観ロック）。
+    base_updated_at が今の行の updated_at と一致するときだけ書き込む。
+    ずれていれば保存せず conflict を返し，最新の本文と updated_at を付ける。"""
+    from flask import session
+    from .workflow import _jbody
+    from .routes import get_jst_now
+    b = _jbody()
+    table = (b.get('table') or '').strip()
+    field = (b.get('field') or '').strip()
+    if table not in _VIEW_EDIT_WHITELIST or field not in _VIEW_EDIT_WHITELIST[table]:
+        return jsonify({'success': False, 'error': '編集できない項目です'}), 400
+    rid = safe_int(b.get('id'))
+    if not rid:
+        return jsonify({'success': False, 'error': '行を指定してください'}), 400
+    base = (b.get('base_updated_at') or '').strip()
+    text = (b.get('text') or '').replace('\r\n', '\n')
+    text = text if text.strip() != '' else None
+    now, uid = get_jst_now(), session.get('user_id')
+    with _fdb() as (cur, conn):
+        latest = _fetch_view_field(cur, table, field, rid)
+        if latest is None:
+            return jsonify({'success': False, 'error': '行が見つかりません'}), 404
+        if not base:
+            return jsonify({'success': False, 'conflict': True,
+                            'error': '編集開始時の版が不明です．読み直してからやり直してください',
+                            'text': latest['text'], 'updated_at': latest['updated_at']}), 409
+        if latest['updated_at'] != base:
+            return jsonify({'success': False, 'conflict': True,
+                            'error': '編集中にこの項目が別の編集で書き換えられました',
+                            'text': latest['text'], 'updated_at': latest['updated_at']}), 409
+        try:
+            cur.execute('UPDATE `%s` SET `%s`=%%s, updated_at=%%s, updated_by=%%s '
+                        'WHERE id=%%s AND updated_at=%%s' % (table, field),
+                        (text, now, uid, rid, base))
+            if cur.rowcount == 0:
+                conn.rollback()
+                latest = _fetch_view_field(cur, table, field, rid)
+                return jsonify({'success': False, 'conflict': True,
+                                'error': '編集中にこの項目が別の編集で書き換えられました',
+                                'text': (latest or {}).get('text', ''),
+                                'updated_at': (latest or {}).get('updated_at', '')}), 409
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        saved = _fetch_view_field(cur, table, field, rid)
+    return jsonify({'success': True, 'table': table, 'field': field, 'id': rid,
+                    'text': (saved or {}).get('text', ''),
+                    'updated_at': (saved or {}).get('updated_at', '')})
