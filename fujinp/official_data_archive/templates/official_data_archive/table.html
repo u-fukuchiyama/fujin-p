@@ -1,0 +1,377 @@
+{#
+  This file is part of FUJIN-P.
+  SPDX-FileCopyrightText: 2024-2026 Toyoaki Nishida
+  SPDX-License-Identifier: AGPL-3.0-or-later
+  Source: https://github.com/u-fukuchiyama/fujin-p
+#}
+
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>公式テーブルの管理 - 公式データ集</title>
+<script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+body{font-family:'Helvetica Neue',Arial,'Hiragino Kaku Gothic ProN',sans-serif;
+     font-size:13px;background:#f0f2f5;color:#333}
+#header{background:#1a3a5c;color:#fff;padding:10px 16px;
+        display:flex;align-items:center;gap:12px}
+#header h1{font-size:16px;font-weight:600;flex:1}
+.btn-back{display:inline-flex;align-items:center;gap:6px;background:#fff;color:#1a3a5c;
+          font-weight:700;text-decoration:none;padding:6px 14px;border-radius:20px;font-size:12px}
+.btn-back:hover{background:#dbeafe}
+.wrap{max-width:1280px;margin:0 auto;padding:16px 20px 40px}
+.card{background:#fff;border:1px solid #e0e4e8;border-radius:8px;margin-bottom:16px;overflow:hidden}
+.card-h{display:flex;align-items:center;gap:10px;padding:10px 15px;background:#f4f7fa;
+        border-bottom:1px solid #e0e4e8}
+.card-h .t{font-size:13.5px;font-weight:700;color:#1a3a5c;flex:1}
+.card-b{padding:12px 15px}
+.intro{font-size:12px;color:#666;line-height:1.7;margin-bottom:8px}
+.title-name{font-size:18px;font-weight:700;color:#1a3a5c}
+.title-sub{font-size:12px;color:#777;margin-top:3px}
+.kv{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:10px 22px;margin-top:12px}
+.kv .k{font-size:10.5px;font-weight:700;color:#888}
+.kv .v{font-size:13px;color:#222;margin-top:2px;word-break:break-all}
+.kv input,.kv select{padding:5px 7px;border:1px solid #ccc;border-radius:4px;font-size:13px;max-width:100%}
+.btn{display:inline-block;background:#fff;color:#2e6da4;border:1px solid #2e6da4;border-radius:5px;
+     cursor:pointer;font-size:11.5px;font-weight:700;padding:4px 12px;white-space:nowrap;text-decoration:none}
+.btn:hover{background:#eff6ff}
+.btn-main{background:#27ae60;color:#fff;border-color:#27ae60}
+.btn-main:hover{background:#219150}
+.btn-apply{background:#27ae60;color:#fff;border-color:#27ae60}
+.btn-apply:hover{background:#219150}
+.btn-reject,.btn-danger{color:#991b1b;border-color:#dc2626}
+.btn-reject:hover,.btn-danger:hover{background:#fee2e2}
+.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.scroll{overflow-x:auto}
+table.dtable{border-collapse:collapse;font-size:12px;width:100%}
+.dtable thead th{background:#1a3a5c;color:#fff;padding:7px 10px;text-align:left;white-space:nowrap;font-weight:600}
+.dtable tbody tr{border-bottom:1px solid #eee}
+.dtable tbody tr:nth-child(even){background:#f9fafb}
+.dtable tbody tr.current{background:#eef6ff}
+.dtable td{padding:6px 10px;white-space:nowrap;vertical-align:top}
+.dtable td.wrap{white-space:normal;max-width:300px}
+.tbl-sub{font-size:10.5px;color:#888;margin-top:2px}
+.st-badge{display:inline-block;padding:2px 8px;border-radius:10px;font-size:11px;font-weight:700;white-space:nowrap}
+.st-pending{background:#fef3c7;color:#92400e}
+.st-applied{background:#d1fae5;color:#065f46}
+.st-rejected{background:#f3f4f6;color:#6b7280}
+.k-badge{display:inline-block;padding:1px 7px;border-radius:9px;font-size:10.5px;font-weight:700;
+         background:#e0f2fe;color:#0369a1;white-space:nowrap}
+.k-badge.rb{background:#fde68a;color:#78350f}
+.k-badge.legacy{background:#ede9fe;color:#5b21b6}
+.up-ops{display:flex;flex-direction:column;gap:4px}
+.loading-msg{color:#aaa;padding:24px;text-align:center;font-style:italic}
+.err{color:#991b1b}
+.modal-bg{display:none;position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:100;
+          align-items:center;justify-content:center}
+.modal-box{background:#fff;border-radius:8px;width:460px;max-width:92vw;box-shadow:0 8px 30px rgba(0,0,0,.3)}
+.modal-box h2{background:#1a3a5c;color:#fff;font-size:14px;padding:11px 16px;border-radius:8px 8px 0 0}
+.modal-box .body{padding:16px}
+.modal-box label{display:block;font-size:11px;font-weight:700;color:#555;margin:10px 0 3px}
+.modal-box label:first-child{margin-top:0}
+.modal-box input{width:100%;padding:7px 9px;border:1px solid #ccc;border-radius:4px;font-size:13px}
+.modal-box .hint{font-size:10.5px;color:#888;margin-top:3px;line-height:1.6}
+.modal-box .acts{display:flex;justify-content:flex-end;gap:8px;padding:12px 16px;border-top:1px solid #eee}
+#toast{position:fixed;bottom:22px;right:22px;padding:13px 20px;border-radius:8px;font-size:13px;
+       font-weight:600;z-index:9999;display:none;max-width:380px;box-shadow:0 4px 12px rgba(0,0,0,.2)}
+#toast.success{background:#d1fae5;color:#065f46}
+#toast.error{background:#fee2e2;color:#991b1b}
+</style>
+</head>
+<body>
+
+<div id="header">
+  <h1>📊 公式テーブルの管理</h1>
+  <a class="btn-back" href="{{ url_for('official_data_archive.index') }}">← 公式データ集に戻る</a>
+</div>
+
+<div class="wrap">
+
+  <div class="card">
+    <div class="card-b" id="info">
+      <div class="loading-msg">取得中...</div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-h"><span class="t">📜 申請と更新の記録</span></div>
+    <div class="card-b">
+      <p class="intro">このテーブルへの更新申請と，転記・却下・ロールバックの記録です（新しい順）．
+        転記・ロールバックのたびに，その直前の内容が下の「過去の版」に保存されます．</p>
+      <div class="scroll">
+        <table class="dtable">
+          <thead><tr>
+            <th>No.</th><th>申請者</th><th>申請日時</th><th>行数</th><th>メモ</th>
+            <th>状態</th><th>処理者</th><th>処理日時</th><th>操作</th>
+          </tr></thead>
+          <tbody id="up-tbody"><tr><td class="loading-msg" colspan="9">取得中...</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-h"><span class="t">🕰 過去の版（遡り）</span></div>
+    <div class="card-b">
+      <p class="intro">各記録は，その日時に書き換えられる直前のテーブルの全行です．「⬇」でその時点の内容をExcelで取り出せます．
+        全体管理者は「↩ この版に戻す」でテーブルをその内容に戻せます（戻す直前の内容も新しい版として保存されます）．</p>
+      <div class="scroll">
+        <table class="dtable">
+          <thead><tr>
+            <th>記録</th><th>記録日時</th><th>種別</th><th>行数</th><th>列数</th><th>メモ</th><th>記録者</th><th>操作</th>
+          </tr></thead>
+          <tbody id="hist-tbody"><tr><td class="loading-msg" colspan="8">取得中...</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<div id="up-modal-bg" class="modal-bg">
+  <div class="modal-box">
+    <h2>⬆ 更新申請</h2>
+    <div class="body">
+      <label>Excelファイル（.xlsx）</label>
+      <input id="up-in-file" type="file" accept=".xlsx">
+      <div class="hint">まず「⬇ 現在のデータ」をダウンロードし，それを編集してください．列の追加・削除はできません．
+        転記するとテーブルはこのファイルの全行で置き換わります（ファイルから除いた行は削除されます）．
+        受付時に列構成と制約（空欄にできない列・重複できない値）を点検します．</div>
+      <label>メモ（任意）</label>
+      <input id="up-in-note" type="text" placeholder="例: 2026年度分を追記">
+    </div>
+    <div class="acts">
+      <button class="btn" id="up-btn-cancel">キャンセル</button>
+      <button class="btn btn-main" id="up-btn-send">申請する</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+const ITEM_ID       = {{ item_id|int }};
+const URL_DETAIL    = '{{ url_for("official_data_archive.api_table_detail", item_id=item_id) }}';
+const URL_ST_UPDATE = '{{ url_for("official_data_archive.api_status_update") }}';
+const URL_DOWNLOAD  = '{{ url_for("official_data_archive.api_download") }}';
+const URL_UP_UPLOAD = '{{ url_for("official_data_archive.api_update_upload") }}';
+const URL_UP_FILE   = '{{ url_for("official_data_archive.api_update_file") }}';
+const URL_UP_APPLY  = '{{ url_for("official_data_archive.api_update_apply") }}';
+const URL_UP_REJECT = '{{ url_for("official_data_archive.api_update_reject") }}';
+const URL_HIST_DL   = '{{ url_for("official_data_archive.api_history_download") }}';
+const URL_HIST_RB   = '{{ url_for("official_data_archive.api_history_rollback") }}';
+
+let D = null;
+
+function esc(s){
+  return String(s??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
+    .replace(/"/g,'&quot;').replace(/'/g,'&#39;');
+}
+function toast(msg,isError){
+  const $t=$('#toast');
+  $t.text(msg).removeClass('success error').addClass(isError?'error':'success').fadeIn();
+  setTimeout(()=>$t.fadeOut(),5000);
+}
+function postJson(url, payload){
+  return $.ajax({url:url, method:'POST', contentType:'application/json', data:JSON.stringify(payload)});
+}
+function errOf(xhr){ return (xhr.responseJSON && xhr.responseJSON.error) || '通信エラー'; }
+
+function load(){
+  $.get(URL_DETAIL, function(d){
+    if(!d.success){ $('#info').html('<div class="loading-msg err">'+esc(d.error)+'</div>'); return; }
+    D = d;
+    renderInfo(); renderUpdates(); renderHistory();
+  }).fail(function(xhr){
+    $('#info').html('<div class="loading-msg err">'+esc(errOf(xhr))+'</div>');
+  });
+}
+
+function kv(k, v){ return '<div><div class="k">'+k+'</div><div class="v">'+v+'</div></div>'; }
+
+function renderInfo(){
+  const it = D.item;
+  document.title = it.table_name + ' - 公式テーブルの管理';
+  let grp, due, fin;
+  if(D.is_global){
+    grp = '<select class="st-edit" data-field="updater_group_id">' +
+          '<option value="">'+(it.manager_group_name ? '（管理グループ：'+esc(it.manager_group_name)+'）' : '（未設定：全体管理者のみ）')+'</option>';
+    D.groups.forEach(function(g){
+      grp += '<option value="'+g.id+'"'+(it.updater_group_id===g.id?' selected':'')+'>'+esc(g.name)+'</option>';
+    });
+    grp += '</select>';
+    due = '<input type="date" class="st-edit" data-field="due_date" value="'+esc(it.due_date)+'">';
+    fin = '<input type="text" class="st-edit" data-field="final_status" value="'+esc(it.final_status||'')+'">';
+  } else {
+    grp = esc(it.updater_group_label || '（未設定）') + (it.updater_inherited && it.updater_group_label ? '（管理グループ）' : '');
+    due = esc(it.due_date || '—');
+    fin = esc(it.final_status || '—');
+  }
+  let pend = '—';
+  if(it.pending_count > 0){
+    pend = esc(it.pending_at + (it.pending_by ? ' / '+it.pending_by : '')) +
+           (it.pending_count > 1 ? '（全'+it.pending_count+'件）' : '');
+  }
+  const dlUrl = URL_DOWNLOAD+'?table='+encodeURIComponent(it.table_name)+'&db='+encodeURIComponent(it.database_name);
+  let acts = '<a class="btn" href="'+dlUrl+'">⬇ 現在のデータ（XLSX）</a>';
+  if(D.can_submit) acts += '<button class="btn btn-main" id="btn-submit">⬆ 更新申請</button>';
+  $('#info').html(
+    '<div class="title-name">'+esc(it.table_name)+'</div>' +
+    '<div class="title-sub">'+esc(it.display_name || '')+(it.display_name ? '　' : '')+'所在DB：'+esc(it.database_name) +
+      (it.note ? '　｜　'+esc(it.note) : '')+'</div>' +
+    '<div class="kv">' +
+      kv('更新担当（更新申請できるグループ）', grp) +
+      kv('更新期日', due) +
+      kv('更新申請状況', pend) +
+      kv('最終更新者', esc(it.last_updater || '—') + (it.last_kind==='rollback' ? '（ロールバック）' : '')) +
+      kv('更新日時', esc(it.last_updated_at || '—')) +
+      kv('最終状態', fin) +
+      kv('現在の行数・列数', (it.row_count==null ? '?' : it.row_count)+' 行・'+(it.columns||[]).length+' 列') +
+      kv('管理グループ', esc(it.manager_group_name || '（なし：全体管理者専管）')) +
+    '</div>' +
+    '<div class="actions">'+acts+'</div>'
+  );
+}
+
+$('#info').on('change', '.st-edit', function(){
+  const $el = $(this);
+  postJson(URL_ST_UPDATE, {item_id: ITEM_ID, field: $el.data('field'), value: $el.val()})
+    .done(function(r){ if(!r.success){ toast('保存失敗: '+r.error, true); return; } toast('保存しました'); load(); })
+    .fail(function(xhr){ toast('保存失敗: '+errOf(xhr), true); });
+});
+
+function renderUpdates(){
+  const $tb = $('#up-tbody').empty();
+  if(!D.updates.length){
+    $tb.html('<tr><td class="loading-msg" colspan="9">記録はまだありません</td></tr>'); return;
+  }
+  D.updates.forEach(function(u){
+    const stCls = {pending:'st-pending', applying:'st-pending', applied:'st-applied', rejected:'st-rejected'}[u.status] || 'st-rejected';
+    let st = '<span class="st-badge '+stCls+'">'+esc(u.status_label)+'</span>';
+    if(u.status==='rejected' && u.reject_reason) st += '<div class="tbl-sub">理由: '+esc(u.reject_reason)+'</div>';
+    if(u.history_id) st += '<div class="tbl-sub">直前の版：記録 #'+u.history_id+'</div>';
+    let ops = '<div class="up-ops">';
+    if(u.can_file) ops += '<a class="btn" href="'+URL_UP_FILE+'?id='+u.id+'">⬇ 申請ファイル</a>';
+    if(u.can_apply){
+      ops += '<button class="btn btn-apply up-apply" data-id="'+u.id+'">✔ 転記</button>';
+      if(u.status==='pending') ops += '<button class="btn btn-reject up-reject" data-id="'+u.id+'">✖ 却下</button>';
+    }
+    ops += '</div>';
+    const kind = u.kind==='rollback' ? '<span class="k-badge rb">↩ ロールバック</span> '
+               : (u.kind==='migrated' ? '<span class="k-badge legacy">テーブルポスト</span> ' : '');
+    $tb.append('<tr>' +
+      '<td>'+u.id+'</td>' +
+      '<td>'+kind+esc(u.uploaded_by_name||'')+'</td>' +
+      '<td>'+esc(u.uploaded_at||'')+'</td>' +
+      '<td style="text-align:right">'+(u.row_count==null ? '' : u.row_count)+'</td>' +
+      '<td class="wrap">'+esc(u.note||'')+(u.original_filename ? '<div class="tbl-sub">📎 '+esc(u.original_filename)+'</div>' : '')+'</td>' +
+      '<td>'+st+'</td>' +
+      '<td>'+esc(u.applied_by_name||'')+'</td>' +
+      '<td>'+esc(u.applied_at||'')+'</td>' +
+      '<td>'+ops+'</td></tr>');
+  });
+}
+
+function renderHistory(){
+  const $tb = $('#hist-tbody').empty();
+  const it = D.item;
+  const dlUrl = URL_DOWNLOAD+'?table='+encodeURIComponent(it.table_name)+'&db='+encodeURIComponent(it.database_name);
+  $tb.append('<tr class="current"><td><b>現在</b></td><td>'+esc(it.last_updated_at||'')+'</td>' +
+    '<td><span class="k-badge">いまの内容</span></td>' +
+    '<td style="text-align:right">'+(it.row_count==null ? '?' : it.row_count)+'</td>' +
+    '<td style="text-align:right">'+(it.columns||[]).length+'</td><td></td><td></td>' +
+    '<td><a class="btn" href="'+dlUrl+'">⬇</a></td></tr>');
+  if(!D.history.length){
+    $tb.append('<tr><td class="loading-msg" colspan="8">過去の版はまだありません</td></tr>'); return;
+  }
+  D.history.forEach(function(h){
+    const cls = h.kind==='before_rollback' ? 'k-badge rb' : ((h.kind==='legacy_bak'||h.kind==='table_post') ? 'k-badge legacy' : 'k-badge');
+    let ops = '<a class="btn" href="'+URL_HIST_DL+'?id='+h.id+'" title="この版の内容をXLSXでダウンロード">⬇</a>';
+    if(D.is_global) ops += ' <button class="btn btn-danger hist-rb" data-id="'+h.id+'">↩ この版に戻す</button>';
+    $tb.append('<tr>' +
+      '<td>#'+h.id+'</td>' +
+      '<td>'+esc(h.recorded_at)+'</td>' +
+      '<td><span class="'+cls+'">'+esc(h.kind_label)+'</span>'+(h.update_id ? '<div class="tbl-sub">記録 No.'+h.update_id+'</div>' : '')+'</td>' +
+      '<td style="text-align:right">'+(h.row_count==null ? '' : h.row_count)+'</td>' +
+      '<td style="text-align:right">'+(h.col_count==null ? '' : h.col_count)+'</td>' +
+      '<td class="wrap">'+esc(h.note||'')+'</td>' +
+      '<td>'+esc(h.recorded_by_name||'')+'</td>' +
+      '<td>'+ops+'</td></tr>');
+  });
+}
+
+// ── 申請 ──
+$('#info').on('click', '#btn-submit', function(){
+  $('#up-in-file').val(''); $('#up-in-note').val('');
+  $('#up-modal-bg').css('display','flex');
+});
+$('#up-btn-cancel').on('click', function(){ $('#up-modal-bg').hide(); });
+$('#up-btn-send').on('click', function(){
+  const file = $('#up-in-file')[0].files[0];
+  if(!file){ toast('Excelファイルを選択してください', true); return; }
+  if(!/\.xlsx$/i.test(file.name)){ toast('.xlsx ファイルのみ受け付けます', true); return; }
+  const $btn = $(this).prop('disabled', true).text('送信中…');
+  const fd = new FormData();
+  fd.append('item_id', ITEM_ID);
+  fd.append('note', $('#up-in-note').val().trim());
+  fd.append('excel_file', file);
+  $.ajax({url: URL_UP_UPLOAD, method:'POST', data: fd, processData:false, contentType:false})
+    .done(function(r){
+      if(!r.success){ alert('受け付けられませんでした\n\n'+r.error); return; }
+      $('#up-modal-bg').hide();
+      toast('更新申請を受け付けました（'+r.rows+'行'+(r.filled ? '，空セル '+r.filled+' 個を空文字／既定値として扱いました' : '')+'）');
+      load();
+    }).fail(function(xhr){ alert('受け付けられませんでした\n\n'+errOf(xhr)); })
+    .always(function(){ $btn.prop('disabled', false).text('申請する'); });
+});
+
+// ── 転記・却下 ──
+function applyUpdate(id, force){
+  if(!force && !confirm('申請 No.'+id+' を転記します。\n\n' +
+      '1. いまのテーブルの全行を，過去の版として保存\n' +
+      '2. テーブルを全件削除し，申請Excelの内容で置き換え\n\nよろしいですか？')) return;
+  postJson(URL_UP_APPLY, {id: id, force: !!force}).done(function(r){
+    if(!r.success){ alert('転記できませんでした\n\n'+r.error); return; }
+    toast('転記しました（'+r.rows+'行）。直前の内容は記録 #'+r.history_id+' に保存しました');
+    load();
+  }).fail(function(xhr){
+    const j = xhr.responseJSON || {};
+    if(xhr.status===409 && j.stale){
+      if(confirm(j.error+'\n\nそれでも転記しますか？')) applyUpdate(id, true);
+      return;
+    }
+    alert('転記できませんでした\n\n'+(j.error || '通信エラー'));
+    load();
+  });
+}
+$('#up-tbody').on('click', '.up-apply', function(){ applyUpdate(parseInt($(this).data('id'),10), false); });
+$('#up-tbody').on('click', '.up-reject', function(){
+  const id = parseInt($(this).data('id'),10);
+  const reason = prompt('申請 No.'+id+' を却下します。理由（任意）を入力してください：', '');
+  if(reason === null) return;
+  postJson(URL_UP_REJECT, {id: id, reason: reason})
+    .done(function(r){ if(!r.success){ toast('エラー: '+r.error, true); return; } toast('却下しました'); load(); })
+    .fail(function(xhr){ toast('エラー: '+errOf(xhr), true); });
+});
+
+// ── ロールバック ──
+$('#hist-tbody').on('click', '.hist-rb', function(){
+  const id = parseInt($(this).data('id'),10);
+  if(!confirm('記録 #'+id+' の内容にテーブルを戻します。\n\n' +
+      '1. いまのテーブルの全行を，過去の版として保存\n' +
+      '2. テーブルを全件削除し，記録 #'+id+' の内容で置き換え\n\nよろしいですか？')) return;
+  const $b = $(this).prop('disabled', true);
+  postJson(URL_HIST_RB, {id: id}).done(function(r){
+    if(!r.success){ alert('戻せませんでした\n\n'+r.error); return; }
+    toast('記録 #'+id+' の内容に戻しました（'+r.rows+'行）。戻す直前の内容は記録 #'+r.before_id+' に保存しました');
+    load();
+  }).fail(function(xhr){ alert('戻せませんでした\n\n'+errOf(xhr)); $b.prop('disabled', false); });
+});
+
+$(load);
+</script>
+</body>
+</html>

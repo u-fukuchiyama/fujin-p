@@ -177,6 +177,27 @@ body{font-family:'Helvetica Neue',Arial,'Hiragino Kaku Gothic ProN',sans-serif;
 .up-ops .btn-reject:hover{background:#fee2e2}
 .bak-name{font-family:Consolas,Monaco,monospace;font-size:10px;color:#555;
           word-break:break-all}
+.up-bar-sub{font-weight:400;color:#777;font-size:11px;margin-left:12px}
+.st-table td{max-width:none}
+.st-table td.st-trunc{max-width:200px}
+.st-table td.st-name{max-width:280px}
+.st-table td.st-name a{color:#1a3a5c;font-weight:600;text-decoration:none}
+.st-table td.st-name a:hover{text-decoration:underline}
+.st-table td.st-ops{white-space:nowrap}
+.st-table td.st-ops a.btn-toggle{text-decoration:none;display:inline-block}
+.st-table td.st-pend{color:#856404;font-size:11.5px}
+.st-table td.st-none{color:#aaa}
+.st-edit{padding:4px 6px;border:1px solid #ccc;border-radius:3px;font-size:12px}
+select.st-edit{max-width:220px}
+input.st-edit[type=text]{width:140px}
+.up-sub-h{display:flex;align-items:center;gap:10px;padding:9px 14px;margin-top:14px;
+          background:#ecf0f1;border-top:1px solid #ddd;border-bottom:1px solid #ddd;
+          font-size:12px;font-weight:700;color:#1a3a5c}
+.up-sub-h span{flex:1}
+#up-table td.up-note{white-space:normal;max-width:240px}
+#up-table td a{color:#1a3a5c}
+.legacy-result{margin:10px 14px;padding:10px 14px;background:#d1fae5;border:1px solid #6ee7b7;
+               border-radius:5px;color:#065f46;font-size:12px;white-space:pre-wrap}
 
 /* データマイグレーション／一括取り出し */
 .bulk-wrap{flex:1;overflow:auto;min-height:0;background:#fff;padding:16px 20px}
@@ -274,8 +295,8 @@ body{font-family:'Helvetica Neue',Arial,'Hiragino Kaku Gothic ProN',sans-serif;
   <button class="tab active" data-tab="tables">📁 公式テーブル</button>
   <button class="tab" data-tab="indicator-views">📈 単一指標</button>
   <button class="tab" data-tab="composites">📉 複合指標</button>
-  <button class="tab" data-tab="bulk">🚚 データマイグレーション</button>
-  <button class="tab" data-tab="updates">🔄 データ更新</button>
+  <button class="tab" data-tab="bulk">📦 一括ダウンロード</button>
+  <button class="tab" data-tab="updates">🔄 データ更新（更新状態一覧）</button>
 </div>
 
 <!-- ============================================================
@@ -451,41 +472,10 @@ body{font-family:'Helvetica Neue',Arial,'Hiragino Kaku Gothic ProN',sans-serif;
 </div><!-- /pane-composites -->
 
 <!-- ============================================================
-     タブ：データマイグレーション（上部）＋定義情報の一括取り出し（下部）
+     タブ：一括ダウンロード（一覧ドキュメント＋定義情報の一括取り出し）
 ============================================================ -->
 <div class="tab-pane hidden" id="pane-bulk">
   <div class="bulk-wrap">
-
-    <div class="mig-section hidden" id="mig-section">
-      <h3 class="mig-h">🚚 データマイグレーション（全体管理者のみ）</h3>
-      <p class="bulk-intro">
-        公式テーブル（登録簿・DDL・全行）と単一指標・複合指標を1本のJSON（全部一括）にまとめて書き出し，別のサイトで読み込んで丸ごと再現します．
-        どちらもテーブル単位で少しずつやり取りするので，大きなテーブルがあっても途中で止まりません．
-      </p>
-
-      <div class="bulk-card bulk-export" id="mig-export">
-        <div class="bulk-head">
-          <div class="bulk-title">⬇ 全部一括（JSON）の書き出し</div>
-          <div class="bulk-desc">登録簿に載っている全テーブルの定義と全行，単一指標，複合指標を書き出します</div>
-          <div class="bulk-ops">
-            <button class="btn-toggle" id="mig-export-go">書き出す</button>
-          </div>
-        </div>
-        <div class="bulk-import-body hidden" id="mig-export-body"></div>
-      </div>
-
-      <div class="bulk-card bulk-import" id="bulk-import">
-        <div class="bulk-head">
-          <div class="bulk-title">⬆ 全部一括（JSON）の取り込み</div>
-          <div class="bulk-desc">このサイトの公式データ集（公式テーブル・登録簿・単一指標・複合指標・データ更新の記録）をすべて消してから，全部一括（JSON）の内容で作り直します（admin のみ）</div>
-          <div class="bulk-ops">
-            <input type="file" id="bulk-import-file" accept=".json,application/json" style="display:none">
-            <button class="btn-toggle" id="bulk-import-pick">📂 ファイルを選ぶ</button>
-          </div>
-        </div>
-        <div class="bulk-import-body hidden" id="bulk-import-body"></div>
-      </div>
-    </div>
 
     <h3 class="mig-h">📄 一覧ドキュメント（Web文書）</h3>
     <p class="bulk-intro">
@@ -585,26 +575,51 @@ body{font-family:'Helvetica Neue',Arial,'Hiragino Kaku Gothic ProN',sans-serif;
 ============================================================ -->
 <div class="tab-pane hidden" id="pane-updates">
   <div class="up-bar">
-    <span class="g-title">🔄 公式テーブルの更新履歴</span>
-    <button id="up-btn-new" class="btn-add" style="display:none">⬆ 更新データを提供</button>
+    <span class="g-title">🔄 更新状態一覧<span class="up-bar-sub">テーブル名の辞書順．テーブル名を押すと，そのテーブルの管理ダッシュボード（申請・更新記録・過去の版）を開きます．</span></span>
+    <button id="up-btn-legacy" class="btn-toggle" style="display:none" title="旧方式のバックアップ表とテーブルポストの更新記録を，版として取り込みます">🗂 過去の記録の取り込み</button>
+    <button id="up-btn-new" class="btn-add" style="display:none">⬆ 更新申請</button>
   </div>
   <div class="up-scroll">
-    <table class="dtable" id="up-table">
+    <table class="dtable st-table" id="st-table">
       <thead>
         <tr>
+          <th>テーブル名</th>
+          <th>操作</th>
+          <th>更新担当</th>
+          <th>更新期日</th>
+          <th>更新申請状況</th>
+          <th>最終更新者</th>
+          <th>更新日時</th>
+          <th>最終状態</th>
+        </tr>
+      </thead>
+      <tbody id="st-tbody">
+        <tr><td class="loading-msg" colspan="8">取得中...</td></tr>
+      </tbody>
+    </table>
+    <div id="legacy-result" class="legacy-result" style="display:none"></div>
+
+    <div class="up-sub-h">
+      <span>📜 申請と更新の記録（全テーブル・新しい順）</span>
+      <button id="up-btn-toggle-log" class="btn-toggle">表示</button>
+    </div>
+    <table class="dtable" id="up-table" style="display:none">
+      <thead>
+        <tr>
+          <th>No.</th>
           <th>対象テーブル</th>
-          <th>提供者</th>
-          <th>提供日時</th>
+          <th>申請者</th>
+          <th>申請日時</th>
+          <th>行数</th>
           <th>メモ</th>
           <th>状態</th>
-          <th>転記者</th>
-          <th>転記/処理日時</th>
-          <th>バックアップ</th>
+          <th>処理者</th>
+          <th>処理日時</th>
           <th>操作</th>
         </tr>
       </thead>
       <tbody id="up-tbody">
-        <tr><td class="loading-msg" colspan="9">取得中...</td></tr>
+        <tr><td class="loading-msg" colspan="10">取得中...</td></tr>
       </tbody>
     </table>
   </div>
@@ -699,25 +714,26 @@ body{font-family:'Helvetica Neue',Arial,'Hiragino Kaku Gothic ProN',sans-serif;
 </div>
 
 <!-- ============================================================
-     モーダル：更新データの提供
+     モーダル：更新申請
 ============================================================ -->
 <div id="up-modal-bg" class="modal-bg">
   <div class="modal-box">
-    <h2>⬆ 更新データを提供</h2>
+    <h2>⬆ 更新申請</h2>
     <div class="body">
       <label>対象の公式テーブル <span class="req">*</span></label>
       <select id="up-in-item"></select>
-      <div class="hint">担当している（管理グループに所属する）テーブルのみ選べます。</div>
+      <div class="hint">更新担当のグループに所属しているテーブルだけを選べます。</div>
       <label>Excelファイル（.xlsx） <span class="req">*</span></label>
       <input id="up-in-file" type="file" accept=".xlsx">
-      <div class="hint">列構成は現テーブルと完全一致が必要です。まず公式テーブルタブから
-        現在のXLSXをダウンロードし、それを編集してください。受付時に列構成を照合します。</div>
+      <div class="hint">まず現在のXLSXをダウンロードし、それを編集してください。列の追加・削除はできません。
+        転記するとテーブルはこのファイルの全行で置き換わります（ファイルから除いた行は削除されます）。
+        受付時に列構成と制約（空欄にできない列・重複できない値）を点検します。</div>
       <label>メモ（任意）</label>
       <input id="up-in-note" type="text" placeholder="例: 2026年度分を追記">
     </div>
     <div class="actions">
       <button id="up-btn-cancel" class="btn-cancel">キャンセル</button>
-      <button id="up-btn-send" class="btn-ok">提供する</button>
+      <button id="up-btn-send" class="btn-ok">申請する</button>
     </div>
   </div>
 </div>
@@ -746,14 +762,13 @@ const URL_UP_UPLOAD   = '{{ url_for("official_data_archive.api_update_upload") }
 const URL_UP_FILE     = '{{ url_for("official_data_archive.api_update_file") }}';
 const URL_UP_APPLY    = '{{ url_for("official_data_archive.api_update_apply") }}';
 const URL_UP_REJECT   = '{{ url_for("official_data_archive.api_update_reject") }}';
+const URL_ST_LIST     = '{{ url_for("official_data_archive.api_status") }}';
+const URL_ST_UPDATE   = '{{ url_for("official_data_archive.api_status_update") }}';
+const URL_LEGACY_IMPORT = '{{ url_for("official_data_archive.api_legacy_import") }}';
+const URL_LEGACY_DROP   = '{{ url_for("official_data_archive.api_legacy_drop_bak") }}';
+const URL_TABLE_PAGE  = '{{ url_for("official_data_archive.table_page", item_id=0) }}'.replace(/0$/, '');
 const URL_BULK        = '{{ url_for("official_data_archive.api_bulk") }}';
 const URL_BULK_DL     = '{{ url_for("official_data_archive.api_bulk_download") }}';
-const URL_MIG_TABLE = '{{ url_for("official_data_archive.api_migration_import_table") }}';
-const URL_MIG_DEFS  = '{{ url_for("official_data_archive.api_migration_import_definitions") }}';
-const URL_MIG_PLAN  = '{{ url_for("official_data_archive.api_migration_import_plan") }}';
-const URL_MIG_WIPE  = '{{ url_for("official_data_archive.api_migration_import_wipe") }}';
-const URL_MIG_MANIFEST = '{{ url_for("official_data_archive.api_migration_manifest") }}';
-const URL_MIG_EXPORT   = '{{ url_for("official_data_archive.api_migration_table") }}';
 const URL_REP_IV       = '{{ url_for("official_data_archive.report_indicators") }}';
 const URL_REP_TABLES   = '{{ url_for("official_data_archive.report_tables") }}';
 
@@ -837,7 +852,6 @@ function loadTableList(){
       return;
     }
     $('#btn-add').toggle(!!data.can_add);
-    $('#mig-section').toggleClass('hidden', !data.is_global);
 
     // 追加モーダルのDB選択肢
     const $sel = $('#in-db').empty();
@@ -2015,296 +2029,6 @@ $('#pane-bulk .bulk-card[data-kind]').each(function(){
 });
 
 
-// ============================================================
-// データマイグレーション（全部一括JSONの書き出しと取り込み）
-//   サーバとはテーブル単位の短いリクエストでやり取りし，
-//   JSONの組み立て・分解はブラウザ側で行う
-// ============================================================
-const MIG_POST_BYTES   = 2 * 1024 * 1024;   // 取り込み：1回の送信の目安
-const MIG_FETCH_BYTES  = 3 * 1024 * 1024;   // 書き出し：1回の受信の目安
-const MIG_FIRST_LIMIT  = 100;               // 書き出し：各テーブル最初の行数
-const MIG_WAIT_MS      = 300;               // 送受信の間合い
-const MIG_RETRY        = 3;                 // 1回あたりの試行回数
-
-function migSleep(ms){ return new Promise(function(r){ setTimeout(r, ms); }); }
-
-// 1回のやり取り（失敗したら間を空けて再試行）
-async function migCall(method, url, payload){
-  let lastErr = '';
-  for(let k = 1; k <= MIG_RETRY; k++){
-    try{
-      const opt = (method === 'GET')
-        ? {url: url, method: 'GET', data: payload}
-        : {url: url, method: 'POST', contentType: 'application/json',
-           data: JSON.stringify(payload)};
-      const d = await $.ajax(opt);
-      if(d && d.success) return d;
-      lastErr = (d && d.error) || '不明なエラー';
-    }catch(xhr){
-      lastErr = (xhr.responseJSON && xhr.responseJSON.error) ||
-                ('通信エラー（' + (xhr.status||'-') + '）');
-    }
-    await migSleep(MIG_WAIT_MS * 5 * k);
-  }
-  throw new Error(lastErr);
-}
-
-// ---------- 書き出し ----------
-$('#mig-export-go').on('click', async function(){
-  const $btn  = $(this).prop('disabled', true);
-  const $body = $('#mig-export-body').removeClass('hidden').empty();
-  const $st   = $('<div class="bi-q">').appendTo($body);
-  const $ul   = $('<ul>').appendTo($body);
-  try{
-    $st.text('目次を取得しています…');
-    const m = await migCall('GET', URL_MIG_MANIFEST, {});
-    const regs = m.registry || [];
-    const parts = [];       // Blob にする断片（巨大な1本の文字列を作らない）
-    let nTables = 0, nRows = 0, fail = 0;
-
-    for(let i = 0; i < regs.length; i++){
-      const reg  = regs[i];
-      const name = reg.database_name + ' / ' + reg.table_name;
-      const $li  = $('<li>').text(name + '　…').appendTo($ul);
-      $ul.scrollTop($ul[0].scrollHeight);
-      if(i > 0) parts.push(',');
-      if((m.db_choices||[]).indexOf(reg.database_name) < 0){
-        parts.push(JSON.stringify({registry: reg, error: '未対応のデータベース指定'}));
-        $li.text(name + '　対象外（未対応のデータベース）');
-        continue;
-      }
-      const chunks = [];
-      let offset = 0, limit = MIG_FIRST_LIMIT, ddl = null, columns = null, fkOut = 0;
-      try{
-        while(true){
-          $st.text('書き出し中 ' + (i+1) + '/' + regs.length + '：' + name +
-                   (offset ? '（' + offset + '行）' : ''));
-          const d = await migCall('GET', URL_MIG_EXPORT,
-            {table: reg.table_name, db: reg.database_name, offset: offset, limit: limit});
-          if(offset === 0){ ddl = d.ddl; columns = d.columns;
-                          fkOut = (d.dropped_foreign_keys||[]).length; }
-          if(d.rows.length) chunks.push(JSON.stringify(d.rows).slice(1, -1));
-          offset += d.rows.length;
-          if(d.done) break;
-          limit = Math.max(1, Math.min(5000,
-                    Math.floor(limit * MIG_FETCH_BYTES / Math.max(1, d.bytes || 1))));
-          await migSleep(MIG_WAIT_MS);
-        }
-        parts.push('{"registry":' + JSON.stringify(reg) +
-                   ',"ddl":' + JSON.stringify(ddl) +
-                   ',"columns":' + JSON.stringify(columns) +
-                   ',"row_count":' + offset + ',"rows":[');
-        chunks.forEach(function(c, k){ if(k) parts.push(','); parts.push(c); });
-        parts.push(']}');
-        nTables++; nRows += offset;
-        $li.text(name + '　' + offset + '行' +
-                 (fkOut ? '（外部キー ' + fkOut + ' 本を外して書き出し）' : ''));
-      }catch(e){
-        fail++;
-        parts.push(JSON.stringify({registry: reg, error: e.message}));
-        $li.text(name + '　失敗：' + e.message).css('color', '#c0392b');
-      }
-      await migSleep(MIG_WAIT_MS);
-    }
-
-    const h = m.header;
-    h.counts = {tables: nTables, rows: nRows,
-                indicator_views: (m.indicator_views||[]).length,
-                composites: (m.composites||[]).length};
-    h.package_note = '公式データ集の移行用スナップショット。tables[]=登録簿情報（registry）'
-      + '＋DDL（外部キーは外してある）＋列名＋全行（rows は columns の順）。管理グループは名前で持ち運ぶ。'
-      + '取り込み先では同名テーブルを DROP して DDL から作り直し全行を INSERT、'
-      + '登録簿・単一指標・複合指標・データ更新の記録は全削除のうえ再作成する（破壊的再現）。';
-    const headJson = JSON.stringify(h);
-    const out = [headJson.slice(0, -1) + ',"tables":['].concat(parts);
-    out.push('],"indicator_views":' + JSON.stringify(m.indicator_views || []) +
-             ',"composites":' + JSON.stringify(m.composites || []) + '}');
-    const blob = new Blob(out, {type: 'application/json'});
-    const fname = 'official_data_archive_migration_' +
-      (h.generated_at || '').replace(/[-: ]/g, '').replace(/^(\d{8})(\d{6})$/, '$1_$2') + '.json';
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = fname;
-    document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(function(){ URL.revokeObjectURL(a.href); }, 60000);
-    $st.text((fail ? '書き出しました（失敗 ' + fail + ' テーブル）．' : '書き出しました．') +
-      '　' + nTables + 'テーブル・' + nRows + '行／単一指標 ' + h.counts.indicator_views +
-      '件／複合指標 ' + h.counts.composites + '件　' + fname);
-    toast(fail ? ('失敗 ' + fail + ' テーブル') : '書き出しました', !!fail);
-  }catch(e){
-    $st.text('エラー：' + e.message);
-    toast('エラー: ' + e.message, true);
-  }finally{
-    $btn.prop('disabled', false);
-  }
-});
-
-// ---------- 取り込み ----------
-//   ファイルを読んで，消えるものと上書きするテーブル名を並べ，確認のうえ送る．
-//   順序：全消去 → テーブル → 登録簿・指標（2026-10-26 から全消去を先に行う）．
-//   各テーブルは最初の送信で DROP → CREATE するので，途中で止まっても
-//   最初からやり直せば同じ結果になる（冪等）．
-let importPkg = null;
-
-function migImportable(t){
-  return t && t.ddl && !t.error && t.registry && t.registry.table_name;
-}
-
-$('#bulk-import-pick').on('click', function(){
-  $('#bulk-import-file').val('').trigger('click');
-});
-
-$('#bulk-import-file').on('change', function(){
-  const f = this.files && this.files[0];
-  if(!f) return;
-  const $body = $('#bulk-import-body').removeClass('hidden').text('読み込み中…');
-  const rd = new FileReader();
-  rd.onload = function(){
-    let pkg;
-    try{ pkg = JSON.parse(rd.result); }
-    catch(e){ $body.text('JSONとして読めません'); return; }
-    if(!pkg || pkg.export_type !== 'official_data_archive_migration'){
-      $body.text('全部一括（JSON）のファイルではありません'); return;
-    }
-    importPkg = pkg;
-    const items = (pkg.tables||[]).filter(migImportable);
-    const skippedN = (pkg.tables||[]).length - items.length;
-    // 移行先の現状を取り，全消去で消えるものを示す
-    $.get(URL_MIG_PLAN).done(function(plan){
-      if(!plan.success){ $body.text('エラー：' + plan.error); importPkg = null; return; }
-      const incoming = {};
-      items.forEach(function(t){ incoming[t.registry.database_name + '/' + t.registry.table_name] = 1; });
-      const goneOnly = (plan.registry||[]).filter(function(r){
-        return !incoming[r.database_name + '/' + r.table_name]; });
-      const c = plan.counts || {};
-      const $ul = $('<ul>');
-      items.forEach(function(t){
-        $ul.append($('<li>').text(t.registry.database_name + ' / ' +
-          t.registry.table_name + '（' + (t.row_count||0) + '行）'));
-      });
-      const $gone = $('<ul>');
-      goneOnly.forEach(function(r){
-        $gone.append($('<li>').text(r.database_name + ' / ' + r.table_name).css('color', '#c0392b'));
-      });
-      $body.empty()
-        .append($('<div>').text('読み込み元：' + (pkg.site_name||'') + '　' + (pkg.generated_at||'')))
-        .append($('<div class="bi-q">').css('color', '#c0392b').text(
-          'このサイトの公式データ集をすべて消してから取り込みます．' +
-          '消えるもの：登録簿 ' + (plan.registry||[]).length + '件とその公式テーブル，' +
-          'データ更新の記録 ' + (c.updates||0) + '件とバックアップ表 ' + (plan.backups||0) + '本，' +
-          '単一指標 ' + (c.indicator_views||0) + '件，複合指標 ' + (c.composites||0) + '件．'))
-        .append(goneOnly.length
-          ? $('<div class="bi-q">').text('うち，取り込むファイルに無いため消えたままになるテーブル ' + goneOnly.length + ' 本：')
-          : $('<div>').text('取り込むファイルに無いため消えたままになるテーブルはありません．'))
-        .append(goneOnly.length ? $gone : '')
-        .append($('<div class="bi-q">').text('取り込むテーブル ' + items.length + ' 本' +
-          (skippedN ? '（検査を通らず取り込まないもの ' + skippedN + ' 本）' : '') + '：'))
-        .append($ul)
-        .append($('<button class="btn-toggle" id="bulk-import-go">').text('すべて消して取り込む'))
-        .append(' ')
-        .append($('<button class="btn-toggle" id="bulk-import-cancel">').text('やめる'));
-    }).fail(function(xhr){
-      importPkg = null;
-      $body.text('エラー：' + ((xhr.responseJSON && xhr.responseJSON.error) || '通信エラー'));
-    });
-  };
-  rd.readAsText(f, 'utf-8');
-});
-
-$('#pane-bulk').on('click', '#bulk-import-cancel', function(){
-  importPkg = null;
-  $('#bulk-import-body').addClass('hidden').empty();
-});
-
-// 行を送信の目安の大きさで切り分ける（空のテーブルも1回は送る）
-function migSplitRows(rows){
-  const chunks = [];
-  let cur = [], size = 0;
-  rows.forEach(function(r){
-    const n = JSON.stringify(r).length;
-    if(cur.length && size + n > MIG_POST_BYTES){ chunks.push(cur); cur = []; size = 0; }
-    cur.push(r); size += n;
-  });
-  chunks.push(cur);
-  return chunks;
-}
-
-$('#pane-bulk').on('click', '#bulk-import-go', async function(){
-  if(!importPkg) return;
-  const pkg = importPkg;
-  const items = (pkg.tables||[]).filter(migImportable);
-  const $body = $('#bulk-import-body').empty();
-  const $st  = $('<div class="bi-q">').appendTo($body);
-  const $ul  = $('<ul>').appendTo($body);
-  let fail = 0;
-
-  // ── 1. 全消去（何度実行しても同じ結果になる） ──
-  $st.text('このサイトの公式データ集を消しています…');
-  try{
-    const w = await migCall('POST', URL_MIG_WIPE, {confirm: 'wipe'});
-    const x = w.wiped || {};
-    $('<li>').text('全消去：テーブル ' + (x.dropped||0) + '本を削除，登録簿 ' + (x.registry||0) +
-      '件・単一指標 ' + (x.indicator_views||0) + '件・複合指標 ' + (x.composites||0) +
-      '件・データ更新の記録 ' + (x.updates||0) + '件を消去' +
-      ((x.skipped||[]).length ? '（名前が保護対象のため残したもの：' + x.skipped.join('，') + '）' : ''))
-      .appendTo($ul);
-  }catch(e){
-    $st.text('全消去に失敗しました．何も取り込んでいません：' + e.message);
-    toast('エラー: ' + e.message, true);
-    return;
-  }
-
-  // ── 2. テーブル（各テーブルは最初の送信で DROP → CREATE） ──
-  for(let i = 0; i < items.length; i++){
-    const t = items[i];
-    const name = t.registry.database_name + ' / ' + t.registry.table_name;
-    const rows = t.rows || [];
-    const $li = $('<li>').text(name + '　…').appendTo($ul);
-    $ul.scrollTop($ul[0].scrollHeight);
-    try{
-      const chunks = migSplitRows(rows);
-      let done = 0, fkNote = '';
-      for(let k = 0; k < chunks.length; k++){
-        $st.text('取り込み中 ' + (i+1) + '/' + items.length + '：' + name +
-                 (chunks.length > 1 ? '（' + done + '/' + rows.length + '行）' : ''));
-        const d = await migCall('POST', URL_MIG_TABLE, {
-          registry: t.registry, ddl: t.ddl, columns: t.columns,
-          rows: chunks[k], reset: k === 0
-        });
-        done += d.rows || 0;
-        if(k === 0 && (d.dropped_foreign_keys||[]).length){
-          fkNote = '（外部キー ' + d.dropped_foreign_keys.length + ' 本を外して作成）';
-        }
-        await migSleep(MIG_WAIT_MS);
-      }
-      $li.text(name + '　' + done + '行' + fkNote);
-    }catch(e){
-      fail++;
-      $li.text(name + '　失敗：' + e.message).css('color', '#c0392b');
-    }
-  }
-
-  // ── 3. 登録簿・単一指標・複合指標 ──
-  $st.text('登録簿・単一指標・複合指標を作り直しています…');
-  try{
-    const d = await migCall('POST', URL_MIG_DEFS, {
-      tables: (pkg.tables||[]).map(function(t){ return {registry: t.registry}; }),
-      indicator_views: pkg.indicator_views || [],
-      composites: pkg.composites || []
-    });
-    const c = d.counts || {};
-    $st.text((fail ? '終了（失敗 ' + fail + ' テーブル．もう一度実行すれば最初からやり直します）'
-                   : '取り込みました．') +
-      '　登録簿 ' + (c.registry||0) + '件／単一指標 ' +
-      (c.indicator_views||0) + '件／複合指標 ' + (c.composites||0) + '件');
-    toast(fail ? ('失敗 ' + fail + ' テーブル') : '取り込みました', !!fail);
-  }catch(e){
-    $st.text('エラー：' + e.message);
-    toast('エラー: ' + e.message, true);
-  }
-  loadTableList(); loadIvList(); loadCpList();
-});
-
 // 「表示」：本文を読み込んで <pre> に表示し、コピーを有効化する
 $('#pane-bulk').on('click', '.b-show', function(){
   const $card = $(this).closest('.bulk-card');
@@ -2374,86 +2098,190 @@ $('#pane-bulk').on('click', '.b-copy', function(){
 });
 
 // ============================================================
-// データ更新（公式テーブルのExcel更新ワークフロー）
+// データ更新（更新状態一覧・申請・転記・却下・過去の記録の取り込み）
+//   テーブルごとの更新記録と版の遡りは管理ダッシュボード（/table/<id>）で扱う
 // ============================================================
+let stGroups = [];
+let stIsGlobal = false;
+let upLogShown = false;
+
+function tablePageUrl(id){ return URL_TABLE_PAGE + id; }
+
 function loadUpList(){
-  $.get(URL_UP_LIST, function(data){
+  loadStatusList();
+  if(upLogShown) loadUpLog();
+}
+
+function stTrunc(text, title){
+  const t = (text==null) ? '' : String(text);
+  return '<td class="st-trunc" title="'+esc(title==null ? t : title)+'">'+esc(t)+'</td>';
+}
+
+function stGroupSelect(t){
+  let h = '<select class="st-edit st-group" data-id="'+t.id+'">';
+  h += '<option value="">'+(t.manager_group_name
+        ? '（管理グループ：'+esc(t.manager_group_name)+'）' : '（未設定：全体管理者のみ）')+'</option>';
+  stGroups.forEach(function(g){
+    h += '<option value="'+g.id+'"'+(t.updater_group_id===g.id?' selected':'')+'>'+esc(g.name)+'</option>';
+  });
+  return h + '</select>';
+}
+
+function loadStatusList(){
+  $.get(URL_ST_LIST, function(data){
     if(!data.success){
-      $('#up-tbody').html('<tr><td class="loading-msg" style="color:#e74c3c" colspan="9">'+
-        esc(data.error)+'</td></tr>');
+      $('#st-tbody').html('<tr><td class="loading-msg" style="color:#e74c3c" colspan="8">'+esc(data.error)+'</td></tr>');
       return;
     }
-    // 提供ボタン：担当テーブルが1つでもあれば表示
-    $('#up-btn-new').toggle((data.uploadable_items||[]).length > 0);
+    stIsGlobal = !!data.is_global;
+    stGroups = data.groups || [];
+    $('#up-btn-legacy').toggle(stIsGlobal);
+    $('#up-btn-legacy').data('is_admin', !!data.is_admin);
+    const mine = (data.status||[]).filter(function(t){ return t.can_submit; });
+    $('#up-btn-new').toggle(mine.length > 0);
     const $sel = $('#up-in-item').empty();
-    (data.uploadable_items||[]).forEach(function(it){
-      $sel.append($('<option>').val(it.id).text(it.label));
+    mine.forEach(function(t){
+      $sel.append($('<option>').val(t.id).text(t.table_name + (t.display_name ? '（'+t.display_name+'）' : '')));
     });
 
-    const $tb = $('#up-tbody').empty();
-    if(!(data.updates||[]).length){
-      $tb.html('<tr><td class="loading-msg" colspan="9">更新履歴はまだありません</td></tr>');
+    const $tb = $('#st-tbody').empty();
+    if(!(data.status||[]).length){
+      $tb.html('<tr><td class="loading-msg" colspan="8">公式テーブルが登録されていません</td></tr>');
       return;
     }
-    data.updates.forEach(function(u){
-      const tblLabel = (u.display_name || u.table_name) +
-        '<br><span class="tbl-sub">' + esc(u.database_name + ' / ' + u.table_name) + '</span>';
-      const stCls = {pending:'st-pending', applied:'st-applied',
-                     rejected:'st-rejected'}[u.status] || 'st-rejected';
-      let stHtml = '<span class="st-badge '+stCls+'">'+esc(u.status_label)+'</span>';
-      if(u.status==='rejected' && u.reject_reason){
-        stHtml += '<div class="tbl-sub" title="'+esc(u.reject_reason)+'">理由: '+
-                  esc(u.reject_reason)+'</div>';
+    data.status.forEach(function(t){
+      let ops = '<a class="btn-toggle" href="'+tablePageUrl(t.id)+'" title="更新記録・過去の版・申請の管理">📊 管理</a>';
+      if(t.can_submit){
+        ops += ' <button class="btn-toggle st-submit" data-id="'+t.id+'">⬆ 申請</button>';
       }
-      let ops = '<div class="up-ops">';
-      if(u.can_file){
-        ops += '<a class="btn-toggle" href="'+URL_UP_FILE+'?id='+u.id+
-               '" title="提供されたExcelをダウンロード">⬇ 提供ファイル</a>';
+      let grp, due, fin;
+      if(stIsGlobal){
+        grp = '<td>'+stGroupSelect(t)+'</td>';
+        due = '<td><input type="date" class="st-edit st-due" data-id="'+t.id+'" value="'+esc(t.due_date)+'"></td>';
+        fin = '<td><input type="text" class="st-edit st-final" data-id="'+t.id+'" value="'+esc(t.final_status||'')+'"></td>';
+      } else {
+        grp = stTrunc(t.updater_group_label + (t.updater_inherited && t.updater_group_label ? '（管理グループ）' : ''));
+        due = stTrunc(t.due_date);
+        fin = stTrunc(t.final_status||'');
       }
-      if(u.status==='pending' && data.can_apply){
-        ops += '<a class="btn-toggle" href="'+URL_DOWNLOAD+
-               '?table='+encodeURIComponent(u.table_name)+
-               '&db='+encodeURIComponent(u.database_name)+
-               '" title="転記前の正式データをXLSXで保存">⬇ 現在の正式データ</a>';
-        ops += '<button class="btn-toggle btn-apply up-apply" data-id="'+u.id+
-               '">✔ 転記</button>';
-        ops += '<button class="btn-toggle btn-reject up-reject" data-id="'+u.id+
-               '">✖ 却下</button>';
+      let pend;
+      if(t.pending_count > 0){
+        const brief = t.pending_at + (t.pending_by ? ' / '+t.pending_by : '');
+        pend = '<td class="st-trunc st-pend" title="'+esc('申請中 '+brief+
+               (t.pending_count>1 ? '（全'+t.pending_count+'件、最新を表示）' : ''))+'">'+esc(brief)+
+               (t.pending_count>1 ? ' <b>×'+t.pending_count+'</b>' : '')+'</td>';
+      } else {
+        pend = '<td class="st-none" title="申請なし">—</td>';
       }
-      ops += '</div>';
-      const $tr = $('<tr>').html(
-        '<td>'+ (u.display_name ? esc(u.display_name) : esc(u.table_name)) +
-          '<div class="tbl-sub">'+esc(u.database_name+' / '+u.table_name)+'</div></td>' +
-        '<td>'+esc(u.uploaded_by_name || '')+'</td>' +
-        '<td style="white-space:nowrap">'+esc(u.uploaded_at || '')+'</td>' +
-        '<td>'+esc(u.note || '')+
-          (u.original_filename ? '<div class="tbl-sub">📎 '+esc(u.original_filename)+'</div>' : '')+'</td>' +
-        '<td>'+stHtml+'</td>' +
-        '<td>'+esc(u.applied_by_name || '')+'</td>' +
-        '<td style="white-space:nowrap">'+esc(u.applied_at || '')+'</td>' +
-        '<td>'+(u.backup_table ? '<span class="bak-name">'+esc(u.backup_table)+'</span>' : '')+'</td>' +
-        '<td>'+ops+'</td>'
-      );
-      $tb.append($tr);
-    });
-
-    $('.up-apply').on('click', function(){
-      applyUpdate(parseInt($(this).data('id'), 10));
-    });
-    $('.up-reject').on('click', function(){
-      rejectUpdate(parseInt($(this).data('id'), 10));
+      const lastBy = t.last_updater + (t.last_kind==='rollback' ? '（ロールバック）' : '');
+      $tb.append('<tr>' +
+        '<td class="st-trunc st-name" title="'+esc(t.table_name+(t.display_name?'\n'+t.display_name:''))+'">'+
+          '<a href="'+tablePageUrl(t.id)+'">'+esc(t.table_name)+'</a></td>' +
+        '<td class="st-ops">'+ops+'</td>' + grp + due + pend +
+        stTrunc(lastBy) + stTrunc(t.last_updated_at) + fin + '</tr>');
     });
   }).fail(function(){
-    $('#up-tbody').html('<tr><td class="loading-msg" style="color:#e74c3c" colspan="9">取得失敗</td></tr>');
+    $('#st-tbody').html('<tr><td class="loading-msg" style="color:#e74c3c" colspan="8">取得失敗</td></tr>');
   });
 }
 
-// ── 提供モーダル ──
-$('#up-btn-new').on('click', function(){
+// 全体管理者による一覧の直接編集（変更が確定したら保存）
+$('#st-tbody').on('change', '.st-edit', function(){
+  const $el = $(this);
+  const field = $el.hasClass('st-group') ? 'updater_group_id'
+              : $el.hasClass('st-due') ? 'due_date' : 'final_status';
+  postJson(URL_ST_UPDATE, {item_id: $el.data('id'), field: field, value: $el.val()})
+    .done(function(r){
+      if(!r.success){ toast('保存失敗: '+r.error, true); return; }
+      toast('保存しました');
+    }).fail(function(xhr){
+      toast('保存失敗: '+((xhr.responseJSON && xhr.responseJSON.error) || '通信エラー'), true);
+    });
+});
+$('#st-tbody').on('click', '.st-submit', function(){
+  openUpModal($(this).data('id'));
+});
+
+function loadUpLog(){
+  $.get(URL_UP_LIST, function(data){
+    if(!data.success){
+      $('#up-tbody').html('<tr><td class="loading-msg" style="color:#e74c3c" colspan="10">'+
+        esc(data.error)+'</td></tr>');
+      return;
+    }
+    const $tb = $('#up-tbody').empty();
+    if(!(data.updates||[]).length){
+      $tb.html('<tr><td class="loading-msg" colspan="10">記録はまだありません</td></tr>');
+      return;
+    }
+    data.updates.forEach(function(u){ $tb.append(upRowHtml(u, true)); });
+  }).fail(function(){
+    $('#up-tbody').html('<tr><td class="loading-msg" style="color:#e74c3c" colspan="10">取得失敗</td></tr>');
+  });
+}
+
+// 申請と更新の記録の1行（管理ダッシュボードと同じ組み立て）
+function upRowHtml(u, withTable){
+  const stCls = {pending:'st-pending', applying:'st-pending', applied:'st-applied',
+                 rejected:'st-rejected'}[u.status] || 'st-rejected';
+  let stHtml = '<span class="st-badge '+stCls+'">'+esc(u.status_label)+'</span>';
+  if(u.status==='rejected' && u.reject_reason){
+    stHtml += '<div class="tbl-sub" title="'+esc(u.reject_reason)+'">理由: '+esc(u.reject_reason)+'</div>';
+  }
+  if(u.history_id){
+    stHtml += '<div class="tbl-sub">直前の版：記録 #'+u.history_id+'</div>';
+  }
+  let ops = '<div class="up-ops">';
+  if(u.can_file){
+    ops += '<a class="btn-toggle" href="'+URL_UP_FILE+'?id='+u.id+'" title="申請されたExcelをダウンロード">⬇ 申請ファイル</a>';
+  }
+  if(u.can_apply){
+    ops += '<button class="btn-toggle btn-apply up-apply" data-id="'+u.id+'">✔ 転記</button>';
+    if(u.status==='pending'){
+      ops += '<button class="btn-toggle btn-reject up-reject" data-id="'+u.id+'">✖ 却下</button>';
+    }
+  }
+  ops += '</div>';
+  const kindMark = u.kind==='rollback' ? '↩ ' : (u.kind==='migrated' ? '📮 ' : '');
+  let tblTd = '';
+  if(withTable){
+    tblTd = '<td><a href="'+tablePageUrl(u.table_item_id)+'">'+esc(u.table_name)+'</a>'+
+            (u.display_name ? '<div class="tbl-sub">'+esc(u.display_name)+'</div>' : '')+'</td>';
+  }
+  return '<tr>' +
+    '<td>'+u.id+'</td>' + tblTd +
+    '<td>'+kindMark+esc(u.uploaded_by_name || '')+'</td>' +
+    '<td style="white-space:nowrap">'+esc(u.uploaded_at || '')+'</td>' +
+    '<td style="text-align:right">'+(u.row_count==null ? '' : u.row_count)+'</td>' +
+    '<td class="up-note">'+esc(u.note || '')+
+      (u.original_filename ? '<div class="tbl-sub">📎 '+esc(u.original_filename)+'</div>' : '')+'</td>' +
+    '<td>'+stHtml+'</td>' +
+    '<td>'+esc(u.applied_by_name || '')+'</td>' +
+    '<td style="white-space:nowrap">'+esc(u.applied_at || '')+'</td>' +
+    '<td>'+ops+'</td></tr>';
+}
+
+$('#up-btn-toggle-log').on('click', function(){
+  upLogShown = !upLogShown;
+  $('#up-table').toggle(upLogShown);
+  $(this).text(upLogShown ? '隠す' : '表示');
+  if(upLogShown) loadUpLog();
+});
+$('#up-tbody').on('click', '.up-apply', function(){
+  applyUpdate(parseInt($(this).data('id'), 10), false, loadUpList);
+});
+$('#up-tbody').on('click', '.up-reject', function(){
+  rejectUpdate(parseInt($(this).data('id'), 10), loadUpList);
+});
+
+// ── 申請モーダル ──
+function openUpModal(itemId){
   $('#up-in-file').val('');
   $('#up-in-note').val('');
+  if(itemId) $('#up-in-item').val(String(itemId));
   $('#up-modal-bg').css('display','flex');
-});
+}
+$('#up-btn-new').on('click', function(){ openUpModal(null); });
 $('#up-btn-cancel').on('click', function(){ $('#up-modal-bg').hide(); });
 
 $('#up-btn-send').on('click', function(){
@@ -2473,46 +2301,93 @@ $('#up-btn-send').on('click', function(){
     url: URL_UP_UPLOAD, method: 'POST', data: fd,
     processData: false, contentType: false
   }).done(function(resp){
-    if(!resp.success){ toast('エラー: '+resp.error, true); return; }
+    if(!resp.success){ alert('受け付けられませんでした\n\n'+resp.error); return; }
     $('#up-modal-bg').hide();
-    toast('更新データを提供しました（'+resp.rows+'行）。全体管理者の転記をお待ちください');
+    toast('更新申請を受け付けました（'+resp.rows+'行'+
+          (resp.filled ? '，空セル '+resp.filled+' 個を空文字／既定値として扱いました' : '')+
+          '）。全体管理者の転記をお待ちください');
     loadUpList();
   }).fail(function(xhr){
     const err = (xhr.responseJSON && xhr.responseJSON.error) || '通信エラー';
-    toast('エラー: '+err, true);
+    alert('受け付けられませんでした\n\n'+err);
   }).always(function(){
-    $btn.prop('disabled', false).text('提供する');
+    $btn.prop('disabled', false).text('申請する');
   });
 });
 
-// ── 転記・却下 ──
-function applyUpdate(id){
-  if(!confirm('転記を実行します。\n\n' +
-              '1. 正式テーブルのバックアップ（_bak_日時）を自動作成\n' +
-              '2. 正式テーブルを全件削除し、提供Excelの内容で置き換え\n\n' +
+// ── 転記・却下（管理ダッシュボードでも同じ関数を使う） ──
+function applyUpdate(id, force, after){
+  if(!force && !confirm('申請 No.'+id+' を転記します。\n\n' +
+              '1. いまのテーブルの全行を，更新記録に版として保存\n' +
+              '2. テーブルを全件削除し，申請Excelの内容で置き換え\n\n' +
               'よろしいですか？')) return;
-  postJson(URL_UP_APPLY, {id: id}).done(function(resp){
-    if(!resp.success){ toast('エラー: '+resp.error, true); return; }
-    toast('転記しました（'+resp.rows+'行）。バックアップ: '+resp.backup_table);
-    loadUpList();
+  postJson(URL_UP_APPLY, {id: id, force: !!force}).done(function(resp){
+    if(!resp.success){ alert('転記できませんでした\n\n'+resp.error); return; }
+    toast('転記しました（'+resp.rows+'行）。直前の内容は記録 #'+resp.history_id+' に保存しました');
+    if(after) after();
   }).fail(function(xhr){
-    const err = (xhr.responseJSON && xhr.responseJSON.error) || '通信エラー';
-    toast('エラー: '+err, true);
+    const j = xhr.responseJSON || {};
+    if(xhr.status===409 && j.stale){
+      if(confirm(j.error+'\n\nそれでも転記しますか？')) applyUpdate(id, true, after);
+      return;
+    }
+    alert('転記できませんでした\n\n'+(j.error || '通信エラー'));
+    if(after) after();
   });
 }
 
-function rejectUpdate(id){
-  const reason = prompt('却下の理由（任意）を入力してください：', '');
+function rejectUpdate(id, after){
+  const reason = prompt('申請 No.'+id+' を却下します。理由（任意）を入力してください：', '');
   if(reason === null) return;   // キャンセル
   postJson(URL_UP_REJECT, {id: id, reason: reason}).done(function(resp){
     if(!resp.success){ toast('エラー: '+resp.error, true); return; }
     toast('却下しました');
-    loadUpList();
+    if(after) after();
   }).fail(function(xhr){
     const err = (xhr.responseJSON && xhr.responseJSON.error) || '通信エラー';
     toast('エラー: '+err, true);
   });
 }
+
+// ── 過去の記録の取り込み（全体管理者） ──
+$('#up-btn-legacy').on('click', function(){
+  if(!confirm('過去の記録を，テーブルごとの版として取り込みます。\n\n' +
+              '・旧方式の転記で作られたバックアップ表（テーブル名_bak_日時）\n' +
+              '・テーブルポストの更新記録（公式テーブルとして登録されている分）\n\n' +
+              'テーブルの中身は変えません。取り込み済みのものは飛ばします。よろしいですか？')) return;
+  const $b = $(this).prop('disabled', true).text('取り込み中…');
+  const isAdmin = $(this).data('is_admin');
+  postJson(URL_LEGACY_IMPORT, {}).done(function(r){
+    let m = '旧バックアップ表：取り込み '+r.bak_imported+' 件／取り込み済み '+r.bak_skipped+' 件';
+    if((r.bak_missing||[]).length) m += '／見つからない表 '+r.bak_missing.length+' 件（'+r.bak_missing.join('、')+'）';
+    m += '\nテーブルポスト：' + (r.tp_available
+         ? '取り込み '+r.tp_imported+' 件／取り込み済み '+r.tp_skipped+' 件／公式テーブル以外 '+r.tp_unregistered+' 件'
+         : 'このサイトに記録がありません');
+    if((r.errors||[]).length) m += '\n注意：\n・'+r.errors.join('\n・');
+    if(!r.success) m += '\nエラー：'+r.error;
+    let $res = $('#legacy-result').text(m).show();
+    if(isAdmin && r.success){
+      $res.append('<div style="margin-top:8px"><button class="btn-toggle btn-reject" id="legacy-drop">🗑 取り込み済みの旧バックアップ表を削除（admin）</button></div>');
+    }
+    loadUpList();
+  }).fail(function(xhr){
+    alert('取り込みに失敗しました\n\n'+((xhr.responseJSON && xhr.responseJSON.error) || '通信エラー'));
+  }).always(function(){
+    $b.prop('disabled', false).text('🗂 過去の記録の取り込み');
+  });
+});
+$('#legacy-result').on('click', '#legacy-drop', function(){
+  if(!confirm('版として取り込み済みの旧バックアップ表（_bak_日時）を DROP します。\n' +
+              '版の行数と一致するものだけを消します。元には戻せません。よろしいですか？')) return;
+  postJson(URL_LEGACY_DROP, {confirm: 'drop'}).done(function(r){
+    let m = '削除 '+(r.dropped||[]).length+' 本';
+    if((r.kept||[]).length) m += '\n残したもの：\n・'+r.kept.join('\n・');
+    alert(m);
+    $('#legacy-drop').remove();
+  }).fail(function(xhr){
+    alert('失敗しました\n\n'+((xhr.responseJSON && xhr.responseJSON.error) || '通信エラー'));
+  });
+});
 
 $(function(){ loadTableList(); });
 </script>

@@ -1771,563 +1771,96 @@ def api_bulk_download():
 
 
 # ────────────────────────────────────────────
-# データマイグレーション（全部一括JSONの書き出しと取り込み）
-#   公式テーブル（登録簿・DDL・全行）、単一指標、複合指標を1本のJSONで
-#   持ち運び、移行先で破壊的に再現する。全体管理者のみ。
-#   書き出しも取り込みもブラウザが組み立て役になり、サーバとはテーブル単位
-#   （大きい表は行を分割）の短いリクエストでやり取りする（タイムアウト対策）。
-#   管理グループは名前で持ち運ぶ（グループ id はサイト間で一致しないため）。
-#   2026-10-26：fujinpshowcase の廃止にあわせ，この版（format_version 3）を正本とする．
-#   format_version 3 では，DDL から外部キー（FOREIGN KEY 制約）を外して持ち運ぶ．
-#   公式テーブルは年度ごとのスナップショットで，表どうしの参照整合は保証されない
-#   （例：時間割の科目コードが科目一覧で一意でない・存在しない）ため，外部キーは
-#   取り込み先で作成に失敗する原因になる．取り込みでも同じ処理をかけるので，
-#   古い版（format_version 1・2）のファイルもそのまま取り込める．
+# データ更新（更新申請 → 全体管理者の転記）と更新記録（版の保存・遡り）
+#   2026-11-24 改修：テーブルポストの方式を取り込み，公式データ集だけで完結させた．
+#   ・テーブルごとに「更新依頼先」（＝更新申請できるユーザグループ．1つ）を
+#     全体管理者が設定する．未設定のあいだは，そのテーブルの管理グループが
+#     更新依頼先を兼ねる（改修前と同じ人が申請できる）．
+#   ・転記とロールバックの直前に，その時点の全行を版として
+#     official_data_archive_history に保存する（_bak_ 表はもう作らない）．
+#     版は zlib 圧縮した JSON（列名と行）で持つ．
+#   ・ロールバックも official_data_archive_updates に1行の記録を残す
+#     （stored_filename が 'rollback:<記録id>'）．
+#   ・転記は申請を 'applying' に切り替えてから行い，二重の転記を防ぐ．
+#     申請の後にテーブルが別の転記・ロールバックで変わっていれば，確認を求める．
+#   ・受付時と転記時に，NOT NULL と PRIMARY/UNIQUE の重複を点検する
+#     （テーブルポストの _validate_rows を移植）．
+#   ・旧方式の _bak_ 表とテーブルポストの更新記録は，「過去の記録の取り込み」で
+#     版として取り込める（何度実行しても同じ結果）．
+#   ・データマイグレーション（全部一括JSONの書き出し・取り込み）は 2026-11-24 に
+#     撤去した（経緯は MIGRATION_RECORD.md）．
 # ────────────────────────────────────────────
 
-MIGRATION_FORMAT_VERSION = 3
-MIGRATION_PAGE_MAX = 5000     # 書き出し1回あたりの最大行数
-MIGRATION_EXPORT_TYPE = 'official_data_archive_migration'
-MIGRATION_INSERT_CHUNK = 500
-
-
-_FK_LINE_RE = re.compile(r'^\s*(CONSTRAINT\s+`[^`]*`\s+)?FOREIGN\s+KEY\b', re.IGNORECASE)
-
-
-def _strip_foreign_keys(ddl):
-    """CREATE TABLE 文から外部キー制約の行を取り除く。(新しいDDL, 外した制約の行のlist) を返す。
-    SHOW CREATE TABLE の出力（1制約1行）を前提にし，残った最後の定義行の末尾カンマを整える。"""
-    if not ddl:
-        return ddl, []
-    lines = ddl.split('\n')
-    kept, removed = [], []
-    for ln in lines:
-        if _FK_LINE_RE.match(ln):
-            removed.append(ln.strip().rstrip(','))
-        else:
-            kept.append(ln)
-    if not removed:
-        return ddl, []
-    # 閉じ括弧の行（") ENGINE=..." 等）の直前の定義行から末尾カンマを外す
-    for i, ln in enumerate(kept):
-        if ln.lstrip().startswith(')') and i > 0:
-            kept[i - 1] = kept[i - 1].rstrip().rstrip(',')
-            break
-    return '\n'.join(kept), removed
-
-
-def _migration_val(v):
-    """行データの値をJSON化可能にする（日時は文字列、Decimalは文字列で桁を保持）。"""
-    import decimal
-    if isinstance(v, decimal.Decimal):
-        return str(v)
-    return safe_val(v)
-
-
-def _migration_indicators():
-    """単一指標の全定義。"""
-    conn = mysql.connector.connect(**DatabaseConfig.default())
-    try:
-        cursor = conn.cursor(dictionary=True)
-        cursor.execute("""
-            SELECT v.id, v.name, v.query, v.sort_order, v.chart_type,
-                   g.name AS manager_group_name
-            FROM official_data_archive_indicator_views v
-            LEFT JOIN user_groups g ON v.manager_group_id = g.id
-            ORDER BY v.sort_order, v.name
-        """)
-        views = cursor.fetchall()
-        cursor.close()
-    finally:
-        conn.close()
-    return [{
-        'id': v['id'],
-        'name': v['name'],
-        'query': v['query'],
-        'sort_order': _migration_val(v['sort_order']),
-        'chart_type': v.get('chart_type') or 'bar',
-        'manager_group_name': v.get('manager_group_name'),
-    } for v in views]
-
-
-def _migration_composites():
-    """複合指標の全定義と構成（単一指標は id と名前の両方で参照）。"""
-    conn = mysql.connector.connect(**DatabaseConfig.default())
-    try:
-        cursor = conn.cursor(dictionary=True)
-        cursor.execute("""
-            SELECT c.id, c.name, c.sort_order, g.name AS manager_group_name
-            FROM official_data_archive_composites c
-            LEFT JOIN user_groups g ON c.manager_group_id = g.id
-            ORDER BY c.sort_order, c.name
-        """)
-        composites = cursor.fetchall()
-        cursor.execute("""
-            SELECT cc.composite_id, cc.color, cc.seq,
-                   cc.indicator_view_id, v.name AS indicator_name
-            FROM official_data_archive_composite_components cc
-            LEFT JOIN official_data_archive_indicator_views v
-                   ON cc.indicator_view_id = v.id
-            ORDER BY cc.composite_id, cc.seq
-        """)
-        comp_rows = cursor.fetchall()
-        cursor.close()
-    finally:
-        conn.close()
-    by_comp = {}
-    for r in comp_rows:
-        by_comp.setdefault(r['composite_id'], []).append({
-            'seq': r['seq'],
-            'color': r['color'],
-            'indicator_view_id': r['indicator_view_id'],
-            'indicator_name': r['indicator_name'],
-        })
-    return [{
-        'id': c['id'],
-        'name': c['name'],
-        'sort_order': _migration_val(c['sort_order']),
-        'manager_group_name': c.get('manager_group_name'),
-        'components': by_comp.get(c['id'], []),
-    } for c in composites]
-
-
-@official_data_archive_bp.route('/api/migration/manifest', methods=['GET'])
-@login_required
-def api_migration_manifest():
-    """書き出しの目次：JSONの見出し情報、登録簿、単一指標、複合指標。
-    テーブルの中身は /api/migration/table で1本ずつ取る。全体管理者のみ。"""
-    user_id = session.get('user_id')
-    if not is_global_manager(user_id):
-        return jsonify({'success': False,
-                        'error': '全体管理者のみ実行できます'}), 403
-    try:
-        conn = mysql.connector.connect(**DatabaseConfig.default())
-        try:
-            cursor = conn.cursor(dictionary=True)
-            cursor.execute("SELECT full_name FROM users WHERE id = %s", (user_id,))
-            u = cursor.fetchone() or {}
-            cursor.close()
-        finally:
-            conn.close()
-        registry = [{
-            'table_name': r['table_name'],
-            'database_name': r['database_name'],
-            'display_name': r.get('display_name'),
-            'note': r.get('note'),
-            'manager_group_name': r.get('manager_group_name'),
-        } for r in _registered_tables()]
-        return jsonify({
-            'success': True,
-            'header': {
-                'export_type': MIGRATION_EXPORT_TYPE,
-                'format_version': MIGRATION_FORMAT_VERSION,
-                'app_name': 'official_data_archive',
-                'site_name': getattr(Config, 'SITE_NAME', None) or request.host,
-                'site_url': request.host_url.rstrip('/'),
-                'generated_at': get_jst_now().strftime('%Y-%m-%d %H:%M:%S'),
-                'generated_by': u.get('full_name'),
-            },
-            'registry': registry,
-            'db_choices': list(DB_CHOICES.keys()),
-            'indicator_views': _migration_indicators(),
-            'composites': _migration_composites(),
-        })
-    except Exception as e:
-        logging.error("api_migration_manifest error: %s", e)
-        return jsonify({'success': False, 'error': str(e)}), 500
-
-
-@official_data_archive_bp.route('/api/migration/table', methods=['GET'])
-@login_required
-def api_migration_table():
-    """登録済みテーブル1本の一部を返す。全体管理者のみ。
-    パラメータ: table, db, offset, limit。offset=0 のときだけ DDL と列名を付ける。
-    行の順序は主キー順（主キーが無ければ格納順）。"""
-    import json
-    user_id = session.get('user_id')
-    if not is_global_manager(user_id):
-        return jsonify({'success': False,
-                        'error': '全体管理者のみ実行できます'}), 403
-    table = (request.args.get('table') or '').strip()
-    db = (request.args.get('db') or '').strip()
-    if db not in DB_CHOICES or not _registry_lookup(table, db):
-        return jsonify({'success': False,
-                        'error': '登録簿にないテーブルです'}), 404
-    try:
-        offset = max(0, int(request.args.get('offset') or 0))
-        limit = min(MIGRATION_PAGE_MAX,
-                    max(1, int(request.args.get('limit') or 100)))
-    except ValueError:
-        return jsonify({'success': False, 'error': '数値の指定が不正です'}), 400
-
-    conn = mysql.connector.connect(**DB_CHOICES[db]())
-    try:
-        cur = conn.cursor()
-        out = {'success': True}
-        if offset == 0:
-            cur.execute('SHOW CREATE TABLE `%s`' % table)
-            row = cur.fetchone()
-            ddl = row[1] if row and len(row) > 1 else None
-            out['ddl'], out['dropped_foreign_keys'] = _strip_foreign_keys(ddl)
-        cur.execute("SHOW KEYS FROM `%s` WHERE Key_name = 'PRIMARY'" % table)
-        keys = sorted(cur.fetchall(), key=lambda k: k[3])   # Seq_in_index
-        order = (' ORDER BY ' + ', '.join('`%s`' % k[4] for k in keys)) if keys else ''
-        cur.execute('SELECT * FROM `%s`%s LIMIT %d OFFSET %d'
-                    % (table, order, limit, offset))
-        cols = [d[0] for d in cur.description]
-        rows = [[_migration_val(v) for v in rec] for rec in cur.fetchall()]
-        cur.close()
-        if offset == 0:
-            out['columns'] = cols
-        out['rows'] = rows
-        out['done'] = len(rows) < limit
-        out['bytes'] = len(json.dumps(rows, ensure_ascii=False, default=str))
-        return jsonify(out)
-    except Exception as e:
-        logging.error("api_migration_table %s: %s", table, e)
-        return jsonify({'success': False, 'error': str(e)}), 500
-    finally:
-        conn.close()
-
-
-# ── 2026-10-26 改修：取り込みの安全化と全消去 ──
-#   ・取り込み（全消去・テーブル・定義）は admin のみ（旧版は全体管理者＝まいぐるの役割でも可で，
-#     リクエストの DDL を無検査で実行し，任意テーブルを DROP できた）．
-#   ・DDL は「同名テーブルの CREATE TABLE 1 文」に限る．
-#   ・カーネルや他アプリの表の名前は，取り込みでも全消去でも扱わない．
-#   ・全消去：移行先の登録簿にある公式テーブル，データ更新のバックアップ表，
-#     登録簿・単一指標・複合指標・データ更新の記録をすべて消す（何度実行しても同じ結果）．
-
-# 取り込み・全消去で決して触らない表（カーネルと主要アプリの表）
-MIG_PROTECTED_TABLES = {
-    'users', 'user_groups', 'user_group_memberships', 'features', 'user_features',
-    'password_reset_tokens', 'user_events', 'registration_requests', 'approved_users',
-    'apps', 'app_permission_labels', 'app_feature_permissions', 'notify_ledger',
-}
-MIG_PROTECTED_PREFIXES = ('official_data_archive_', 'app_share_', 'user_group')
-MIG_BACKUP_RE = re.compile(r'^[^\s`\'\"%;\\./]{1,43}_bak_\d{14}$')
-
-
-def _mig_is_admin(user_id):
-    """取り込み系は admin カテゴリのみ（DB の区分で判定）。"""
-    return _get_user_category(user_id) == 'admin'
-
-
-def _mig_table_ok(name):
-    """取り込み・全消去で扱ってよいテーブル名か。"""
-    if not name or not TABLE_NAME_RE.match(name):
-        return False
-    low = name.lower()
-    if low in MIG_PROTECTED_TABLES:
-        return False
-    return not any(low.startswith(p) for p in MIG_PROTECTED_PREFIXES)
-
-
-def _mig_ddl_ok(ddl, table_name):
-    """DDL が「同名テーブルの CREATE TABLE 1 文」か。"""
-    if not ddl or ';' in ddl:
-        return False
-    m = re.match(r'\s*CREATE\s+TABLE\s+`([^`]+)`\s*\(', ddl, re.IGNORECASE)
-    if not m or m.group(1) != table_name:
-        return False
-    # CREATE TABLE ... SELECT / LIKE で他表を読む形を拒む
-    if re.search(r'\)\s*(AS\s+)?SELECT\b', ddl, re.IGNORECASE):
-        return False
-    if re.search(r'\bLIKE\s+`', ddl, re.IGNORECASE):
-        return False
-    return True
-
-
-def _migration_importable(item):
-    """取り込み対象のテーブル項目か（DDLが同名表のCREATE 1文で，所在DBがこのサイトにあり，
-    名前が保護対象でない）。外部キーを外したあとの DDL で判定する。"""
-    reg = item.get('registry') or {}
-    tbl = reg.get('table_name')
-    ddl, _ = _strip_foreign_keys(item.get('ddl'))
-    return bool(not item.get('error') and ddl
-                and tbl and reg.get('database_name') in DB_CHOICES
-                and _mig_table_ok(tbl)
-                and _mig_ddl_ok(ddl, tbl))
-
-
-def _migration_current_state():
-    """移行先の現状：登録簿・バックアップ表・定義の件数。全消去の確認と実行に使う。"""
-    conn = mysql.connector.connect(**DatabaseConfig.default())
-    try:
-        cur = conn.cursor(dictionary=True)
-        cur.execute("SELECT table_name, database_name FROM official_data_archive_tables")
-        registry = cur.fetchall()
-        cur.execute("""SELECT DISTINCT database_name, backup_table
-                       FROM official_data_archive_updates
-                       WHERE backup_table IS NOT NULL AND backup_table <> ''""")
-        backups = cur.fetchall()
-        counts = {}
-        for key, tbl in (('indicator_views', 'official_data_archive_indicator_views'),
-                         ('composites', 'official_data_archive_composites'),
-                         ('updates', 'official_data_archive_updates')):
-            cur.execute("SELECT COUNT(*) AS n FROM %s" % tbl)
-            counts[key] = cur.fetchone()['n']
-        cur.close()
-    finally:
-        conn.close()
-    return registry, backups, counts
-
-
-def _migration_wipe():
-    """移行先の公式データ集をすべて消す。消した件数を返す。"""
-    registry, backups, counts = _migration_current_state()
-    dropped, skipped = [], []
-    targets = [(r['database_name'], r['table_name'], False) for r in registry]
-    targets += [(b['database_name'], b['backup_table'], True) for b in backups]
-    for db, tbl, is_backup in targets:
-        ok = (db in DB_CHOICES and _mig_table_ok(tbl)
-              and (not is_backup or MIG_BACKUP_RE.match(tbl or '')))
-        if not ok:
-            skipped.append('%s.%s' % (db, tbl))
-            continue
-        conn = mysql.connector.connect(**DB_CHOICES[db]())
-        try:
-            cur = conn.cursor()
-            cur.execute("SET FOREIGN_KEY_CHECKS=0")
-            cur.execute("DROP TABLE IF EXISTS `%s`" % tbl)
-            cur.execute("SET FOREIGN_KEY_CHECKS=1")
-            conn.commit()
-            cur.close()
-            dropped.append('%s.%s' % (db, tbl))
-        finally:
-            conn.close()
-    conn = mysql.connector.connect(**DatabaseConfig.default())
-    try:
-        cur = conn.cursor()
-        for tbl in ('official_data_archive_composite_components',
-                    'official_data_archive_composites',
-                    'official_data_archive_indicator_views',
-                    'official_data_archive_updates',
-                    'official_data_archive_tables'):
-            cur.execute("DELETE FROM %s" % tbl)
-        conn.commit()
-        cur.close()
-    finally:
-        conn.close()
-    return {'dropped': len(dropped), 'skipped': skipped,
-            'registry': len(registry), 'indicator_views': counts['indicator_views'],
-            'composites': counts['composites'], 'updates': counts['updates']}
-
-
-def _migration_import_table(item, reset):
-    """1テーブル分（または行の一部）を書き込む。
-    reset=True なら DROP → 同梱DDL（外部キーを外したもの）で CREATE してから INSERT、
-    False なら既存テーブルへ INSERT のみ（行を分割して送る2回目以降）。
-    (挿入行数, 外した外部キーの行のlist) を返す。"""
-    reg = item['registry']
-    tbl = reg['table_name']
-    ddl, dropped_fk = _strip_foreign_keys(item['ddl'])
-    conn = mysql.connector.connect(**DB_CHOICES[reg['database_name']]())
-    cur = conn.cursor()
-    try:
-        cur.execute("SET FOREIGN_KEY_CHECKS=0")
-        if reset:
-            cur.execute("DROP TABLE IF EXISTS `%s`" % tbl)
-            cur.execute(ddl)
-        cols = item.get('columns') or []
-        rows = item.get('rows') or []
-        if cols and rows:
-            sql = "INSERT INTO `%s` (%s) VALUES (%s)" % (
-                tbl, ', '.join('`%s`' % c for c in cols),
-                ', '.join(['%s'] * len(cols)))
-            for i in range(0, len(rows), MIGRATION_INSERT_CHUNK):
-                cur.executemany(sql, [tuple(r) for r in
-                                      rows[i:i + MIGRATION_INSERT_CHUNK]])
-        conn.commit()
-        return len(rows), (dropped_fk if reset else [])
-    finally:
-        try:
-            cur.execute("SET FOREIGN_KEY_CHECKS=1")
-        except Exception:
-            pass
-        cur.close(); conn.close()
-
-
-def _migration_import_definitions(pkg, user_id, now):
-    """登録簿・単一指標・複合指標を全削除して再作成する。件数を返す。"""
-    conn = mysql.connector.connect(**DatabaseConfig.default())
-    cur = conn.cursor()
-    try:
-        cur.execute("SELECT id, name FROM user_groups")
-        gid = {name: i for i, name in cur.fetchall()}
-
-        # ── 登録簿 ──
-        cur.execute("DELETE FROM official_data_archive_tables")
-        n_reg = 0
-        seen = set()
-        for item in pkg.get('tables') or []:
-            reg = item.get('registry') or {}
-            key = (reg.get('database_name'), reg.get('table_name'))
-            if not all(key) or key in seen:
-                continue
-            if key[0] not in DB_CHOICES or not _mig_table_ok(key[1]):
-                continue
-            seen.add(key)
-            cur.execute("""
-                INSERT INTO official_data_archive_tables
-                    (table_name, database_name, display_name, note,
-                     manager_group_id, created_by, created_at)
-                VALUES (%s, %s, %s, %s, %s, %s, %s)
-            """, (reg['table_name'], reg['database_name'],
-                  reg.get('display_name'), reg.get('note'),
-                  gid.get(reg.get('manager_group_name')), user_id, now))
-            n_reg += 1
-
-        # ── 単一指標・複合指標 ──
-        cur.execute("DELETE FROM official_data_archive_composite_components")
-        cur.execute("DELETE FROM official_data_archive_composites")
-        cur.execute("DELETE FROM official_data_archive_indicator_views")
-
-        iv_ids = set()
-        iv_by_name = {}
-        for v in pkg.get('indicator_views') or []:
-            cur.execute("""
-                INSERT INTO official_data_archive_indicator_views
-                    (id, name, query, sort_order, chart_type,
-                     manager_group_id, created_by, created_at)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
-            """, (v['id'], v['name'], v['query'], v.get('sort_order') or 100,
-                  v.get('chart_type') or 'bar',
-                  gid.get(v.get('manager_group_name')), user_id, now))
-            iv_ids.add(v['id'])
-            iv_by_name.setdefault(v['name'], v['id'])
-
-        n_comp = 0
-        for c in pkg.get('composites') or []:
-            cur.execute("""
-                INSERT INTO official_data_archive_composites
-                    (id, name, sort_order, manager_group_id,
-                     created_by, created_at)
-                VALUES (%s, %s, %s, %s, %s, %s)
-            """, (c['id'], c['name'], c.get('sort_order') or 100,
-                  gid.get(c.get('manager_group_name')), user_id, now))
-            n_comp += 1
-            for m in c.get('components') or []:
-                iv = m.get('indicator_view_id')
-                if iv not in iv_ids:
-                    iv = iv_by_name.get(m.get('indicator_name'))
-                if iv is None:
-                    continue
-                cur.execute("""
-                    INSERT INTO official_data_archive_composite_components
-                        (composite_id, indicator_view_id, color, seq)
-                    VALUES (%s, %s, %s, %s)
-                """, (c['id'], iv, m.get('color') or '#2e6da4',
-                      m.get('seq') or 1))
-        conn.commit()
-        return {'registry': n_reg, 'indicator_views': len(iv_ids),
-                'composites': n_comp}
-    except Exception:
-        conn.rollback()
-        raise
-    finally:
-        cur.close(); conn.close()
-
-
-# 取り込みはブラウザ側で JSON を分解し、テーブルごと（大きい表は行を分割して）
-# 順に送る。1リクエストを短く保ってタイムアウトを避けるため。
-# 各テーブルは最初の送信（reset=true）で作り直すので、途中で止まっても
-# 最初からやり直せば同じ結果になる（冪等）。
-
-@official_data_archive_bp.route('/api/migration/import/plan', methods=['GET'])
-@login_required
-def api_migration_import_plan():
-    """全消去の対象（移行先の現状）を返す。admin のみ。画面の確認表示に使う。"""
-    if not _mig_is_admin(session.get('user_id')):
-        return jsonify({'success': False,
-                        'error': '取り込みは管理者（admin）のみ実行できます'}), 403
-    try:
-        registry, backups, counts = _migration_current_state()
-        return jsonify({'success': True,
-                        'registry': [{'table_name': r['table_name'],
-                                      'database_name': r['database_name']}
-                                     for r in registry],
-                        'backups': len(backups), 'counts': counts})
-    except Exception as e:
-        logging.error("api_migration_import_plan: %s", e)
-        return jsonify({'success': False, 'error': '現状の取得に失敗しました'}), 500
-
-
-@official_data_archive_bp.route('/api/migration/import/wipe', methods=['POST'])
-@login_required
-def api_migration_import_wipe():
-    """移行先の公式データ集をすべて消す（取り込みの最初の段）。admin のみ。
-    リクエスト: { confirm: "wipe" }"""
-    if not _mig_is_admin(session.get('user_id')):
-        return jsonify({'success': False,
-                        'error': '取り込みは管理者（admin）のみ実行できます'}), 403
-    data = request.get_json(silent=True) or {}
-    if data.get('confirm') != 'wipe':
-        return jsonify({'success': False, 'error': '確認の指定がありません'}), 400
-    try:
-        result = _migration_wipe()
-        return jsonify({'success': True, 'wiped': result})
-    except Exception as e:
-        logging.error("api_migration_import_wipe: %s", e)
-        return jsonify({'success': False,
-                        'error': f'全消去に失敗しました：{e}'}), 500
-
-
-@official_data_archive_bp.route('/api/migration/import/table', methods=['POST'])
-@login_required
-def api_migration_import_table():
-    """1テーブル分を取り込む。admin のみ。
-    リクエスト: { registry, ddl, columns, rows, reset }"""
-    user_id = session.get('user_id')
-    if not _mig_is_admin(user_id):
-        return jsonify({'success': False,
-                        'error': '取り込みは管理者（admin）のみ実行できます'}), 403
-    item = request.get_json(silent=True) or {}
-    if not _migration_importable(item):
-        return jsonify({'success': False,
-                        'error': '取り込み対象外のテーブルです'}), 400
-    try:
-        n, dropped_fk = _migration_import_table(item, bool(item.get('reset')))
-        return jsonify({'success': True, 'rows': n, 'dropped_foreign_keys': dropped_fk})
-    except Exception as e:
-        logging.error("api_migration_import_table %s: %s",
-                      (item.get('registry') or {}).get('table_name'), e)
-        return jsonify({'success': False, 'error': str(e)}), 500
-
-
-@official_data_archive_bp.route('/api/migration/import/definitions', methods=['POST'])
-@login_required
-def api_migration_import_definitions():
-    """登録簿・単一指標・複合指標を全削除して再作成する。admin のみ。
-    リクエスト: { tables: [{registry}], indicator_views, composites }"""
-    user_id = session.get('user_id')
-    if not _mig_is_admin(user_id):
-        return jsonify({'success': False,
-                        'error': '取り込みは管理者（admin）のみ実行できます'}), 403
-    pkg = request.get_json(silent=True) or {}
-    try:
-        counts = _migration_import_definitions(pkg, user_id, get_jst_now())
-        return jsonify({'success': True, 'counts': counts})
-    except Exception as e:
-        logging.error("api_migration_import_definitions: %s", e)
-        return jsonify({'success': False,
-                        'error': f'登録簿・指標の再作成に失敗しました：{e}'}), 500
-
-
-# ────────────────────────────────────────────
-# データ更新（公式テーブルのExcel更新ワークフロー）
-#   担当者（アイテムの管理グループ所属者）がExcelを提供し、
-#   全体管理者がDBバックアップを取りながら正式テーブルへ転記する。
-#   data_post の思想を公式テーブル固定・登録簿直結で単純化したもの。
-# ────────────────────────────────────────────
+import base64
+import decimal
+import json
+import zlib
 
 UPDATE_STATUS_LABELS = {
-    'pending':  '提出済（転記待ち）',
+    'pending':  '申請中（転記待ち）',
+    'applying': '転記中',
     'applied':  '転記済',
     'rejected': '却下',
 }
 UPLOAD_MAX_BYTES = 10 * 1024 * 1024   # 10MB
 UPLOAD_MAX_ROWS  = 50000              # 転記の最大行数（暴走防止）
+APPLYING_TIMEOUT_MIN = 30             # 'applying' のまま残った申請を再び転記できるまでの分
+INSERT_CHUNK = 500
+
+HISTORY_KIND_LABELS = {
+    'before_apply':    '転記の直前',
+    'before_rollback': 'ロールバックの直前',
+    'legacy_bak':      '旧バックアップ表から取り込み',
+    'table_post':      'テーブルポストから取り込み',
+}
+
+# 転記・ロールバックで決して書き換えない表（カーネルと主要アプリの表）
+WRITE_PROTECTED_TABLES = {
+    'users', 'user_groups', 'user_group_memberships', 'features', 'user_features',
+    'password_reset_tokens', 'user_events', 'registration_requests', 'approved_users',
+    'apps', 'app_permission_labels', 'app_feature_permissions', 'notify_ledger',
+}
+WRITE_PROTECTED_PREFIXES = ('official_data_archive_', 'app_share_', 'user_group',
+                            'table_post_')
+LEGACY_BAK_RE = re.compile(r'^[^\s`\'\"%;\\./]{1,43}_bak_\d{14}$')
+TP_HISTORY_T = 'table_post_history'
+
+
+class _UserError(Exception):
+    """利用者に理由を返して止める（HTTP 400）"""
+
+
+def _write_table_ok(name):
+    """転記・ロールバックで書き換えてよいテーブル名か。"""
+    if not name or not TABLE_NAME_RE.match(name):
+        return False
+    low = name.lower()
+    if low in WRITE_PROTECTED_TABLES:
+        return False
+    return not any(low.startswith(p) for p in WRITE_PROTECTED_PREFIXES)
+
+
+def _q(name):
+    """識別子をバッククォートで囲む（中のバッククォートは二重にする）。"""
+    return '`' + str(name).replace('`', '``') + '`'
+
+
+def _logical_db(name):
+    """'<アカウント>$fujinp' → 'fujinp'（テーブルポストの記録の読み替え用）。"""
+    if name and '$' in name:
+        return name.rsplit('$', 1)[1]
+    return name or ''
+
+
+def fmt_minutes(d):
+    """datetime → 'YYYY-MM-DD HH:MM' 文字列。None は ''。"""
+    if d is None:
+        return ''
+    if isinstance(d, datetime.datetime):
+        return d.strftime('%Y-%m-%d %H:%M')
+    if isinstance(d, datetime.date):
+        return d.strftime('%Y-%m-%d')
+    return str(d)
 
 
 def _upload_dir():
@@ -2338,15 +1871,57 @@ def _upload_dir():
     return d
 
 
+# ── ユーザグループと更新依頼先 ──
+
+def _all_user_groups():
+    """まいぐるの全グループ [{id, name}]（更新依頼先の選択肢）。"""
+    try:
+        conn = mysql.connector.connect(**DatabaseConfig.default())
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute("SELECT id, name FROM user_groups ORDER BY name")
+        return cursor.fetchall()
+    except Exception as e:
+        logging.error("official_data_archive _all_user_groups: %s", e)
+        return []
+    finally:
+        if 'conn' in locals() and conn.is_connected():
+            cursor.close(); conn.close()
+
+
+def _updater_group_id(item):
+    """更新依頼先のグループid。未設定なら管理グループで代用する。"""
+    return item.get('updater_group_id') or item.get('manager_group_id')
+
+
+def can_submit(user_id, item, is_global=None, eff=None):
+    """そのテーブルへ更新申請できるか：全体管理者，または更新依頼先の所属者。"""
+    if is_global is None:
+        is_global = is_global_manager(user_id)
+    if is_global:
+        return True
+    gid = _updater_group_id(item)
+    if not gid:
+        return False
+    if eff is None:
+        eff = _user_effective_group_ids(user_id)
+    return gid in eff
+
+
 def _get_table_item(item_id):
     """公式テーブル登録簿の1件を返す。なければ None。"""
     try:
         conn = mysql.connector.connect(**DatabaseConfig.default())
         cursor = conn.cursor(dictionary=True)
         cursor.execute("""
-            SELECT id, table_name, database_name, display_name,
-                   manager_group_id
-            FROM official_data_archive_tables WHERE id = %s
+            SELECT t.id, t.table_name, t.database_name, t.display_name, t.note,
+                   t.manager_group_id, t.updater_group_id, t.due_date,
+                   t.final_status,
+                   gm.name AS manager_group_name,
+                   gu.name AS updater_group_name
+            FROM official_data_archive_tables t
+            LEFT JOIN user_groups gm ON t.manager_group_id = gm.id
+            LEFT JOIN user_groups gu ON t.updater_group_id = gu.id
+            WHERE t.id = %s
         """, (item_id,))
         return cursor.fetchone()
     except Exception as e:
@@ -2362,7 +1937,7 @@ def _table_columns(table_name, database_name):
     try:
         conn = mysql.connector.connect(**DB_CHOICES[database_name]())
         cursor = conn.cursor(dictionary=True)
-        cursor.execute("SHOW COLUMNS FROM `%s`" % table_name)
+        cursor.execute("SHOW COLUMNS FROM %s" % _q(table_name))
         return [c['Field'] for c in cursor.fetchall()]
     except Exception as e:
         logging.error("official_data_archive _table_columns %s: %s",
@@ -2373,10 +1948,13 @@ def _table_columns(table_name, database_name):
             cursor.close(); conn.close()
 
 
+# ── Excel の読み取りと点検 ──
+
 def _read_xlsx(path):
     """
     提供されたxlsxを読み、(header(list), rows(list of list)) を返す。
-    先頭シートの1行目をヘッダーとみなす。
+    先頭シートの1行目をヘッダーとみなす。文字列は前後の空白を除き，
+    空白だけのセルは None にする。
     """
     import openpyxl
     wb = openpyxl.load_workbook(path, data_only=True)
@@ -2397,6 +1975,8 @@ def _read_xlsx(path):
             continue
         # 不足分は None で埋める
         vals += [None] * (len(header) - len(vals))
+        vals = [(v.strip() or None) if isinstance(v, str) else v
+                for v in vals]
         rows.append(vals)
         if len(rows) > UPLOAD_MAX_ROWS:
             raise ValueError(f'行数が上限（{UPLOAD_MAX_ROWS}行）を'
@@ -2421,18 +2001,569 @@ def _check_header(header, columns):
         if extra:
             msgs.append('余分な列：' + '、'.join(sorted(extra)))
         return ('列構成がテーブルと一致しません（' + '　'.join(msgs) + '）。'
-                'まず公式テーブルタブから現在のXLSXをダウンロードし、'
-                'それを編集してください')
+                'まず現在のXLSXをダウンロードし、それを編集してください')
     return None
 
+
+_STRING_TYPES = ('char', 'varchar', 'text', 'tinytext', 'mediumtext',
+                 'longtext', 'enum', 'set')
+
+
+def _get_table_constraints(conn, table_name):
+    """
+    対象テーブルの制約情報を返す（テーブルポストから移植）。
+      col_info: {列名: {'type','nullable','default','auto'}}
+      uniques : {索引名: [列名, ...]}   PRIMARY と UNIQUE 索引（複合含む）
+    """
+    cursor = conn.cursor(dictionary=True)
+    try:
+        cursor.execute("SHOW COLUMNS FROM %s" % _q(table_name))
+        col_info = {}
+        for r in cursor.fetchall():
+            col_info[r['Field']] = {
+                'type': (r['Type'] or '').lower(),
+                'nullable': r['Null'] == 'YES',
+                'default': r['Default'],
+                'auto': 'auto_increment' in (r['Extra'] or '').lower(),
+            }
+        cursor.execute("SHOW INDEX FROM %s WHERE Non_unique = 0" % _q(table_name))
+        idx = {}
+        for r in cursor.fetchall():
+            idx.setdefault(r['Key_name'], []).append(
+                (r['Seq_in_index'], r['Column_name']))
+        uniques = {k: [c for _, c in sorted(v)] for k, v in idx.items()}
+        return col_info, uniques
+    finally:
+        cursor.close()
+
+
+def _fmt_val(v):
+    """エラーメッセージ表示用（2.0 → 2 など）"""
+    if isinstance(v, float) and v.is_integer():
+        return str(int(v))
+    return repr(v) if isinstance(v, str) else str(v)
+
+
+def _validate_rows(columns, rows, col_info, uniques, max_show=10):
+    """
+    行データを対象テーブルの制約で点検する（テーブルポストから移植）。
+    戻り値: (rows, filled, problems)
+      rows     : 補正後の行（NOT NULL 列の空値を '' または既定値に置換）
+      filled   : 補正したセル数
+      problems : 違反の説明文リスト（空なら合格）
+    Excel の行番号はヘッダを1行目として数える（空行を飛ばした後の通し番号）。
+    """
+    problems = []
+    filled = 0
+    null_hits = {}
+
+    fixed = []
+    for i, row in enumerate(rows):
+        row = list(row)
+        for j, col in enumerate(columns):
+            if row[j] is not None:
+                continue
+            info = col_info.get(col)
+            if info is None or info['nullable'] or info['auto']:
+                continue
+            if info['type'].startswith(_STRING_TYPES):
+                row[j] = ''
+                filled += 1
+            elif info['default'] is not None:
+                row[j] = info['default']
+                filled += 1
+            else:
+                null_hits.setdefault(col, []).append(i + 2)
+        fixed.append(row)
+
+    for col, lines in null_hits.items():
+        head = ', '.join(str(x) for x in lines[:max_show])
+        more = f' …他 {len(lines) - max_show} 行' if len(lines) > max_show else ''
+        problems.append(f'[NOT NULL] 列「{col}」が空: {len(lines)} 行'
+                        f'（行 {head}{more}）')
+
+    col_pos = {c: k for k, c in enumerate(columns)}
+    for key_name, key_cols in uniques.items():
+        if not all(c in col_pos for c in key_cols):
+            continue
+        seen = {}
+        for i, row in enumerate(fixed):
+            key = tuple(row[col_pos[c]] for c in key_cols)
+            seen.setdefault(key, []).append(i + 2)
+        dups = {k: v for k, v in seen.items() if len(v) > 1}
+        if not dups:
+            continue
+        total = sum(len(v) for v in dups.values())
+        lines = [f'[{key_name}] キー({", ".join(key_cols)}) の重複: '
+                 f'{len(dups)} 組 / {total} 行']
+        for n, (k, v) in enumerate(dups.items()):
+            if n >= max_show:
+                lines.append(f'  …他 {len(dups) - max_show} 組')
+                break
+            kv = ', '.join(_fmt_val(x) for x in k)
+            rv = ', '.join(str(x) for x in v[:8])
+            if len(v) > 8:
+                rv += f' …計 {len(v)} 行'
+            lines.append(f'  ({kv}) : 行 {rv}')
+        problems.append('\n'.join(lines))
+
+    return fixed, filled, problems
+
+
+def _check_rows(database_name, table_name, columns, rows):
+    """制約点検の入口。(rows, filled, problems) を返す。"""
+    conn = mysql.connector.connect(**DB_CHOICES[database_name]())
+    try:
+        col_info, uniques = _get_table_constraints(conn, table_name)
+    finally:
+        if conn.is_connected():
+            conn.close()
+    return _validate_rows(columns, rows, col_info, uniques)
+
+
+# ── 版（スナップショット）の保存・読み出し・書き戻し ──
+
+def _snap_val(v):
+    """DBの値 → JSONで持てる値（読み戻してそのまま INSERT できる形）。"""
+    if v is None or isinstance(v, (bool, int, str)):
+        return v
+    if isinstance(v, float):
+        return None if (math.isnan(v) or math.isinf(v)) else v
+    if isinstance(v, decimal.Decimal):
+        return str(v)
+    if isinstance(v, datetime.datetime):
+        return v.strftime('%Y-%m-%d %H:%M:%S.%f' if v.microsecond
+                          else '%Y-%m-%d %H:%M:%S')
+    if isinstance(v, (datetime.date, datetime.time)):
+        return v.isoformat()
+    if isinstance(v, datetime.timedelta):
+        total = v.days * 86400 + v.seconds
+        sign = '-' if total < 0 else ''
+        total = abs(total)
+        return f"{sign}{total // 3600:02d}:{(total % 3600) // 60:02d}:{total % 60:02d}"
+    if isinstance(v, (bytes, bytearray)):
+        return {'$b64': base64.b64encode(bytes(v)).decode('ascii')}
+    if isinstance(v, (set, frozenset)):
+        return ','.join(sorted(str(x) for x in v))
+    return str(v)
+
+
+def _snap_back(v):
+    """版の値 → INSERT に渡す値。"""
+    if isinstance(v, dict) and '$b64' in v:
+        return base64.b64decode(v['$b64'])
+    return v
+
+
+def _snap_encode(columns, rows):
+    raw = json.dumps({'columns': columns, 'rows': rows},
+                     ensure_ascii=False, separators=(',', ':'))
+    return (base64.b64encode(zlib.compress(raw.encode('utf-8'), 6))
+            .decode('ascii'), 'json.z')
+
+
+def _snap_decode(text, fmt):
+    if fmt == 'json.z':
+        raw = zlib.decompress(base64.b64decode(text)).decode('utf-8')
+    else:
+        raw = text
+    d = json.loads(raw)
+    return d['columns'], d['rows']
+
+
+def _read_table(database_name, table_name):
+    """テーブルの全行を (columns, rows) で読む（値は _snap_val で変換済み）。"""
+    conn = mysql.connector.connect(**DB_CHOICES[database_name]())
+    try:
+        cursor = conn.cursor()
+        cursor.execute("SHOW COLUMNS FROM %s" % _q(table_name))
+        columns = [r[0] for r in cursor.fetchall()]
+        cursor.execute("SELECT %s FROM %s" % (
+            ', '.join(_q(c) for c in columns), _q(table_name)))
+        rows = [[_snap_val(v) for v in r] for r in cursor.fetchall()]
+        cursor.close()
+        return columns, rows
+    finally:
+        if conn.is_connected():
+            conn.close()
+
+
+def _save_history(item, kind, columns, rows, note, user_id,
+                  update_id=None, source_ref=None, recorded_at=None):
+    """版を1件保存し，その id を返す。item は id・database_name・table_name を持つ。"""
+    text, fmt = _snap_encode(columns, rows)
+    conn = mysql.connector.connect(**DatabaseConfig.default())
+    try:
+        cursor = conn.cursor()
+        cursor.execute("""
+            INSERT INTO official_data_archive_history
+                (table_item_id, database_name, table_name, recorded_at, kind,
+                 update_id, snapshot, snapshot_format, row_count, col_count,
+                 note, recorded_by, source_ref)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+        """, (item.get('id'), item['database_name'], item['table_name'],
+              recorded_at or get_jst_now(), kind, update_id, text, fmt,
+              len(rows), len(columns), (note or '')[:255] or None,
+              user_id, source_ref))
+        conn.commit()
+        new_id = cursor.lastrowid
+        cursor.close()
+        return new_id
+    finally:
+        if conn.is_connected():
+            conn.close()
+
+
+def _delete_history(hist_id):
+    """書き換えに失敗したときに，直前に保存した版を取り消す。"""
+    try:
+        conn = mysql.connector.connect(**DatabaseConfig.default())
+        cursor = conn.cursor()
+        cursor.execute("DELETE FROM official_data_archive_history WHERE id = %s",
+                       (hist_id,))
+        conn.commit()
+        cursor.close(); conn.close()
+    except Exception as e:
+        logging.error("official_data_archive _delete_history %s: %s", hist_id, e)
+
+
+def _replace_table(database_name, table_name, columns, rows):
+    """全件削除→挿入を1トランザクションで行う。失敗時はロールバックして例外を再送出。"""
+    conn = mysql.connector.connect(**DB_CHOICES[database_name]())
+    cursor = conn.cursor()
+    try:
+        cursor.execute("SET FOREIGN_KEY_CHECKS=0")
+        cursor.execute("DELETE FROM %s" % _q(table_name))
+        if rows:
+            sql = "INSERT INTO %s (%s) VALUES (%s)" % (
+                _q(table_name), ', '.join(_q(c) for c in columns),
+                ', '.join(['%s'] * len(columns)))
+            for k in range(0, len(rows), INSERT_CHUNK):
+                cursor.executemany(sql, [tuple(r) for r in rows[k:k + INSERT_CHUNK]])
+        conn.commit()
+        return len(rows)
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        try:
+            cursor.execute("SET FOREIGN_KEY_CHECKS=1")
+        except Exception:
+            pass
+        cursor.close()
+        if conn.is_connected():
+            conn.close()
+
+
+def _last_change_at(cursor, item_id):
+    """そのテーブルが最後に書き換えられた日時（転記・ロールバックの記録から）。"""
+    cursor.execute("""
+        SELECT MAX(applied_at) AS m FROM official_data_archive_updates
+        WHERE table_item_id = %s AND status = 'applied'
+    """, (item_id,))
+    r = cursor.fetchone()
+    return (r['m'] if isinstance(r, dict) else r[0]) if r else None
+
+
+def _update_kind(u):
+    """更新記録の種別：upload（Excel申請）／rollback／migrated（他アプリから移行）。"""
+    sf = str(u.get('stored_filename') or '')
+    if sf.startswith('rollback:'):
+        return 'rollback'
+    if sf.startswith('migrated:'):
+        return 'migrated'
+    return 'upload'
+
+
+def _decorate_updates(updates, user_id, is_global, eff):
+    """更新記録の行に表示用の項目と操作可否を付ける。"""
+    for u in updates:
+        u['kind'] = _update_kind(u)
+        u['status_label'] = UPDATE_STATUS_LABELS.get(u['status'], u['status'])
+        if u['kind'] == 'rollback' and u['status'] == 'applied':
+            u['status_label'] = 'ロールバック済'
+        u['uploaded_at'] = fmt_minutes(u['uploaded_at'])
+        u['applied_at'] = fmt_minutes(u['applied_at'])
+        item_like = {'updater_group_id': u.get('updater_group_id'),
+                     'manager_group_id': u.get('manager_group_id')}
+        u['can_file'] = bool(
+            str(u.get('stored_filename') or '').startswith('upd_')
+            and (is_global or u['uploaded_by'] == user_id
+                 or can_submit(user_id, item_like, is_global, eff)))
+        u['can_apply'] = bool(is_global and u['status'] in ('pending', 'applying'))
+    return updates
+
+
+_UPDATES_SELECT = """
+    SELECT u.id, u.table_item_id, u.table_name, u.database_name,
+           u.original_filename, u.stored_filename,
+           u.note, u.status, u.source_ref, u.row_count, u.history_id,
+           u.uploaded_by, u.uploaded_at,
+           u.applied_by, u.applied_at,
+           u.backup_table, u.reject_reason,
+           t.display_name, t.manager_group_id, t.updater_group_id,
+           COALESCE(up.full_name, u.uploaded_by_name) AS uploaded_by_name,
+           ap.full_name AS applied_by_name
+    FROM official_data_archive_updates u
+    LEFT JOIN official_data_archive_tables t ON u.table_item_id = t.id
+    LEFT JOIN users up ON u.uploaded_by = up.id
+    LEFT JOIN users ap ON u.applied_by  = ap.id
+"""
+
+
+# ────────────────────────────────────────────
+# API: 更新状態一覧（テーブルポストの「更新状態一覧」に相当）
+# ────────────────────────────────────────────
+
+def _status_rows(cursor, item_id=None):
+    """登録簿の各テーブルについて，更新依頼先・期日・申請状況・最終更新を集める。"""
+    where = ' WHERE t.id = %s' if item_id else ''
+    cursor.execute("""
+        SELECT t.id, t.table_name, t.database_name, t.display_name,
+               t.manager_group_id, t.updater_group_id, t.due_date, t.final_status,
+               gm.name AS manager_group_name, gu.name AS updater_group_name
+        FROM official_data_archive_tables t
+        LEFT JOIN user_groups gm ON t.manager_group_id = gm.id
+        LEFT JOIN user_groups gu ON t.updater_group_id = gu.id
+    """ + where + " ORDER BY t.table_name", (item_id,) if item_id else ())
+    rows = cursor.fetchall()
+
+    cursor.execute("""
+        SELECT table_item_id, COUNT(*) AS n, MAX(id) AS latest_id
+        FROM official_data_archive_updates
+        WHERE status IN ('pending', 'applying')
+        GROUP BY table_item_id
+    """)
+    pending = {r['table_item_id']: r for r in cursor.fetchall()}
+    latest = {}
+    ids = [p['latest_id'] for p in pending.values()]
+    if ids:
+        cursor.execute("""
+            SELECT u.id, u.uploaded_at,
+                   COALESCE(up.full_name, u.uploaded_by_name) AS name
+            FROM official_data_archive_updates u
+            LEFT JOIN users up ON u.uploaded_by = up.id
+            WHERE u.id IN (%s)
+        """ % ', '.join(['%s'] * len(ids)), tuple(ids))
+        latest = {r['id']: r for r in cursor.fetchall()}
+
+    cursor.execute("""
+        SELECT u.id, u.table_item_id, u.applied_at, u.stored_filename,
+               COALESCE(up.full_name, u.uploaded_by_name) AS name
+        FROM official_data_archive_updates u
+        JOIN (SELECT table_item_id, MAX(applied_at) AS m
+              FROM official_data_archive_updates
+              WHERE status = 'applied' GROUP BY table_item_id) x
+          ON x.table_item_id = u.table_item_id AND x.m = u.applied_at
+        LEFT JOIN users up ON u.uploaded_by = up.id
+        WHERE u.status = 'applied'
+        ORDER BY u.id
+    """)
+    last = {}
+    for r in cursor.fetchall():
+        last[r['table_item_id']] = r      # 同時刻なら id の大きい方
+
+    for t in rows:
+        t['updater_inherited'] = not t['updater_group_id']
+        if t['updater_inherited']:
+            t['updater_group_id_eff'] = t['manager_group_id']
+            t['updater_group_label'] = t['manager_group_name'] or ''
+        else:
+            t['updater_group_id_eff'] = t['updater_group_id']
+            t['updater_group_label'] = t['updater_group_name'] or ''
+        t['due_date'] = t['due_date'].isoformat() if t['due_date'] else ''
+        p = pending.get(t['id'])
+        if p:
+            info = latest.get(p['latest_id'], {})
+            t['pending_count'] = p['n']
+            t['pending_by'] = info.get('name') or ''
+            t['pending_at'] = fmt_minutes(info.get('uploaded_at'))
+        else:
+            t['pending_count'] = 0
+            t['pending_by'] = ''
+            t['pending_at'] = ''
+        lr = last.get(t['id'])
+        t['last_updater'] = (lr['name'] or '') if lr else ''
+        t['last_updated_at'] = (lr['applied_at'].strftime('%Y-%m-%d %H:%M:%S')
+                                if lr and lr['applied_at'] else '')
+        t['last_kind'] = _update_kind(lr) if lr else ''
+    return rows
+
+
+@official_data_archive_bp.route('/api/status', methods=['GET'])
+@login_required
+def api_status():
+    """更新状態一覧（テーブル名の辞書順）。閲覧権限で読める。"""
+    user_id = session.get('user_id')
+    if not can_view(user_id):
+        return jsonify({'success': False, 'error': '権限がありません'}), 403
+    try:
+        conn = mysql.connector.connect(**DatabaseConfig.default())
+        cursor = conn.cursor(dictionary=True)
+        rows = _status_rows(cursor)
+        cursor.close(); conn.close()
+        is_global = is_global_manager(user_id)
+        eff = set() if is_global else _user_effective_group_ids(user_id)
+        for t in rows:
+            t['can_submit'] = can_submit(user_id, t, is_global, eff)
+        return jsonify({'success': True, 'status': rows,
+                        'is_global': is_global,
+                        'is_admin': _get_user_category(user_id) == 'admin',
+                        'groups': _all_user_groups() if is_global else []})
+    except Exception as e:
+        logging.error("api_status error: %s", e)
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+
+@official_data_archive_bp.route('/api/status/update', methods=['POST'])
+@login_required
+def api_status_update():
+    """
+    更新状態の1項目を書き換える（全体管理者のみ）。
+    リクエスト: { "item_id": .., "field": "updater_group_id|due_date|final_status",
+                 "value": .. }
+    updater_group_id を空にすると，管理グループが更新依頼先を兼ねる状態に戻る。
+    """
+    user_id = session.get('user_id')
+    if not is_global_manager(user_id):
+        return jsonify({'success': False,
+                        'error': '全体管理者のみ変更できます'}), 403
+    data = request.json or {}
+    item_id = data.get('item_id')
+    field = data.get('field')
+    value = data.get('value')
+    if field not in ('updater_group_id', 'due_date', 'final_status'):
+        return jsonify({'success': False, 'error': '項目の指定が不正です'}), 400
+    if not _get_table_item(item_id):
+        return jsonify({'success': False,
+                        'error': '対象の公式テーブルが見つかりません'}), 404
+    if value in ('', None):
+        value = None
+    elif field == 'updater_group_id':
+        try:
+            value = int(value)
+        except (TypeError, ValueError):
+            return jsonify({'success': False, 'error': 'グループの指定が不正です'}), 400
+        if value not in {g['id'] for g in _all_user_groups()}:
+            return jsonify({'success': False, 'error': 'そのグループはありません'}), 400
+    elif field == 'due_date':
+        try:
+            value = datetime.datetime.strptime(str(value), '%Y-%m-%d').date()
+        except ValueError:
+            return jsonify({'success': False, 'error': '日付の形式が不正です'}), 400
+    else:
+        value = str(value).strip()[:255] or None
+    try:
+        conn = mysql.connector.connect(**DatabaseConfig.default())
+        cursor = conn.cursor()
+        cursor.execute("UPDATE official_data_archive_tables SET %s = %%s WHERE id = %%s"
+                       % field, (value, item_id))
+        conn.commit()
+        cursor.close(); conn.close()
+        return jsonify({'success': True})
+    except Exception as e:
+        logging.error("api_status_update error: %s", e)
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+
+# ────────────────────────────────────────────
+# 画面とAPI: テーブル単位の管理ダッシュボード
+# ────────────────────────────────────────────
+
+@official_data_archive_bp.route('/table/<int:item_id>')
+@login_required
+def table_page(item_id):
+    """1つの公式テーブルの管理ダッシュボード（状態・申請・更新記録・版の遡り）。"""
+    user_id = session.get('user_id')
+    if not can_view(user_id):
+        return redirect_to_dashboard()
+    return render_template('official_data_archive/table.html', item_id=item_id)
+
+
+def _history_list(cursor, item):
+    """そのテーブルの版の一覧（新しい順．本体は返さない）。"""
+    cursor.execute("""
+        SELECT h.id, h.recorded_at, h.kind, h.update_id, h.row_count, h.col_count,
+               h.note, h.source_ref, us.full_name AS recorded_by_name
+        FROM official_data_archive_history h
+        LEFT JOIN users us ON h.recorded_by = us.id
+        WHERE h.database_name = %s AND h.table_name = %s
+        ORDER BY h.recorded_at DESC, h.id DESC
+    """, (item['database_name'], item['table_name']))
+    hist = cursor.fetchall()
+    for h in hist:
+        h['recorded_at'] = (h['recorded_at'].strftime('%Y-%m-%d %H:%M:%S')
+                            if h['recorded_at'] else '')
+        h['kind_label'] = HISTORY_KIND_LABELS.get(h['kind'], h['kind'])
+    return hist
+
+
+@official_data_archive_bp.route('/api/table/<int:item_id>', methods=['GET'])
+@login_required
+def api_table_detail(item_id):
+    """管理ダッシュボードの中身：状態・更新記録（全件）・版の一覧・権限。"""
+    user_id = session.get('user_id')
+    if not can_view(user_id):
+        return jsonify({'success': False, 'error': '権限がありません'}), 403
+    try:
+        conn = mysql.connector.connect(**DatabaseConfig.default())
+        cursor = conn.cursor(dictionary=True)
+        st = _status_rows(cursor, item_id)
+        if not st:
+            cursor.close(); conn.close()
+            return jsonify({'success': False,
+                            'error': '対象の公式テーブルが見つかりません'}), 404
+        item = st[0]
+        cursor.execute("SELECT note FROM official_data_archive_tables WHERE id=%s",
+                       (item_id,))
+        item['note'] = (cursor.fetchone() or {}).get('note')
+        cursor.execute(_UPDATES_SELECT +
+                       " WHERE u.table_item_id = %s ORDER BY u.uploaded_at DESC, u.id DESC",
+                       (item_id,))
+        updates = cursor.fetchall()
+        hist = _history_list(cursor, item)
+        cursor.close(); conn.close()
+
+        is_global = is_global_manager(user_id)
+        eff = set() if is_global else _user_effective_group_ids(user_id)
+        _decorate_updates(updates, user_id, is_global, eff)
+
+        item['row_count'] = None
+        item['columns'] = []
+        if item['database_name'] in DB_CHOICES:
+            cols = _table_columns(item['table_name'], item['database_name'])
+            item['columns'] = cols or []
+            try:
+                c2 = mysql.connector.connect(**DB_CHOICES[item['database_name']]())
+                k = c2.cursor()
+                k.execute("SELECT COUNT(*) FROM %s" % _q(item['table_name']))
+                item['row_count'] = k.fetchone()[0]
+                k.close(); c2.close()
+            except Exception as e:
+                logging.warning("official_data_archive row_count %s: %s",
+                                item['table_name'], e)
+        return jsonify({
+            'success': True, 'item': item, 'updates': updates, 'history': hist,
+            'can_submit': can_submit(user_id, item, is_global, eff),
+            'is_global': is_global,
+            'groups': _all_user_groups() if is_global else [],
+        })
+    except Exception as e:
+        logging.error("api_table_detail error: %s", e)
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+
+# ────────────────────────────────────────────
+# API: 申請と更新の記録（全テーブル）
+# ────────────────────────────────────────────
 
 @official_data_archive_bp.route('/api/updates', methods=['GET'])
 @login_required
 def api_updates():
     """
-    データ更新の履歴一覧（提供日時の降順）。
-    あわせて、呼び出しユーザが提供できる公式テーブルアイテム一覧
-    （uploadable_items）と、転記・却下の可否（can_apply）を返す。
+    申請と更新の記録の一覧（提出日時の降順，500件まで）。
+    あわせて，呼び出しユーザが申請できる公式テーブル（uploadable_items）と，
+    転記・却下の可否（can_apply）を返す。
     """
     user_id = session.get('user_id')
     if not can_view(user_id):
@@ -2440,109 +2571,63 @@ def api_updates():
     try:
         conn = mysql.connector.connect(**DatabaseConfig.default())
         cursor = conn.cursor(dictionary=True)
-        cursor.execute("""
-            SELECT u.id, u.table_item_id, u.table_name, u.database_name,
-                   u.original_filename, u.stored_filename,
-                   u.note, u.status, u.source_ref,
-                   u.uploaded_by, u.uploaded_at,
-                   u.applied_by, u.applied_at,
-                   u.backup_table, u.reject_reason,
-                   t.display_name, t.manager_group_id,
-                   COALESCE(up.full_name, u.uploaded_by_name)
-                       AS uploaded_by_name,
-                   ap.full_name AS applied_by_name
-            FROM official_data_archive_updates u
-            LEFT JOIN official_data_archive_tables t
-                   ON u.table_item_id = t.id
-            LEFT JOIN users up ON u.uploaded_by = up.id
-            LEFT JOIN users ap ON u.applied_by  = ap.id
-            ORDER BY u.uploaded_at DESC
-            LIMIT 500
-        """)
+        cursor.execute(_UPDATES_SELECT +
+                       " ORDER BY u.uploaded_at DESC, u.id DESC LIMIT 500")
         updates = cursor.fetchall()
-
         cursor.execute("""
             SELECT id, table_name, database_name, display_name,
-                   manager_group_id
+                   manager_group_id, updater_group_id
             FROM official_data_archive_tables
-            ORDER BY COALESCE(display_name, table_name)
+            ORDER BY table_name
         """)
         items = cursor.fetchall()
         cursor.close(); conn.close()
 
         is_global = is_global_manager(user_id)
-        my_ids = {g['id'] for g in user_manage_groups(user_id)}
-
-        def manageable(mgid):
-            return bool(is_global or (mgid in my_ids if mgid else False))
-
-        for u in updates:
-            u['uploaded_at'] = fmt_minutes(u['uploaded_at'])
-            u['applied_at']  = fmt_minutes(u['applied_at'])
-            u['status_label'] = UPDATE_STATUS_LABELS.get(
-                u['status'], u['status'])
-            # 提供ファイルのダウンロード可否（全体管理者・提供者・担当者）。
-            # 他アプリから移行した記録（stored_filename が 'migrated:'）は
-            # 実ファイルが無いのでダウンロード対象外。
-            u['can_file'] = bool(
-                (is_global or u['uploaded_by'] == user_id
-                 or manageable(u.get('manager_group_id')))
-                and u.get('stored_filename')
-                and not str(u['stored_filename']).startswith('migrated:'))
-
+        eff = set() if is_global else _user_effective_group_ids(user_id)
+        _decorate_updates(updates, user_id, is_global, eff)
         uploadable = [
             {'id': it['id'],
-             'label': (it['display_name'] or it['table_name'])
-                      + '（' + it['database_name'] + ' / '
-                      + it['table_name'] + '）'}
-            for it in items if manageable(it.get('manager_group_id'))
+             'label': it['table_name'] +
+                      ('（' + it['display_name'] + '）' if it['display_name'] else '')}
+            for it in items if can_submit(user_id, it, is_global, eff)
         ]
-
-        return jsonify({
-            'success': True,
-            'updates': updates,
-            'uploadable_items': uploadable,
-            'can_apply': is_global,
-        })
+        return jsonify({'success': True, 'updates': updates,
+                        'uploadable_items': uploadable, 'can_apply': is_global})
     except Exception as e:
         logging.error("api_updates error: %s", e)
         return jsonify({'success': False, 'error': str(e)}), 500
-
-
-def fmt_minutes(d):
-    """datetime → 'YYYY-MM-DD HH:MM' 文字列。None は ''。"""
-    if d is None:
-        return ''
-    if isinstance(d, (datetime.datetime, datetime.date)):
-        return d.strftime('%Y-%m-%d %H:%M')
-    return str(d)
 
 
 @official_data_archive_bp.route('/api/updates/upload', methods=['POST'])
 @login_required
 def api_update_upload():
     """
-    更新データ（Excel）の提供。multipart/form-data：
+    更新申請（Excelの提出）。multipart/form-data：
         item_id    : 公式テーブル登録簿のid
         note       : メモ（任意）
         excel_file : .xlsx ファイル
-    対象アイテムの管理グループ所属者（または全体管理者）のみ。
-    アップロード時に列構成をテーブルと照合し、不一致は受け付けない。
+    更新依頼先の所属者（または全体管理者）のみ。
+    受付時に列構成と制約（NOT NULL・PRIMARY/UNIQUE の重複）を点検し，違反は受け付けない。
     """
     user_id = session.get('user_id')
+    path = None
     try:
         item_id = request.form.get('item_id', type=int)
-        note    = (request.form.get('note') or '').strip() or None
+        note    = (request.form.get('note') or '').strip()[:255] or None
         f       = request.files.get('excel_file')
 
         item = _get_table_item(item_id)
         if not item:
             return jsonify({'success': False,
                             'error': '対象の公式テーブルが見つかりません'}), 404
-        if not _can_manage_item(user_id, item.get('manager_group_id')):
+        if not can_submit(user_id, item):
             return jsonify({'success': False,
-                            'error': 'このテーブルの更新データを提供する'
-                                     '権限がありません'}), 403
+                            'error': 'このテーブルの更新申請をする権限がありません'
+                                     '（更新担当のグループに所属していません）'}), 403
+        if item['database_name'] not in DB_CHOICES or not _write_table_ok(item['table_name']):
+            return jsonify({'success': False,
+                            'error': 'このテーブルは更新の対象にできません'}), 400
         if not f or not f.filename:
             return jsonify({'success': False,
                             'error': 'Excelファイルを選択してください'}), 400
@@ -2564,20 +2649,18 @@ def api_update_upload():
         path = os.path.join(_upload_dir(), stored)
         f.save(path)
 
-        # ── 列構成の照合（不一致なら保存を取り消して受付拒否） ──
         try:
             header, rows = _read_xlsx(path)
-            err = _check_header(header, columns)
-            if err:
-                os.remove(path)
-                return jsonify({'success': False, 'error': err}), 400
         except Exception as xe:
-            try:
-                os.remove(path)
-            except OSError:
-                pass
-            return jsonify({'success': False,
-                            'error': f'Excelの読み取りに失敗しました：{xe}'}), 400
+            raise _UserError(f'Excelの読み取りに失敗しました：{xe}')
+        err = _check_header(header, columns)
+        if err:
+            raise _UserError(err)
+        rows, filled, problems = _check_rows(item['database_name'],
+                                             item['table_name'], header, rows)
+        if problems:
+            raise _UserError('制約違反のため受け付けられません。xlsx を修正して'
+                             '再申請してください。\n' + '\n'.join(problems))
 
         conn = mysql.connector.connect(**DatabaseConfig.default())
         cursor = conn.cursor()
@@ -2585,21 +2668,30 @@ def api_update_upload():
             INSERT INTO official_data_archive_updates
                 (table_item_id, table_name, database_name,
                  original_filename, stored_filename, note,
-                 uploaded_by, uploaded_at, status)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 'pending')
+                 uploaded_by, uploaded_at, status, row_count)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 'pending', %s)
         """, (item_id, item['table_name'], item['database_name'],
-              f.filename[:255], stored, note, user_id, now))
+              f.filename[:255], stored, note, user_id, now, len(rows)))
         conn.commit()
-        return jsonify({'success': True, 'id': cursor.lastrowid,
-                        'rows': len(rows)})
+        new_id = cursor.lastrowid
+        cursor.close(); conn.close()
+        return jsonify({'success': True, 'id': new_id, 'rows': len(rows),
+                        'filled': filled})
+    except _UserError as ue:
+        if path and os.path.exists(path):
+            try:
+                os.remove(path)
+            except OSError:
+                pass
+        return jsonify({'success': False, 'error': str(ue)}), 400
     except Exception as e:
         logging.error("api_update_upload error: %s", e)
-        if 'conn' in locals():
-            conn.rollback()
+        if path and os.path.exists(path):
+            try:
+                os.remove(path)
+            except OSError:
+                pass
         return jsonify({'success': False, 'error': str(e)}), 500
-    finally:
-        if 'conn' in locals() and conn.is_connected():
-            cursor.close(); conn.close()
 
 
 def _get_update(update_id):
@@ -2608,7 +2700,7 @@ def _get_update(update_id):
         conn = mysql.connector.connect(**DatabaseConfig.default())
         cursor = conn.cursor(dictionary=True)
         cursor.execute("""
-            SELECT u.*, t.manager_group_id
+            SELECT u.*, t.manager_group_id, t.updater_group_id
             FROM official_data_archive_updates u
             LEFT JOIN official_data_archive_tables t
                    ON u.table_item_id = t.id
@@ -2626,7 +2718,7 @@ def _get_update(update_id):
 @official_data_archive_bp.route('/api/updates/file', methods=['GET'])
 @login_required
 def api_update_file():
-    """提供ファイル（xlsx）のダウンロード。パラメータ: id"""
+    """申請されたファイル（xlsx）のダウンロード。パラメータ: id"""
     from flask import send_file
     user_id = session.get('user_id')
     u = _get_update(request.args.get('id', type=int))
@@ -2634,8 +2726,11 @@ def api_update_file():
         return jsonify({'success': False,
                         'error': '更新レコードが見つかりません'}), 404
     if not (is_global_manager(user_id) or u['uploaded_by'] == user_id
-            or _can_manage_item(user_id, u.get('manager_group_id'))):
+            or can_submit(user_id, u, False)):
         return jsonify({'success': False, 'error': '権限がありません'}), 403
+    if not str(u.get('stored_filename') or '').startswith('upd_'):
+        return jsonify({'success': False,
+                        'error': 'この記録には申請ファイルがありません'}), 404
     path = os.path.join(_upload_dir(), os.path.basename(u['stored_filename']))
     if not os.path.exists(path):
         return jsonify({'success': False,
@@ -2644,17 +2739,35 @@ def api_update_file():
                      download_name=u['original_filename'] or u['stored_filename'])
 
 
+def _set_update_status(update_id, sql_set, args):
+    conn = mysql.connector.connect(**DatabaseConfig.default())
+    try:
+        cursor = conn.cursor()
+        cursor.execute("UPDATE official_data_archive_updates SET " + sql_set +
+                       " WHERE id = %s", tuple(args) + (update_id,))
+        conn.commit()
+        n = cursor.rowcount
+        cursor.close()
+        return n
+    finally:
+        if conn.is_connected():
+            conn.close()
+
+
 @official_data_archive_bp.route('/api/updates/apply', methods=['POST'])
 @login_required
 def api_update_apply():
     """
-    転記（全体管理者のみ）。リクエスト: { "id": 更新レコードのid }
+    転記（全体管理者のみ）。リクエスト: { "id": 更新レコードのid, "force": 任意 }
     手順：
-      1. 正式テーブルのDBバックアップを作成
-         （CREATE TABLE `<name>_bak_<日時>` LIKE → INSERT SELECT）
-      2. 正式テーブルを全件削除し、Excelの内容を挿入（同一トランザクション。
-         失敗時はロールバック＝正式テーブルは転記前の状態のまま）
-      3. レコードを applied に更新（転記者・日時・バックアップ名を記録）
+      0. 申請の後にテーブルが別の転記・ロールバックで変わっていれば 409（stale）．
+         force=true なら続行する．
+      1. 申請を 'applying' に切り替える（同じ申請の二重転記を防ぐ）
+      2. 申請Excelを読み直し，列構成と制約を再点検する
+      3. 現在の全行を版として更新記録（official_data_archive_history）に保存する
+      4. 全件削除→挿入（単一トランザクション．失敗時は巻き戻し，3の版も取り消す）
+      5. 申請を applied に，テーブルの最終状態を「正常終了」にする
+    失敗したときは申請を 'pending' に戻す。
     """
     user_id = session.get('user_id')
     if not is_global_manager(user_id):
@@ -2665,96 +2778,114 @@ def api_update_apply():
     if not u:
         return jsonify({'success': False,
                         'error': '更新レコードが見つかりません'}), 404
-    if u['status'] != 'pending':
+    if u['status'] not in ('pending', 'applying'):
         return jsonify({'success': False,
                         'error': 'このレコードはすでに処理済みです'
-                                 f"（{UPDATE_STATUS_LABELS.get(u['status'])}）"}), 400
-    if u['database_name'] not in DB_CHOICES:
+                                 f"（{UPDATE_STATUS_LABELS.get(u['status'], u['status'])}）"}), 400
+    item = _get_table_item(u['table_item_id'])
+    if not item:
         return jsonify({'success': False,
-                        'error': '対象データベースの指定が不正です'}), 400
-
-    table = u['table_name']
-    # 転記はテーブルを全件消して入れ替えるので，名前の形と保護対象を必ず確かめる（2026-10-26 最終点検）
-    if not _mig_table_ok(table):
+                        'error': '対象のテーブルが登録簿から外れているため転記できません'}), 400
+    if (item['table_name'], item['database_name']) != (u['table_name'], u['database_name']):
+        return jsonify({'success': False,
+                        'error': '登録簿の所在が申請時と変わっているため転記できません'}), 400
+    table, db = item['table_name'], item['database_name']
+    if db not in DB_CHOICES or not _write_table_ok(table):
         return jsonify({'success': False,
                         'error': 'このテーブルには転記できません（名前が不正か，保護対象のテーブルです）'}), 400
+    if not str(u.get('stored_filename') or '').startswith('upd_'):
+        return jsonify({'success': False, 'error': 'この記録には申請ファイルがありません'}), 400
     path = os.path.join(_upload_dir(), os.path.basename(u['stored_filename']))
     if not os.path.exists(path):
         return jsonify({'success': False,
                         'error': '提供ファイルが見つかりません'}), 404
 
+    now = get_jst_now()
+    # ── 0. 申請後の変更の確認 ──
+    conn = mysql.connector.connect(**DatabaseConfig.default())
+    cursor = conn.cursor(dictionary=True)
+    last = _last_change_at(cursor, item['id'])
+    cursor.close(); conn.close()
+    if last and u['uploaded_at'] and last >= u['uploaded_at'] and not data.get('force'):
+        return jsonify({'success': False, 'stale': True,
+                        'error': ('この申請の提出（{0}）のあと，{1} にこのテーブルは'
+                                  '別の転記またはロールバックで書き換えられています。'
+                                  'このまま転記すると，その変更は申請の内容で上書きされます。')
+                        .format(fmt_minutes(u['uploaded_at']), fmt_minutes(last))}), 409
+
+    # ── 1. 申請を押さえる ──
+    limit = now - datetime.timedelta(minutes=APPLYING_TIMEOUT_MIN)
+    conn = mysql.connector.connect(**DatabaseConfig.default())
+    cursor = conn.cursor()
+    cursor.execute("""
+        UPDATE official_data_archive_updates
+        SET status='applying', applied_by=%s, applied_at=%s
+        WHERE id = %s
+          AND (status = 'pending' OR (status = 'applying' AND applied_at < %s))
+    """, (user_id, now, u['id'], limit))
+    conn.commit()
+    claimed = cursor.rowcount == 1
+    cursor.close(); conn.close()
+    if not claimed:
+        return jsonify({'success': False,
+                        'error': 'この申請はほかの操作で転記中か，すでに処理済みです'}), 409
+
+    hist_id = None
     try:
-        # ── Excel再読込と列構成の最終確認 ──
-        header, rows = _read_xlsx(path)
-        columns = _table_columns(table, u['database_name'])
+        # ── 2. 再読込と再点検 ──
+        try:
+            header, rows = _read_xlsx(path)
+        except Exception as xe:
+            raise _UserError(f'Excelの読み取りに失敗しました：{xe}')
+        columns = _table_columns(table, db)
         if columns is None:
-            return jsonify({'success': False,
-                            'error': '対象テーブルの列構成を取得できません'}), 500
+            raise RuntimeError('対象テーブルの列構成を取得できません')
         err = _check_header(header, columns)
         if err:
-            return jsonify({'success': False, 'error': err}), 400
+            raise _UserError(err)
+        rows, filled, problems = _check_rows(db, table, header, rows)
+        if problems:
+            raise _UserError('制約違反のため転記できません。申請者に xlsx の'
+                             '修正と再申請を依頼してください。\n' + '\n'.join(problems))
 
-        now = get_jst_now()
-        backup = '{0}_bak_{1}'.format(table[:43], now.strftime('%Y%m%d%H%M%S'))
-
-        db_conn = mysql.connector.connect(**DB_CHOICES[u['database_name']]())
-        db_cur  = db_conn.cursor()
-
-        # ── 1. バックアップ（DDLは即時コミットされる） ──
-        db_cur.execute("CREATE TABLE `%s` LIKE `%s`" % (backup, table))
-        db_cur.execute("INSERT INTO `%s` SELECT * FROM `%s`" % (backup, table))
-        db_conn.commit()
-
-        # ── 2. 全件削除→挿入（単一トランザクション） ──
+        # ── 3. 現在の全行を版として保存 ──
+        cur_cols, cur_rows = _read_table(db, table)
+        hist_id = _save_history(item, 'before_apply', cur_cols, cur_rows,
+                                f'更新 #{u["id"]} の転記の直前', user_id,
+                                update_id=u['id'])
+        # ── 4. 全件置換 ──
         try:
-            db_cur.execute("SET FOREIGN_KEY_CHECKS=0")
-            db_cur.execute("DELETE FROM `%s`" % table)
-            col_list = ', '.join('`%s`' % c for c in header)
-            ph       = ', '.join(['%s'] * len(header))
-            ins_sql  = ("INSERT INTO `%s` (%s) VALUES (%s)"
-                        % (table, col_list, ph))
-            cleaned = [
-                tuple((v.strip() if isinstance(v, str) else v)
-                      if not (isinstance(v, str) and not v.strip()) else None
-                      for v in row)
-                for row in rows
-            ]
-            if cleaned:
-                db_cur.executemany(ins_sql, cleaned)
-            db_cur.execute("SET FOREIGN_KEY_CHECKS=1")
-            db_conn.commit()
+            count = _replace_table(db, table, header, rows)
         except Exception:
-            db_conn.rollback()
-            try:
-                db_cur.execute("SET FOREIGN_KEY_CHECKS=1")
-            except Exception:
-                pass
+            _delete_history(hist_id)
+            hist_id = None
             raise
-        finally:
-            db_cur.close(); db_conn.close()
 
-        # ── 3. レコード更新 ──
+        # ── 5. 記録 ──
+        done = get_jst_now()
         conn = mysql.connector.connect(**DatabaseConfig.default())
         cursor = conn.cursor()
         cursor.execute("""
             UPDATE official_data_archive_updates
             SET status='applied', applied_by=%s, applied_at=%s,
-                backup_table=%s
+                history_id=%s, row_count=%s
             WHERE id=%s
-        """, (user_id, now, backup, u['id']))
+        """, (user_id, done, hist_id, count, u['id']))
+        cursor.execute("""
+            UPDATE official_data_archive_tables SET final_status=%s WHERE id=%s
+        """, ('正常終了', item['id']))
         conn.commit()
-        return jsonify({'success': True, 'rows': len(rows),
-                        'backup_table': backup})
+        cursor.close(); conn.close()
+        return jsonify({'success': True, 'rows': count, 'filled': filled,
+                        'history_id': hist_id})
+    except _UserError as ue:
+        _set_update_status(u['id'], "status='pending', applied_by=NULL, applied_at=NULL", [])
+        return jsonify({'success': False, 'error': str(ue)}), 400
     except Exception as e:
-        logging.error("api_update_apply error (id=%s): %s",
-                      data.get('id'), e)
-        if 'conn' in locals():
-            conn.rollback()
+        logging.error("api_update_apply error (id=%s): %s", u['id'], e)
+        _set_update_status(u['id'], "status='pending', applied_by=NULL, applied_at=NULL", [])
         return jsonify({'success': False,
-                        'error': f'転記に失敗しました：{e}'}), 500
-    finally:
-        if 'conn' in locals() and conn.is_connected():
-            cursor.close(); conn.close()
+                        'error': f'転記に失敗しました（テーブルは転記前のままです）：{e}'}), 500
 
 
 @official_data_archive_bp.route('/api/updates/reject', methods=['POST'])
@@ -2777,25 +2908,323 @@ def api_update_reject():
                             'error': '更新レコードが見つかりません'}), 404
         if u['status'] != 'pending':
             return jsonify({'success': False,
-                            'error': 'このレコードはすでに処理済みです'}), 400
+                            'error': 'このレコードは却下できません（申請中ではありません）'}), 400
         conn = mysql.connector.connect(**DatabaseConfig.default())
         cursor = conn.cursor()
         cursor.execute("""
             UPDATE official_data_archive_updates
             SET status='rejected', applied_by=%s, applied_at=%s,
                 reject_reason=%s
-            WHERE id=%s
+            WHERE id=%s AND status='pending'
         """, (user_id, get_jst_now(), reason, u['id']))
         conn.commit()
+        cursor.close(); conn.close()
         return jsonify({'success': True})
     except Exception as e:
         logging.error("api_update_reject error: %s", e)
-        if 'conn' in locals():
-            conn.rollback()
         return jsonify({'success': False, 'error': str(e)}), 500
+
+
+# ────────────────────────────────────────────
+# API: 版（更新記録）の取り出しとロールバック
+# ────────────────────────────────────────────
+
+def _get_history(hist_id):
+    conn = mysql.connector.connect(**DatabaseConfig.default())
+    try:
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute("SELECT * FROM official_data_archive_history WHERE id = %s",
+                       (hist_id,))
+        r = cursor.fetchone()
+        cursor.close()
+        return r
     finally:
-        if 'conn' in locals() and conn.is_connected():
+        if conn.is_connected():
+            conn.close()
+
+
+@official_data_archive_bp.route('/api/history/download', methods=['GET'])
+@login_required
+def api_history_download():
+    """版の内容をXLSXでダウンロードする（閲覧権限．登録簿にあるテーブルの版のみ）。"""
+    import io
+    import openpyxl
+    from openpyxl.styles import PatternFill, Font
+    from flask import send_file
+    user_id = session.get('user_id')
+    if not can_view(user_id):
+        return jsonify({'success': False, 'error': '権限がありません'}), 403
+    h = _get_history(request.args.get('id', type=int))
+    if not h:
+        return jsonify({'success': False, 'error': '記録が見つかりません'}), 404
+    if not _registry_lookup(h['table_name'], h['database_name']):
+        return jsonify({'success': False, 'error': 'アクセス不可'}), 403
+    try:
+        columns, rows = _snap_decode(h['snapshot'], h['snapshot_format'])
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.title = h['table_name'][:31]
+        ws.append(columns)
+        for r in rows:
+            ws.append([('(binary)' if isinstance(v, dict) else v) for v in r])
+        for cell in ws[1]:
+            cell.fill = PatternFill('solid', fgColor='1A3A5C')
+            cell.font = Font(color='FFFFFF', bold=True)
+        buf = io.BytesIO()
+        wb.save(buf)
+        buf.seek(0)
+        stamp = h['recorded_at'].strftime('%Y%m%d%H%M') if h['recorded_at'] else ''
+        return send_file(
+            buf, as_attachment=True,
+            mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            download_name=f"{h['table_name']}_記録{h['id']}_{stamp}.xlsx")
+    except Exception as e:
+        logging.error("api_history_download error: %s", e)
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+
+@official_data_archive_bp.route('/api/history/rollback', methods=['POST'])
+@login_required
+def api_history_rollback():
+    """
+    版を本番テーブルに戻す（全体管理者のみ）。リクエスト: { "id": 記録id }
+    戻す前に現在の全行を版として保存し，戻した操作も更新記録に1行残す。
+    版の列構成が現在のテーブルと一致しない場合は戻さない。
+    """
+    user_id = session.get('user_id')
+    if not is_global_manager(user_id):
+        return jsonify({'success': False,
+                        'error': 'ロールバックは全体管理者のみ実行できます'}), 403
+    data = request.json or {}
+    h = _get_history(data.get('id'))
+    if not h:
+        return jsonify({'success': False, 'error': '記録が見つかりません'}), 404
+    reg = _registry_lookup(h['table_name'], h['database_name'])
+    if not reg:
+        return jsonify({'success': False,
+                        'error': 'このテーブルは登録簿にないため戻せません'}), 400
+    table, db = reg['table_name'], reg['database_name']
+    if db not in DB_CHOICES or not _write_table_ok(table):
+        return jsonify({'success': False,
+                        'error': 'このテーブルには書き戻せません（保護対象です）'}), 400
+    before_id = None
+    try:
+        columns, rows = _snap_decode(h['snapshot'], h['snapshot_format'])
+        cur_cols = _table_columns(table, db)
+        if cur_cols is None:
+            raise RuntimeError('対象テーブルの列構成を取得できません')
+        if set(columns) != set(cur_cols):
+            miss = sorted(set(cur_cols) - set(columns))
+            extra = sorted(set(columns) - set(cur_cols))
+            return jsonify({'success': False,
+                            'error': '列構成が現在のテーブルと違うため戻せません'
+                                     + ('（版に無い列：' + '、'.join(miss) + '）' if miss else '')
+                                     + ('（現在のテーブルに無い列：' + '、'.join(extra) + '）' if extra else '')}), 400
+        item = {'id': reg['id'], 'database_name': db, 'table_name': table}
+        now_cols, now_rows = _read_table(db, table)
+        before_id = _save_history(item, 'before_rollback', now_cols, now_rows,
+                                  f'記録 #{h["id"]} の版に戻す直前', user_id)
+        try:
+            count = _replace_table(db, table, columns,
+                                   [[_snap_back(v) for v in r] for r in rows])
+        except Exception:
+            _delete_history(before_id)
+            before_id = None
+            raise
+        now = get_jst_now()
+        conn = mysql.connector.connect(**DatabaseConfig.default())
+        cursor = conn.cursor()
+        cursor.execute("""
+            INSERT INTO official_data_archive_updates
+                (table_item_id, table_name, database_name,
+                 original_filename, stored_filename, note,
+                 uploaded_by, uploaded_at, status, applied_by, applied_at,
+                 row_count, history_id, source_ref)
+            VALUES (%s, %s, %s, NULL, %s, %s, %s, %s, 'applied', %s, %s,
+                    %s, %s, %s)
+        """, (reg['id'], table, db, f'rollback:{h["id"]}',
+              f'記録 #{h["id"]}（{fmt_minutes(h["recorded_at"])}）の版に戻す',
+              user_id, now, user_id, now, count, before_id,
+              f'rollback:{before_id}'))
+        cursor.execute("UPDATE official_data_archive_history SET update_id=%s WHERE id=%s",
+                       (cursor.lastrowid, before_id))
+        cursor.execute("UPDATE official_data_archive_tables SET final_status=%s WHERE id=%s",
+                       (f'ロールバック（記録 #{h["id"]}）', reg['id']))
+        conn.commit()
+        cursor.close(); conn.close()
+        return jsonify({'success': True, 'rows': count, 'before_id': before_id})
+    except Exception as e:
+        logging.error("api_history_rollback error (id=%s): %s", data.get('id'), e)
+        return jsonify({'success': False,
+                        'error': f'ロールバックに失敗しました（テーブルは元のままです）：{e}'}), 500
+
+
+# ────────────────────────────────────────────
+# API: 過去の記録の取り込み（旧 _bak_ 表・テーブルポスト）
+# ────────────────────────────────────────────
+
+@official_data_archive_bp.route('/api/legacy/import', methods=['POST'])
+@login_required
+def api_legacy_import():
+    """
+    過去の記録を版として取り込む（全体管理者のみ．何度実行しても同じ結果）。
+      ・旧方式の転記で作られたバックアップ表（updates.backup_table）
+      ・テーブルポストの更新記録（table_post_history．登録簿にあるテーブルの分）
+    取り込んだ版は source_ref（'bak:<db>.<表>'／'table_post_history:<id>'）で重複を防ぐ。
+    """
+    user_id = session.get('user_id')
+    if not is_global_manager(user_id):
+        return jsonify({'success': False, 'error': '全体管理者のみ実行できます'}), 403
+    res = {'bak_imported': 0, 'bak_skipped': 0, 'bak_missing': [],
+           'tp_imported': 0, 'tp_skipped': 0, 'tp_unregistered': 0,
+           'tp_available': False, 'errors': []}
+    try:
+        conn = mysql.connector.connect(**DatabaseConfig.default())
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute("""SELECT source_ref FROM official_data_archive_history
+                          WHERE source_ref IS NOT NULL""")
+        existing = {r['source_ref'] for r in cursor.fetchall()}
+        cursor.execute("""
+            SELECT id, table_item_id, table_name, database_name, backup_table,
+                   applied_by, applied_at
+            FROM official_data_archive_updates
+            WHERE backup_table IS NOT NULL AND backup_table <> ''
+            ORDER BY id
+        """)
+        baks = cursor.fetchall()
+        cursor.execute("""SELECT id, table_name, database_name
+                          FROM official_data_archive_tables""")
+        registry = {(r['database_name'], r['table_name']): r['id']
+                    for r in cursor.fetchall()}
+        cursor.execute("""SELECT id, source_ref FROM official_data_archive_updates
+                          WHERE source_ref LIKE 'table_post:%%'""")
+        tp_refs = {r['source_ref']: r['id'] for r in cursor.fetchall()}
+        cursor.execute("""
+            SELECT COUNT(*) AS n FROM information_schema.tables
+            WHERE table_schema = DATABASE() AND table_name = %s
+        """, (TP_HISTORY_T,))
+        tp_available = cursor.fetchone()['n'] > 0
+        tp_ids = []
+        if tp_available:
+            cursor.execute("SELECT id, database_name, table_name FROM %s ORDER BY id"
+                           % TP_HISTORY_T)
+            tp_ids = cursor.fetchall()
+        cursor.close(); conn.close()
+        res['tp_available'] = tp_available
+
+        # ── 旧バックアップ表 ──
+        for b in baks:
+            ref = 'bak:%s.%s' % (b['database_name'], b['backup_table'])
+            if ref in existing:
+                res['bak_skipped'] += 1
+                continue
+            if b['database_name'] not in DB_CHOICES or not LEGACY_BAK_RE.match(b['backup_table']):
+                res['errors'].append(f'{b["backup_table"]}：名前か所在DBが規則に合いません')
+                continue
+            try:
+                cols, rows = _read_table(b['database_name'], b['backup_table'])
+            except Exception:
+                res['bak_missing'].append(b['backup_table'])
+                continue
+            hid = _save_history(
+                {'id': b['table_item_id'], 'database_name': b['database_name'],
+                 'table_name': b['table_name']},
+                'legacy_bak', cols, rows,
+                f'更新 #{b["id"]} の転記の直前（旧バックアップ表 {b["backup_table"]}）',
+                b['applied_by'], update_id=b['id'], source_ref=ref,
+                recorded_at=b['applied_at'])
+            existing.add(ref)
+            res['bak_imported'] += 1
+            _set_update_status(b['id'], "history_id = COALESCE(history_id, %s)", [hid])
+
+        # ── テーブルポスト ──
+        for t in tp_ids:
+            ref = f'{TP_HISTORY_T}:{t["id"]}'
+            if ref in existing:
+                res['tp_skipped'] += 1
+                continue
+            ldb = _logical_db(t['database_name'])
+            item_id = registry.get((ldb, t['table_name']))
+            if not item_id:
+                res['tp_unregistered'] += 1
+                continue
+            conn = mysql.connector.connect(**DatabaseConfig.default())
+            cursor = conn.cursor(dictionary=True)
+            cursor.execute("SELECT * FROM %s WHERE id = %%s" % TP_HISTORY_T, (t['id'],))
+            th = cursor.fetchone()
             cursor.close(); conn.close()
+            try:
+                snap = json.loads(th['snapshot'] or '{}')
+                cols, rows = snap['columns'], snap['rows']
+            except Exception as e:
+                res['errors'].append(f'テーブルポスト記録 #{t["id"]}：版を読めません（{e}）')
+                continue
+            if th.get('request_id'):
+                upd = tp_refs.get(f'table_post:{th["request_id"]}')
+            else:
+                upd = tp_refs.get(f'table_post:rb:{th["id"]}')
+            _save_history(
+                {'id': item_id, 'database_name': ldb, 'table_name': t['table_name']},
+                'table_post', cols, rows,
+                'テーブルポスト記録 #%s：%s' % (th['id'], th.get('note') or ''),
+                None, update_id=upd, source_ref=ref, recorded_at=th['recorded_at'])
+            existing.add(ref)
+            res['tp_imported'] += 1
+        return jsonify(dict(res, success=True))
+    except Exception as e:
+        logging.error("api_legacy_import error: %s", e)
+        return jsonify(dict(res, success=False, error=str(e))), 500
+
+
+@official_data_archive_bp.route('/api/legacy/drop_bak', methods=['POST'])
+@login_required
+def api_legacy_drop_bak():
+    """
+    版として取り込み済みの旧バックアップ表を DROP する（admin のみ）。
+    取り込んだ版の行数と表の行数が一致するものだけを消す。
+    リクエスト: { "confirm": "drop" }
+    """
+    user_id = session.get('user_id')
+    if _get_user_category(user_id) != 'admin':
+        return jsonify({'success': False, 'error': 'admin のみ実行できます'}), 403
+    if (request.json or {}).get('confirm') != 'drop':
+        return jsonify({'success': False, 'error': '確認の指定がありません'}), 400
+    dropped, kept = [], []
+    try:
+        conn = mysql.connector.connect(**DatabaseConfig.default())
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute("""SELECT source_ref, row_count FROM official_data_archive_history
+                          WHERE kind = 'legacy_bak' AND source_ref LIKE 'bak:%%'""")
+        refs = cursor.fetchall()
+        cursor.close(); conn.close()
+        for r in refs:
+            db, _, tbl = r['source_ref'][4:].partition('.')
+            if db not in DB_CHOICES or not LEGACY_BAK_RE.match(tbl or ''):
+                kept.append(tbl + '（名前が規則に合わない）')
+                continue
+            try:
+                c = mysql.connector.connect(**DB_CHOICES[db]())
+                k = c.cursor()
+                k.execute("""SELECT COUNT(*) FROM information_schema.tables
+                             WHERE table_schema = DATABASE() AND table_name = %s""", (tbl,))
+                if k.fetchone()[0] == 0:
+                    k.close(); c.close()
+                    continue
+                k.execute("SELECT COUNT(*) FROM %s" % _q(tbl))
+                n = k.fetchone()[0]
+                if n != r['row_count']:
+                    kept.append(f'{tbl}（行数が版と違う：表 {n}／版 {r["row_count"]}）')
+                else:
+                    k.execute("DROP TABLE %s" % _q(tbl))
+                    dropped.append(tbl)
+                k.close(); c.close()
+            except Exception as e:
+                kept.append(f'{tbl}（{e}）')
+        return jsonify({'success': True, 'dropped': dropped, 'kept': kept})
+    except Exception as e:
+        logging.error("api_legacy_drop_bak error: %s", e)
+        return jsonify({'success': False, 'error': str(e),
+                        'dropped': dropped, 'kept': kept}), 500
 
 
 # ────────────────────────────────────────────
