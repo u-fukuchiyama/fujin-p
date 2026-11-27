@@ -2,20 +2,21 @@
   This file is part of FUJIN-P.
   SPDX-FileCopyrightText: 2024-2026 Toyoaki Nishida
   SPDX-License-Identifier: AGPL-3.0-or-later
-  Source: https://github.com/u-fukuchiyama/fujin-p
+  Source: https://github.com/nishida-toyoaki/fujin-p
 #}
 <!DOCTYPE html>
 <html lang="ja">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>全アプリパッケージのエクスポート - 点検</title>
+<title>全アプリパッケージのエクスポート{% if mode == 'gated' %} - 点検{% endif %}</title>
 <style>
 *{margin:0;padding:0;box-sizing:border-box}
 body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:linear-gradient(135deg,#6366f1 0%,#8b5cf6 100%);min-height:100vh;padding:15px}
 .container{max-width:1100px;margin:0 auto}
 .header{background:#fff;padding:15px 25px;border-radius:10px;margin-bottom:15px;box-shadow:0 2px 4px rgba(0,0,0,.1)}
 h1{color:#333;font-size:1.3rem;margin-bottom:5px}
+h2{color:#333;font-size:1.05rem;margin-bottom:8px}
 .subtitle{color:#666;font-size:.85rem}
 .hdr-btns{float:right;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .hdr-btns a{padding:8px 14px;border:none;border-radius:5px;cursor:pointer;text-decoration:none;font-size:.82rem;font-weight:600;color:#fff;background:#64748b}
@@ -28,12 +29,13 @@ h1{color:#333;font-size:1.3rem;margin-bottom:5px}
 .sum{display:flex;gap:18px;flex-wrap:wrap;font-size:.86rem;margin:10px 0 14px;align-items:center}
 .sum b{font-size:1.1rem}
 .pill{display:inline-block;padding:3px 10px;border-radius:12px;font-size:.78rem;font-weight:600}
-.p-ok{background:#d1fae5;color:#065f46}.p-warn{background:#fef3c7;color:#92400e}.p-todo{background:#fee2e2;color:#991b1b}.p-gray{background:#e5e7eb;color:#374151}
+.p-ok{background:#d1fae5;color:#065f46}.p-warn{background:#fef3c7;color:#92400e}.p-todo{background:#fee2e2;color:#991b1b}.p-gray{background:#e5e7eb;color:#374151}.p-wait{background:#e0e7ff;color:#3730a3}
 table{border-collapse:collapse;width:100%;font-size:.83rem}
 th,td{border:1px solid #e2e8f0;padding:7px 9px;text-align:left;vertical-align:middle}
 th{background:#f3f4f6;white-space:nowrap;font-weight:600}
 tr.stale td{background:#fffdf5}
 tr.todo td{background:#fff5f5}
+tr.wait td{color:#888}
 td.app{white-space:nowrap;font-weight:600}
 td.app .dir{display:block;font-weight:400;font-size:.75rem;color:#888}
 td.dt{white-space:nowrap;color:#444}
@@ -45,18 +47,25 @@ td.dt .c{color:#999;font-size:.75rem;margin-left:4px}
 .btn.big{padding:12px 22px;font-size:.95rem;color:#fff;background:#4f46e5;border:none}
 .btn.big:disabled{opacity:.4;cursor:default}
 .btn.gray{background:#64748b;color:#fff;border:none}
+.btn.red{background:#dc2626;color:#fff;border:none}
+.btn.green{background:#059669;color:#fff;border:none}
 .btn + .btn{margin-left:6px}
 .foot{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:16px}
 .hint{font-size:.8rem;color:#777;line-height:1.7}
-#status{display:none;margin-top:14px;padding:12px 16px;border-radius:8px;font-size:.88rem;line-height:1.7;align-items:center;gap:12px}
-#status.show{display:flex}
-#status.run{background:#eff6ff;border:1px solid #bfdbfe;color:#1e40af}
-#status.done{background:#ecfdf5;border:1px solid #a7f3d0;color:#065f46}
-#status.late{background:#fffbeb;border:1px solid #fcd34d;color:#92400e}
-.spin{width:18px;height:18px;border:3px solid #bfdbfe;border-top-color:#2563eb;border-radius:50%;animation:sp .8s linear infinite;flex:0 0 auto}
+#job{display:none}
+#job.show{display:block}
+.bar-outer{background:#e6eef6;border-radius:5px;height:12px;overflow:hidden;margin:8px 0}
+.bar-inner{background:#4f46e5;height:100%;width:0;transition:width .2s}
+.jmsg{font-size:.88rem;line-height:1.8;margin:6px 0}
+.jmsg.err{color:#991b1b}
+.jmsg.ok{color:#065f46;font-weight:600}
+.jsub{font-size:.8rem;color:#64748b;line-height:1.7}
+.spin{display:inline-block;width:14px;height:14px;border:3px solid #c7d2fe;border-top-color:#4f46e5;border-radius:50%;animation:sp .8s linear infinite;vertical-align:middle;margin-right:6px}
 @keyframes sp{to{transform:rotate(360deg)}}
-#status .msg{flex:1 1 auto}
-#status .fn{display:block;font-size:.78rem;opacity:.85;word-break:break-all}
+.jbtns{margin-top:10px;display:flex;gap:8px;flex-wrap:wrap}
+.dl{display:inline-block;margin-top:10px;padding:10px 18px;background:#1e293b;color:#fff;border-radius:6px;text-decoration:none;font-weight:600}
+details{margin-top:8px;font-size:.8rem;color:#475569}
+details table{font-size:.78rem;margin-top:6px}
 </style>
 </head>
 <body>
@@ -64,17 +73,23 @@ td.dt .c{color:#999;font-size:.75rem;margin-left:4px}
 
   <div class="header">
     <div class="hdr-btns">
-      <a href="{{ url_for('app_share.dashboard') }}" style="background:#dc2626;color:#fff;border-color:#dc2626">📦 アプシャダッシュボードに戻る</a>
+      {% if is_admin %}<a href="{{ url_for('app_share.dashboard') }}" style="background:#dc2626;color:#fff;border-color:#dc2626">📦 アプシャダッシュボードに戻る</a>{% endif %}
       <a class="home" href="{{ url_for('app_share.return_to_fujin') }}">🏠 ダッシュボード</a>
     </div>
+    {% if mode == 'gated' %}
     <h1>⬇ 全アプリパッケージのエクスポート — 文書の点検</h1>
-    <div class="subtitle">カーネル・admin・アプシャと，kind=app の全アプリ．点検 {{ checked_at }}</div>
+    <div class="subtitle">カーネル・admin・アプシャと，kind=app の全アプリ．ページを開いた時刻 {{ checked_at }}</div>
+    {% else %}
+    <h1>⬇ 全アプリパッケージのエクスポート</h1>
+    <div class="subtitle">公開されている全アプリと，立ち上げに要るカーネル・admin・アプシャ（点検を経ない版）</div>
+    {% endif %}
   </div>
 
+  {% if mode == 'gated' %}
   <div class="panel">
     <div class="lead">
       アプリごとに，マニュアルと仕様書がいまのコードと一致しているかを，文書を保存したときに記録したコードの指紋（.py とテンプレートの本数とサイズ）で確かめます．
-      表示の前に各アプリの整形（改行を LF に，BOM 除去，末尾改行）を済ませています．
+      判定の前に各アプリの整形（改行を LF に，BOM 除去，末尾改行）を済ませます．判定は数本ずつ順に進み，行が埋まっていきます．
       一致しているものはそのまま通ります．コードが変わった，照合の記録が無い，または未登録のものは，「作成して添付」で個別のページに移って文書を揃えるか，
       「今は更新不要」を選んで古いまま出すかを，1本ずつ決めてください．全部が決まるまで書き出せません．
     </div>
@@ -100,54 +115,102 @@ td.dt .c{color:#999;font-size:.75rem;margin-left:4px}
     <div class="foot">
       <button type="button" class="btn big" id="btn-go" disabled>⬇ 全アプリパッケージを書き出す</button>
       <button type="button" class="btn gray" id="btn-refresh">🔄 状態を再確認</button>
-      <span class="hint">別のタブで文書を揃えたあとは「状態を再確認」を押すと，その行が「一致」に変わります．</span>
-    </div>
-
-    <div id="status">
-      <span class="spin" id="st-spin"></span>
-      <span class="msg"><span id="st-msg"></span><span class="fn" id="st-fn"></span></span>
+      <span class="hint" id="st-hint">別のタブで文書を揃えたあとは「状態を再確認」を押すと，その行が「一致」に変わります．</span>
     </div>
   </div>
+  {% else %}
+  <div class="panel">
+    <div class="lead">
+      このサイトの公開アプリすべてと，新しいサイトの立ち上げに要るカーネル・admin・アプシャを1つの JSON に書き出します．
+      文書の点検は経ず，マニュアルと仕様書がコードと合っているかどうかはサーバの判定で各アプリに記録されます．
+    </div>
+    <div class="foot">
+      <button type="button" class="btn big" id="btn-go">⬇ 全アプリパッケージを書き出す</button>
+    </div>
+  </div>
+  {% endif %}
+
+  <div class="panel" id="job">
+    <h2>書き出しの進み具合</h2>
+    <div class="hint">サーバは {{ budget_sec }} 秒ずつに区切って作業し，そのたびに途中経過を保存します．
+      通信が切れたりこの画面を閉じたりしても，もう一度このページを開けば続きから再開できます（24時間以内）．</div>
+    <div class="bar-outer"><div class="bar-inner" id="j-bar"></div></div>
+    <div class="jmsg" id="j-msg"></div>
+    <div class="jsub" id="j-sub"></div>
+    <div class="jbtns" id="j-btns"></div>
+    <div id="j-dl"></div>
+    <details id="j-detail" style="display:none"><summary>区切りごとの所要時間</summary><div id="j-steps"></div></details>
+  </div>
+
+  {% if is_admin %}
+  <div class="panel">
+    <h2>サーバ上の作業ファイル</h2>
+    <div class="hint">書き出しの作業ファイルと完成品はサーバの <code>fujinp/app_share/export_jobs/</code> に残ります（24時間で自動的に消えます）．
+      ダウンロードして手元で開けることを確かめたら，ここで全部消せます．全アプリのソースが入っているので，早めに消すことを勧めます．</div>
+    <div class="jbtns"><button type="button" class="btn red" id="btn-clear">🧹 作業ファイルを全て削除</button></div>
+    <div class="jsub" id="clear-msg"></div>
+  </div>
+  {% endif %}
 
 </div>
 
 <script>
 (function () {
+  var MODE = {{ mode|tojson }};
   var APPS = {{ apps|tojson }};
   var LATER = {};          // app_name -> true（人が「今は更新不要」を選んだ）
+  var JOB = null;          // 進行中のジョブ ID
+  var running = false;
   var rows = document.getElementById('rows');
   var sum = document.getElementById('sum');
   var go = document.getElementById('btn-go');
-  var box = document.getElementById('status');
+  var jobBox = document.getElementById('job');
+  var checking = false;
+  var retries = 0;         // 打ち切り（504・接続断）のあと自動で再開した回数（成功したら 0 に戻す）
+  var AUTO_RETRY = 5;
 
-  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
-  function show(kind, text, sub) {
-    box.className = 'show ' + kind;
-    document.getElementById('st-spin').style.display = (kind === 'run') ? '' : 'none';
-    document.getElementById('st-msg').textContent = text;
-    document.getElementById('st-fn').textContent = sub || '';
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+  function post(url, body) {
+    return fetch(url, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(body || {}) })
+      .then(function (r) {
+        return r.json().catch(function () { return { success: false, transient: true, error: 'HTTP ' + r.status + '（応答が JSON ではありません．サーバの時間切れの可能性があります）' }; })
+          .then(function (j) { j._status = r.status; return j; });
+      });
   }
+  function get(url) {
+    return fetch(url, { credentials: 'same-origin' }).then(function (r) { return r.json(); });
+  }
+  function kb(n) { return (n >= 1048576) ? (n / 1048576).toFixed(1) + ' MB' : Math.round((n || 0) / 1024) + ' KB'; }
+
+  // ================= 点検（gated のみ） =================
   function docCell(d) {
+    if (!d) { return '<span class="pill p-wait">判定中</span>'; }
     if (!d.exists) { return '<span class="pill p-gray">未登録</span>'; }
     var label = { match: '一致', changed: '変更あり', unchecked: '未照合' }[d.state] || (d.stale ? '要更新' : '一致');
     var pill = d.stale ? '<span class="pill p-warn">' + label + '</span>' : '<span class="pill p-ok">' + label + '</span>';
     return esc(d.updated_at) + ' <span class="c">' + d.chars + '字</span> ' + pill;
   }
   function decision(a) {
+    if (a.pending) { return ''; }
     if (!a.stale) { return 'ok'; }
     return LATER[a.app_name] ? 'later' : '';
   }
   function render() {
-    var h = '', nOk = 0, nLater = 0, nTodo = 0, nBoot = 0;
+    if (MODE !== 'gated') { return; }
+    var h = '', nOk = 0, nLater = 0, nTodo = 0, nBoot = 0, nWait = 0;
     APPS.forEach(function (a) {
       var d = decision(a);
       if (a.bootstrap) { nBoot++; }
-      if (d === 'ok') { nOk++; } else if (d === 'later') { nLater++; } else { nTodo++; }
-      var cls = a.stale ? (d ? 'stale' : 'todo') : '';
-      var verdict = !a.stale ? '<span class="pill p-ok">✅ 一致</span>'
-                  : (d === 'later' ? '<span class="pill p-warn">⏳ 古いまま出す</span>' : '<span class="pill p-todo">要確認</span>');
+      if (a.pending) { nWait++; } else if (d === 'ok') { nOk++; } else if (d === 'later') { nLater++; } else { nTodo++; }
+      var cls = a.pending ? 'wait' : (a.stale ? (d ? 'stale' : 'todo') : '');
+      var verdict = a.pending ? '<span class="pill p-wait">判定中</span>'
+                  : (!a.stale ? '<span class="pill p-ok">✅ 一致</span>'
+                  : (d === 'later' ? '<span class="pill p-warn">⏳ 古いまま出す</span>' : '<span class="pill p-todo">要確認</span>'));
       var sel = '';
-      if (a.stale) {
+      if (a.pending) {
+        sel = '';
+      } else if (a.stale) {
         var gate = '/app_share/package/export/' + encodeURIComponent(a.app_name) + '?attach=1';
         sel = '<a class="btn attach" href="' + gate + '" target="_blank" rel="noopener">📝 作成して添付</a>'
             + '<button type="button" class="btn later' + (d === 'later' ? ' on' : '') + '" data-app="' + esc(a.app_name) + '">'
@@ -158,18 +221,19 @@ td.dt .c{color:#999;font-size:.75rem;margin-left:4px}
       }
       h += '<tr class="' + cls + '">'
         + '<td class="app">' + esc(a.icon) + ' ' + esc(a.display_name) + (a.bootstrap ? ' <span class="pill p-gray">bootstrap</span>' : '') + '<span class="dir">' + esc(a.app_name) + (a.enabled ? '' : '　（無効）') + '</span></td>'
-        + '<td class="dt">' + (a.code_files ? a.code_files + ' 本' : '（対象なし）') + '</td>'
-        + '<td class="dt">' + docCell(a.manual) + '</td>'
-        + '<td class="dt">' + docCell(a.spec) + '</td>'
-        + '<td>' + verdict + '</td>'
+        + '<td class="dt">' + (a.pending ? '' : (a.code_files ? a.code_files + ' 本' : '（対象なし）')) + '</td>'
+        + '<td class="dt">' + docCell(a.pending ? null : a.manual) + '</td>'
+        + '<td class="dt">' + docCell(a.pending ? null : a.spec) + '</td>'
+        + '<td style="white-space:nowrap">' + verdict + '</td>'
         + '<td>' + sel + '</td></tr>';
     });
     rows.innerHTML = h;
     sum.innerHTML = '<span><b>' + APPS.length + '</b> 本<span class="note">（うち bootstrap ' + nBoot + ' 本）</span></span>'
+      + (nWait ? '<span class="pill p-wait">判定中 ' + nWait + '</span>' : '')
       + '<span class="pill p-ok">一致 ' + nOk + '</span>'
       + '<span class="pill p-warn">古いまま出す ' + nLater + '</span>'
       + '<span class="pill p-todo">要確認 ' + nTodo + '</span>';
-    go.disabled = (nTodo > 0) || APPS.length === 0;
+    go.disabled = running || checking || nWait > 0 || nTodo > 0 || APPS.length === 0;
     Array.prototype.forEach.call(rows.querySelectorAll('button.later'), function (b) {
       b.addEventListener('click', function () {
         var n = b.getAttribute('data-app');
@@ -179,66 +243,254 @@ td.dt .c{color:#999;font-size:.75rem;margin-left:4px}
     });
   }
 
-  function refresh() {
-    show('run', '状態を確認しています…');
-    return fetch('/app_share/api/docs/status_all', { credentials: 'same-origin' })
-      .then(function (r) { return r.json(); })
-      .then(function (j) {
-        if (!j.success) { throw new Error(j.error || '失敗'); }
-        APPS = j.apps || [];
-        // 一致になったものは「今は更新不要」の印を外す
-        APPS.forEach(function (a) { if (!a.stale) { delete LATER[a.app_name]; } });
-        render();
-        box.className = '';
-      })
-      ['catch'](function (e) { show('late', '再確認に失敗しました（' + (e && e.message ? e.message : e) + '）'); });
-  }
-  document.getElementById('btn-refresh').addEventListener('click', refresh);
-
-  function kb(n) { return (n >= 1048576) ? (n / 1048576).toFixed(1) + ' MB' : Math.round(n / 1024) + ' KB'; }
-  function nameFrom(cd, fb) {
-    var m = /filename="?([^";]+)"?/i.exec(cd || '');
-    return m ? m[1] : fb;
-  }
-  go.addEventListener('click', function () {
-    var decisions = {};
-    APPS.forEach(function (a) { var d = decision(a); if (d) { decisions[a.app_name] = d; } });
-    go.disabled = true;
-    show('run', '全アプリパッケージを生成しています…（' + APPS.length + ' 本．しばらくかかります）');
-    var fname = 'fujinp_apps_overview.json';
-    fetch('/app_share/package/export_all', {
-      method: 'POST', credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ decisions: decisions })
-    })
-    .then(function (r) {
-      if (r.status === 409) {
-        return r.json().then(function (j) {
-          var list = (j.problems || []).map(function (p) { return p.app_name + '（' + p.reason + '）'; }).join('，');
-          throw new Error((j.error || '点検が済んでいません') + '：' + list);
+  // 状態判定を数本ずつ（サーバが時間予算で区切る）
+  function checkAll(names) {
+    if (MODE !== 'gated') { return Promise.resolve(); }
+    checking = true;
+    var hint = document.getElementById('st-hint');
+    names = names || APPS.map(function (a) { return a.app_name; });
+    APPS.forEach(function (a) { if (names.indexOf(a.app_name) >= 0) { a.pending = true; } });
+    render();
+    function loop(rest) {
+      if (!rest.length) { checking = false; hint.textContent = '判定が終わりました．別のタブで文書を揃えたあとは「状態を再確認」を押してください．'; render(); return Promise.resolve(); }
+      hint.textContent = '判定しています…（残り ' + rest.length + ' 本）';
+      return post('/app_share/api/docs/status_chunk', { apps: rest }).then(function (j) {
+        if (!j.success) { throw new Error(j.error || '判定に失敗'); }
+        (j.apps || []).forEach(function (r) {
+          for (var k = 0; k < APPS.length; k++) {
+            if (APPS[k].app_name === r.app_name) {
+              if (r.gone) { APPS.splice(k, 1); } else { APPS[k] = r; if (!r.stale) { delete LATER[r.app_name]; } }
+              break;
+            }
+          }
         });
-      }
-      if (!r.ok) { throw new Error('HTTP ' + r.status); }
-      fname = nameFrom(r.headers.get('Content-Disposition'), fname);
-      return r.blob();
-    })
-    .then(function (blob) {
-      var u = URL.createObjectURL(blob);
-      var a = document.createElement('a');
-      a.href = u; a.download = fname;
-      document.body.appendChild(a); a.click();
-      setTimeout(function () { URL.revokeObjectURL(u); a.parentNode.removeChild(a); }, 2000);
-      show('done', '✅ 完了しました．ダウンロードを確認してください．', fname + '　' + kb(blob.size));
-      go.disabled = false;
-    })
-    ['catch'](function (e) {
-      show('late', '書き出せませんでした．' + (e && e.message ? e.message : e));
-      go.disabled = false;
-      refresh();
+        render();
+        return loop(j.remaining || []);
+      });
+    }
+    return loop(names)['catch'](function (e) {
+      checking = false;
+      hint.textContent = '判定が中断しました（' + (e && e.message ? e.message : e) + '）．「状態を再確認」でやり直せます．';
+      render();
     });
+  }
+  if (MODE === 'gated') {
+    document.getElementById('btn-refresh').addEventListener('click', function () { if (!running) { checkAll(); } });
+  }
+
+  // ================= 書き出しのジョブ =================
+  var bar = document.getElementById('j-bar');
+  var msg = document.getElementById('j-msg');
+  var sub = document.getElementById('j-sub');
+  var btns = document.getElementById('j-btns');
+  var dl = document.getElementById('j-dl');
+
+  function showProgress(p, note) {
+    jobBox.className = 'panel show';
+    var pct = p.total ? Math.round(p.done / p.total * 100) : 0;
+    if (p.phase === 'assemble') { pct = 100; }
+    bar.style.width = pct + '%';
+    var line;
+    if (p.phase === 'build') {
+      line = '書き出し中：' + p.done + ' / ' + p.total + ' 項目' + (p.current ? '　いま：' + esc(p.current) : '')
+           + (p.current_unit ? '（' + esc(p.current_unit) + '）' : '');
+    } else if (p.phase === 'assemble') {
+      line = '1つのファイルに組み立てています（' + kb((p.assemble || {}).bytes) + '）';
+    } else if (p.phase === 'done') {
+      line = '完成しました：' + esc(p.out_name) + '（' + kb(p.out_size) + '）';
+    } else {
+      line = esc(p.phase);
+    }
+    msg.className = 'jmsg' + (p.phase === 'done' ? ' ok' : '');
+    msg.innerHTML = (running ? '<span class="spin"></span>' : '') + line;
+    var s = '区切り ' + p.steps + ' 回，最長 ' + (p.max_step_sec || 0).toFixed(1) + ' 秒';
+    if (p.errors && p.errors.length) {
+      s += '<br>⚠ 書き出せなかったアプリ（JSON の export_errors に記録）：' + p.errors.map(function (e) { return esc(e.label) + '：' + esc(e.error); }).join('，');
+    }
+    if (p.killed) {
+      s += '<br>⚠ サーバに打ち切られた区切り ' + p.killed + ' 回（上限の時間を超えたとみられる．続きから再開した）';
+    }
+    if (p.skipped_units && p.skipped_units.length) {
+      s += '<br>⚠ 続けて打ち切られたため除外した単位：' + p.skipped_units.map(function (x) { return esc(x.item) + '（' + esc(x.unit) + '）'; }).join('，')
+         + '．該当ファイルは JSON に skipped として記録されています．';
+    }
+    if (note) { s += '<br>' + note; }
+    sub.innerHTML = s;
+    var st = p.last_steps || [];
+    if (st.length) {
+      document.getElementById('j-detail').style.display = '';
+      document.getElementById('j-steps').innerHTML = '<table><tr><th>#</th><th>種類</th><th>時刻</th><th>秒</th><th>単位</th><th>項目</th></tr>'
+        + st.map(function (x) { return '<tr><td>' + x.n + '</td><td>' + esc(x.kind) + '</td><td>' + esc(x.at) + '</td><td>' + x.sec.toFixed(2) + '</td><td>' + x.units + '</td><td>' + esc((x.items || []).join('，')) + '</td></tr>'; }).join('') + '</table>';
+    }
+  }
+  function setButtons(list) {
+    btns.innerHTML = '';
+    list.forEach(function (b) {
+      var el = document.createElement('button');
+      el.type = 'button'; el.className = 'btn ' + (b.cls || 'gray'); el.textContent = b.label;
+      el.addEventListener('click', b.fn);
+      btns.appendChild(el);
+    });
+  }
+  function interrupted(text, p) {
+    running = false;
+    if (p) { showProgress(p); }
+    jobBox.className = 'panel show';
+    msg.className = 'jmsg err';
+    msg.innerHTML = '中断しました：' + esc(text);
+    setButtons([{ label: '▶ 続きから再開', cls: 'green', fn: resume },
+                { label: '✕ この書き出しを破棄', cls: 'gray', fn: discard }]);
+    render();
+  }
+  function finished(p, url) {
+    running = false;
+    showProgress(p);
+    setButtons([{ label: '✕ 完成品をサーバから消す', cls: 'gray', fn: discard }]);
+    dl.innerHTML = '<a class="dl" href="' + esc(url) + '">⬇ ' + esc(p.out_name) + ' をダウンロード（' + kb(p.out_size) + '）</a>'
+      + '<div class="hint">ダウンロードが自動で始まらないときはこのリンクを押してください．</div>';
+    location.href = url;
+    render();
+  }
+
+  function transient(j) {
+    return j.transient || j._status === 502 || j._status === 503 || j._status === 504;
+  }
+  // 打ち切り・接続断のあとは，数秒おいて自動で続きを呼ぶ（サーバは単位ごとに保存しているので，続きから進む）
+  function autoRetry(text, p, again) {
+    retries++;
+    if (retries > AUTO_RETRY) { interrupted(text + '（自動の再開を ' + AUTO_RETRY + ' 回試みました）', p); return; }
+    msg.className = 'jmsg err';
+    msg.innerHTML = '<span class="spin"></span>' + esc(text) + '　→ 3 秒後に続きから自動で再開します（' + retries + ' / ' + AUTO_RETRY + '）';
+    setTimeout(function () { again()['catch'](function (e) { autoRetry('通信が切れました（' + (e && e.message ? e.message : e) + '）', null, again); }); }, 3000);
+  }
+  function stepLoop() {
+    return post('/app_share/package/export_job/step', { job_id: JOB }).then(function (j) {
+      if (!j.success && transient(j)) { autoRetry(j.error || '打ち切られました', j.progress, stepLoop); return; }
+      if (j.success) { retries = 0; }
+      if (!j.success) {
+        if (j._status === 409 && j.problems) {
+          var p = j.problems.map(function (x) { return x.app_name + '（' + x.reason + '）'; }).join('，');
+          interrupted('点検ゲートで止まりました：' + p + '．文書を揃えてから「続きから再開」を押してください', j.progress);
+          if (MODE === 'gated') { checkAll(j.problems.map(function (x) { return x.app_name; })); }
+          return;
+        }
+        interrupted(j.error || '失敗', j.progress); return;
+      }
+      showProgress(j.progress);
+      if (j.progress.phase === 'build') { return stepLoop(); }
+      if (j.progress.phase === 'assemble') { return finalizeLoop(); }
+      if (j.progress.phase === 'done') { return finalizeLoop(); }
+      interrupted('想定外の状態：' + j.progress.phase, j.progress);
+    });
+  }
+  function finalizeLoop() {
+    return post('/app_share/package/export_job/finalize', { job_id: JOB }).then(function (j) {
+      if (!j.success && transient(j)) { autoRetry(j.error || '打ち切られました', j.progress, finalizeLoop); return; }
+      if (!j.success) { interrupted(j.error || '失敗', j.progress); return; }
+      retries = 0;
+      showProgress(j.progress);
+      if (j.progress.phase === 'done') { finished(j.progress, j.download_url || ('/app_share/package/export_job/download/' + JOB)); return; }
+      return finalizeLoop();
+    });
+  }
+  function run() {
+    running = true; render();
+    dl.innerHTML = '';
+    setButtons([]);
+    retries = 0;
+    stepLoop()['catch'](function (e) { autoRetry('通信が切れました（' + (e && e.message ? e.message : e) + '）', null, stepLoop); });
+  }
+  function start(discardExisting) {
+    var body = { mode: MODE, discard_existing: !!discardExisting };
+    if (MODE === 'gated') {
+      var decisions = {};
+      APPS.forEach(function (a) { var d = decision(a); if (d) { decisions[a.app_name] = d; } });
+      body.decisions = decisions;
+    }
+    running = true; render();
+    jobBox.className = 'panel show';
+    msg.className = 'jmsg'; msg.innerHTML = '<span class="spin"></span>書き出しを始めています…';
+    sub.innerHTML = ''; dl.innerHTML = ''; setButtons([]);
+    post('/app_share/package/export_job/start', body).then(function (j) {
+      if (!j.success) {
+        running = false;
+        if (j._status === 409 && j.existing) { offerExisting(j.existing); render(); return; }
+        if (j._status === 409 && j.problems) {
+          interrupted('点検が済んでいないアプリがあります：' + j.problems.map(function (x) { return x.app_name; }).join('，'));
+          setButtons([]); return;
+        }
+        interrupted(j.error || '開始できませんでした'); setButtons([]); return;
+      }
+      JOB = j.job_id;
+      showProgress(j.progress);
+      run();
+    })['catch'](function (e) { interrupted('通信が切れました（' + (e && e.message ? e.message : e) + '）'); setButtons([]); });
+  }
+  function resume() {
+    if (!JOB) { return; }
+    get('/app_share/package/export_job/status/' + JOB).then(function (j) {
+      if (!j.success) { interrupted(j.error || '再開できません'); setButtons([]); JOB = null; return; }
+      if (j.progress.phase === 'failed') { interrupted('立ち上げ用の項目が書き出せなかったので止まっています．破棄してやり直してください'); setButtons([{ label: '✕ 破棄', cls: 'gray', fn: discard }]); return; }
+      running = true; render(); setButtons([]); retries = 0;
+      var loop = (j.progress.phase === 'build') ? stepLoop : finalizeLoop;
+      loop()['catch'](function (e) { autoRetry('通信が切れました（' + (e && e.message ? e.message : e) + '）', null, loop); });
+    });
+  }
+  function discard() {
+    if (!JOB) { return; }
+    if (!confirm('この書き出しの作業ファイル（完成品を含む）をサーバから消します．よろしいですか？')) { return; }
+    post('/app_share/package/export_job/cancel', { job_id: JOB }).then(function (j) {
+      JOB = null; running = false;
+      msg.className = 'jmsg'; msg.textContent = j.success ? '破棄しました．' : ('破棄できませんでした：' + (j.error || ''));
+      sub.innerHTML = ''; dl.innerHTML = ''; bar.style.width = '0'; setButtons([]); render();
+    });
+  }
+  function offerExisting(ex) {
+    JOB = ex.job_id;
+    showProgress(ex.progress, '前回の書き出し（' + esc(ex.job_id) + '）が途中です．');
+    msg.className = 'jmsg err';
+    msg.textContent = '途中の書き出しがあります（' + ex.progress.done + ' / ' + ex.progress.total + ' 項目）．';
+    setButtons([{ label: '▶ 続きから再開', cls: 'green', fn: resume },
+                { label: '✕ 破棄して新しく始める', cls: 'gray', fn: function () { JOB = null; start(true); } }]);
+  }
+
+  go.addEventListener('click', function () { if (!running) { start(false); } });
+
+  // ページを開いたら，この利用者の途中の書き出しを探す
+  get('/app_share/package/export_job/current?mode=' + MODE).then(function (j) {
+    if (!j.success || !j.job) { return; }
+    var p = j.job.progress;
+    JOB = j.job.job_id;
+    if (p.phase === 'done') {
+      showProgress(p, '前回（' + esc(j.job.created_at) + ' 開始）の完成品がサーバに残っています．');
+      setButtons([{ label: '✕ 完成品をサーバから消す', cls: 'gray', fn: discard }]);
+      dl.innerHTML = '<a class="dl" href="/app_share/package/export_job/download/' + esc(JOB) + '">⬇ ' + esc(p.out_name) + ' をダウンロード（' + kb(p.out_size) + '）</a>';
+    } else {
+      offerExisting(j.job);
+    }
   });
 
+  var clr = document.getElementById('btn-clear');
+  if (clr) {
+    clr.addEventListener('click', function () {
+      if (running) { alert('書き出しの実行中は削除できません'); return; }
+      if (!confirm('書き出しの作業ファイルと完成品を，全ての利用者の分すべて消します．よろしいですか？')) { return; }
+      var doit = function (force) {
+        post('/app_share/package/export_job/clear_all', { force: force }).then(function (j) {
+          if (!j.success && j._status === 409 && j.need_force) {
+            if (confirm(j.error + '\n\nそれでも全て削除しますか？')) { doit(true); }
+            return;
+          }
+          document.getElementById('clear-msg').textContent = j.success ? (j.message + '（' + kb(j.freed) + ' 解放）') : ('削除できませんでした：' + (j.error || ''));
+          if (j.success) { JOB = null; jobBox.className = 'panel'; }
+        });
+      };
+      doit(false);
+    });
+  }
+
   render();
+  checkAll();
 })();
 </script>
 </body>

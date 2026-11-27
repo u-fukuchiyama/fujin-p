@@ -17,7 +17,7 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with FUJIN-P.  If not, see <https://www.gnu.org/licenses/>.
 #
-# Source: https://github.com/u-fukuchiyama/fujin-p
+# Source: https://github.com/nishida-toyoaki/fujin-p
 
 """
 app_share.manage — アプリ正本の管理画面（段階6a）
@@ -126,8 +126,11 @@ JST = datetime.timezone(datetime.timedelta(hours=9))
 _routes._NON_ADMIN_ENDPOINTS = frozenset(set(_routes._NON_ADMIN_ENDPOINTS) | {'spec_view'})
 
 APP_NAME_RE = re.compile(r'^[A-Za-z0-9_]+$')
+# 全アプリ書き出しのジョブの作業ディレクトリ（fujinp/app_share/export_jobs/．2026-11-27）．
+# 収集・整形・関所への写し・版のハッシュ・取り込み時の退避のどれにも入れない
+EXPORT_JOBS_DIRNAME = 'export_jobs'
 SCAN_EXCLUDE_DIRS = {'static', '__pycache__', 'import_staging', 'import_backups',
-                     'data_for_distribution', '.git'}
+                     'data_for_distribution', '.git', EXPORT_JOBS_DIRNAME}
 CODE_EXTS = ('.py', '.html', '.sql', '.js')
 PLATFORM_ROW = '_platform'
 
@@ -1292,7 +1295,8 @@ def _content_hash6(app_name):
     parts = []
     if os.path.isdir(app_path):
         for root, dirs, filenames in os.walk(app_path):
-            dirs[:] = [d for d in dirs if d not in ('static', '__pycache__', 'import_staging', 'import_backups')]
+            dirs[:] = [d for d in dirs if d not in ('static', '__pycache__', 'import_staging', 'import_backups',
+                                                     EXPORT_JOBS_DIRNAME)]
             for fn in sorted(filenames):
                 if fn.endswith('.pyc') or fn == 'version.json':
                     continue

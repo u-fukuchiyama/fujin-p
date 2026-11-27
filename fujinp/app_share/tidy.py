@@ -17,7 +17,7 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with FUJIN-P.  If not, see <https://www.gnu.org/licenses/>.
 #
-# Source: https://github.com/u-fukuchiyama/fujin-p
+# Source: https://github.com/nishida-toyoaki/fujin-p
 
 """
 app_share.tidy — 整形とコードの指紋（2026-09-17）
@@ -106,10 +106,11 @@ def _write_atomic(path, data):
     os.replace(tmp, path)
 
 
-def tidy_app(app_name):
-    """アプリ1本を整形する．戻り値 dict(checked, changed[], errors[])"""
+def tidy_app(app_name, scope=None):
+    """アプリ1本を整形する．戻り値 dict(checked, changed[], errors[])．
+    scope（{rel: abs}）を渡すと，ディレクトリをたどり直さずにそれを使う（2026-11-27）"""
     checked, changed, errors = 0, [], []
-    for rel, p in sorted(_scope_files(app_name).items()):
+    for rel, p in sorted((_scope_files(app_name) if scope is None else scope).items()):
         if not is_tidy_target(rel) or os.path.basename(p) == 'config.py':
             continue
         try:
@@ -137,10 +138,11 @@ def _is_code(app_name, rel):
     return rel.startswith('templates/')
 
 
-def scan(app_name):
-    """(指紋 {rel: size}, コードの最終更新 datetime|None)．サイズは整形後の大きさ"""
+def scan(app_name, scope=None):
+    """(指紋 {rel: size}, コードの最終更新 datetime|None)．サイズは整形後の大きさ．
+    scope（{rel: abs}）を渡すと，ディレクトリをたどり直さずにそれを使う（2026-11-27）"""
     files, latest = {}, None
-    for rel, p in sorted(_scope_files(app_name).items()):
+    for rel, p in sorted((_scope_files(app_name) if scope is None else scope).items()):
         if not _is_code(app_name, rel):
             continue
         try:

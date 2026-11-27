@@ -17,7 +17,7 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with FUJIN-P.  If not, see <https://www.gnu.org/licenses/>.
 #
-# Source: https://github.com/u-fukuchiyama/fujin-p
+# Source: https://github.com/nishida-toyoaki/fujin-p
 
 """
 App Share (アプシャ) - FUJIN-Pアプリケーション共有システム
@@ -1038,63 +1038,10 @@ def _kernel_version_record():
     return rec
 
 
-def _build_kernel_package(generated_by=None, site_url=None, public=False):
-    """カーネルのエクスポートパッケージを組み立てる。
-    public=True（admin 以外の書き出し）では，ホーム直下は公開用の一覧にあるファイルだけにし，
-    資格情報らしき記述を含むファイルは .py も含めて中身を出さない。
-    設定名の一覧（config_keys）はこのサイトの config.py の中身に当たるので載せない。"""
-    files = []
-    warnings = []
-    latest_mtime = None
-
-    def _add(abs_path, rel_path, block_on_secret=True):
-        """block_on_secret=False のときは、資格情報らしき記述を検出しても
-        警告に記録するだけで内容は同梱する（ホーム直下の .py 用）。"""
-        nonlocal latest_mtime
-        try:
-            size = os.path.getsize(abs_path)
-            mt = os.path.getmtime(abs_path)
-        except OSError:
-            return
-        if latest_mtime is None or mt > latest_mtime:
-            latest_mtime = mt
-        entry = {
-            'path': rel_path,
-            'size': size,
-            'mtime': datetime.datetime.fromtimestamp(mt, JST).strftime('%Y-%m-%d %H:%M:%S'),
-        }
-        if size > KERNEL_MAX_FILE_SIZE:
-            entry.update({'skipped': True, 'reason': 'サイズ超過'})
-            files.append(entry)
-            return
-        try:
-            with open(abs_path, 'r', encoding='utf-8') as f:
-                text = f.read()
-            hits = _scan_secrets(rel_path, text)
-            if hits:
-                for h in hits:
-                    h['excluded'] = bool(block_on_secret)
-                warnings.extend(hits)
-                if block_on_secret:
-                    # テンプレート・配布原本・直下の非.pyファイルは、疑わしければ
-                    # 中身を出さない（アプシャのエクスポートに人のレビュー段階が
-                    # 無いため）。誤検出でも「除外された」と受け入れ側に見える。
-                    entry.update({'skipped': True,
-                                  'reason': '資格情報らしき記述を含むため内容を除外',
-                                  'secret_hits': len(hits)})
-                    files.append(entry)
-                    return
-                # ホーム直下の .py はカーネル本体。落とすとサイトが動かなくなる
-                # ので、警告を残して同梱する（config.py は名前で完全除外済み）。
-                entry['secret_hits'] = len(hits)
-            entry['encoding'] = 'text'
-            entry['content'] = text
-        except (UnicodeDecodeError, ValueError):
-            with open(abs_path, 'rb') as f:
-                entry['encoding'] = 'base64'
-                entry['content'] = base64.b64encode(f.read()).decode('ascii')
-        files.append(entry)
-
+def kernel_file_plan(public=False):
+    """カーネルパッケージに入れるファイルの一覧 [(絶対パス, 相対パス, block_on_secret)]（集める順）．
+    _build_kernel_package と全アプリ書き出しのジョブが共用する（2026-11-27）．"""
+    plan = []
     public_root = _kernel_public_root_files() if public else frozenset()
 
     # 1) ホーム直下のファイル
@@ -1113,7 +1060,7 @@ def _build_kernel_package(generated_by=None, site_url=None, public=False):
         # ホーム直下の .py はカーネル本体。config.py だけ名前で完全除外し
         # （KERNEL_EXCLUDE_FILES）、残りは誤検出で落とさず警告のみとする。
         # 公開用では .py も疑わしければ中身を出さない。
-        _add(p, name, block_on_secret=public or not name.endswith('.py'))
+        plan.append((p, name, public or not name.endswith('.py')))
 
     # 2) 指定ディレクトリ（再帰）
     for d in KERNEL_INCLUDE_DIRS:
@@ -1126,37 +1073,83 @@ def _build_kernel_package(generated_by=None, site_url=None, public=False):
                 if fn.startswith('.') or fn.endswith('.pyc'):
                     continue
                 ap = os.path.join(cur, fn)
-                _add(ap, os.path.relpath(ap, SITE_CODE_ROOT).replace('\\', '/'))
+                plan.append((ap, os.path.relpath(ap, SITE_CODE_ROOT).replace('\\', '/'), True))
 
     # 2b) fujinp/ 配下のカーネル側ファイル（正本の読み手と写し．これが無いと起動しない）
     for kf in ('__init__.py', 'registry.py', 'app_registry.json'):
         ap = os.path.join(BASE_DIR, kf)
         if os.path.isfile(ap):
-            _add(ap, 'fujinp/' + kf, block_on_secret=public)
+            plan.append((ap, 'fujinp/' + kf, public))
+    return plan
 
-    # static は配布対象外（投稿データが混在するため）。必要なファイルは
-    # 送り手の admin が個別に渡す。ここには件数だけ残す。
-    static_excluded = []
+
+def kernel_file_entry(abs_path, rel_path, block_on_secret=True):
+    """カーネルの files[] の1件．戻り値 (entry, 秘密らしき記述の検出, mtime)．
+    ファイルが読めない（消えた）ときは (None, [], None)．
+    block_on_secret=False のときは、資格情報らしき記述を検出しても
+    警告に記録するだけで内容は同梱する（ホーム直下の .py 用）。"""
+    try:
+        size = os.path.getsize(abs_path)
+        mt = os.path.getmtime(abs_path)
+    except OSError:
+        return None, [], None
+    entry = {
+        'path': rel_path,
+        'size': size,
+        'mtime': datetime.datetime.fromtimestamp(mt, JST).strftime('%Y-%m-%d %H:%M:%S'),
+    }
+    if size > KERNEL_MAX_FILE_SIZE:
+        entry.update({'skipped': True, 'reason': 'サイズ超過'})
+        return entry, [], mt
+    warnings = []
+    try:
+        with open(abs_path, 'r', encoding='utf-8') as f:
+            text = f.read()
+        hits = _scan_secrets(rel_path, text)
+        if hits:
+            for h in hits:
+                h['excluded'] = bool(block_on_secret)
+            warnings.extend(hits)
+            if block_on_secret:
+                # テンプレート・配布原本・直下の非.pyファイルは、疑わしければ
+                # 中身を出さない（アプシャのエクスポートに人のレビュー段階が
+                # 無いため）。誤検出でも「除外された」と受け入れ側に見える。
+                entry.update({'skipped': True,
+                              'reason': '資格情報らしき記述を含むため内容を除外',
+                              'secret_hits': len(hits)})
+                return entry, warnings, mt
+            # ホーム直下の .py はカーネル本体。落とすとサイトが動かなくなる
+            # ので、警告を残して同梱する（config.py は名前で完全除外済み）。
+            entry['secret_hits'] = len(hits)
+        entry['encoding'] = 'text'
+        entry['content'] = text
+    except (UnicodeDecodeError, ValueError):
+        with open(abs_path, 'rb') as f:
+            entry['encoding'] = 'base64'
+            entry['content'] = base64.b64encode(f.read()).decode('ascii')
+    return entry, warnings, mt
+
+
+def kernel_static_root():
+    """配布対象外とする static/ の場所（無ければ None）"""
     _sd = os.path.join(SITE_CODE_ROOT, 'static')
-    if os.path.isdir(_sd):
-        static_excluded.append(
-            {'path': 'static',
-             'file_count': sum(len(fs) for _r, _d, fs in os.walk(_sd))})
+    return _sd if os.path.isdir(_sd) else None
 
-    # 3) 設定名（値は含めない）
-    config_keys = [] if public else _config_keys(os.path.join(SITE_CODE_ROOT, 'config.py'))
-    config_keys_used = _config_keys_used(files)
 
-    # 4) app.py が要求するアプリ（受け入れ側の事前チェック用）
-    app_py = next((f for f in files if f['path'] == 'app.py'), None)
-    required = _kernel_required_modules(app_py.get('content') or '') if app_py else []
-
-    # 5) 版（内容ハッシュ＋最終更新時刻）
+def kernel_content_hash(files):
+    """カーネルパッケージの content_hash（パス順に path と content を並べた sha1 の先頭6桁）"""
     parts = []
     for f in sorted(files, key=lambda x: x['path']):
         parts.append(f['path'])
         parts.append(str(f.get('content') or ''))
-    content_hash = hashlib.sha1('\n'.join(parts).encode('utf-8', 'replace')).hexdigest()[:6]
+    return hashlib.sha1('\n'.join(parts).encode('utf-8', 'replace')).hexdigest()[:6]
+
+
+def kernel_package_dict(files, warnings, latest_mtime, static_excluded, config_keys_used, required,
+                        content_hash, generated_by=None, site_url=None, public=False):
+    """カーネルパッケージの dict（files は組み立て済みの一覧．全アプリ書き出しのジョブは目印を渡す）"""
+    # 3) 設定名（値は含めない）
+    config_keys = [] if public else _config_keys(os.path.join(SITE_CODE_ROOT, 'config.py'))
     updated_at = (datetime.datetime.fromtimestamp(latest_mtime, JST).strftime('%Y-%m-%d %H:%M:%S')
                   if latest_mtime else None)
 
@@ -1182,8 +1175,8 @@ def _build_kernel_package(generated_by=None, site_url=None, public=False):
         'version_id': version_id,
         'version_confirmed_at': ver['version_confirmed_at'],
         'version_confirmed_by': ver['version_confirmed_by'],
-        'file_count': len(files),
-        'files': files,
+        'file_count': len(files) if isinstance(files, list) else files[1],
+        'files': files if isinstance(files, list) else files[0],
         'static_excluded': static_excluded,
         'config_keys': config_keys,
         'config_keys_used': config_keys_used,
@@ -1203,6 +1196,41 @@ def _build_kernel_package(generated_by=None, site_url=None, public=False):
             '配布する静的ファイルは static_for_distribution/ に置けば運ばれる）。'
         ),
     }
+
+
+def _build_kernel_package(generated_by=None, site_url=None, public=False):
+    """カーネルのエクスポートパッケージを組み立てる。
+    public=True（admin 以外の書き出し）では，ホーム直下は公開用の一覧にあるファイルだけにし，
+    資格情報らしき記述を含むファイルは .py も含めて中身を出さない。
+    設定名の一覧（config_keys）はこのサイトの config.py の中身に当たるので載せない。
+    （2026-11-27：部品に分けた．全アプリ書き出しのジョブは同じ部品を少しずつ呼ぶ）"""
+    files, warnings, latest_mtime = [], [], None
+    for ap, rel, block in kernel_file_plan(public):
+        entry, hits, mt = kernel_file_entry(ap, rel, block)
+        if entry is None:
+            continue
+        if latest_mtime is None or mt > latest_mtime:
+            latest_mtime = mt
+        warnings.extend(hits)
+        files.append(entry)
+
+    # static は配布対象外（投稿データが混在するため）。必要なファイルは
+    # 送り手の admin が個別に渡す。ここには件数だけ残す。
+    static_excluded = []
+    _sd = kernel_static_root()
+    if _sd:
+        static_excluded.append(
+            {'path': 'static',
+             'file_count': sum(len(fs) for _r, _d, fs in os.walk(_sd))})
+
+    config_keys_used = _config_keys_used(files)
+    # 4) app.py が要求するアプリ（受け入れ側の事前チェック用）
+    app_py = next((f for f in files if f['path'] == 'app.py'), None)
+    required = _kernel_required_modules(app_py.get('content') or '') if app_py else []
+    # 5) 版（内容ハッシュ＋最終更新時刻）
+    return kernel_package_dict(files, warnings, latest_mtime, static_excluded, config_keys_used, required,
+                               kernel_content_hash(files), generated_by=generated_by, site_url=site_url,
+                               public=public)
 
 @app_share_bp.route('/export_kernel_package', methods=['GET'])
 @login_required

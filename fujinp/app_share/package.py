@@ -17,7 +17,7 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with FUJIN-P.  If not, see <https://www.gnu.org/licenses/>.
 #
-# Source: https://github.com/u-fukuchiyama/fujin-p
+# Source: https://github.com/nishida-toyoaki/fujin-p
 
 """
 app_share.package — アプリパッケージの輸出入（段階6c，format_version 3）
@@ -35,9 +35,11 @@ app_info.json／version.json／manifest.json は含めない（情報は正本�
   POST /app_share/package/apply                 適用（ファイル・正本・文書・台帳・テーブル・不具合・区画と背景・発行）
   POST /app_share/api/app/<app_name>/delete     レジストリ行と付随データ（文書・台帳・不具合）の削除
   GET  /app_share/package/export_all            全アプリの文書の点検ページ（1本ずつ確認してから書き出す）
-  POST /app_share/package/export_all            確認済みの選択を受けて全アプリパッケージ（fujinp_apps_overview）を返す
-  GET  /app_share/api/docs/status_all           全アプリの文書の新旧（点検ページの再確認用）
-  GET  /app_share/package/export_all/public     全アプリパッケージをそのまま書き出す（ログインした全員）
+  POST /app_share/api/docs/status_chunk         点検ページの状態判定（時間予算の範囲で数本ずつ．2026-11-27）
+  GET  /app_share/api/docs/status_all           全アプリの文書の新旧を1回で（旧来の口）
+  GET  /app_share/package/export_all/public     全アプリパッケージを点検なしで書き出すページ（ログインした全員）
+  全アプリパッケージの書き出しそのものは exportjob.py のジョブ方式（2026-11-27）．
+  POST /app_share/package/export_all は 410 を返す（旧方式の廃止）
   POST /app_share/package/site/check            全アプリパッケージの一覧検証（新規／更新／同じ／古い）
 
 全アプリパッケージ（fujinp_apps_overview）は，2026-10-31 からサイト1つ分の全部を持つ．
@@ -102,26 +104,34 @@ def _public_choice(cur, app_name, files=None):
 # 輸出
 # ============================================================
 
-def _collect_files(app_name):
-    """許可リストどおりに files[] を集める（gitsync と同じ規則）"""
-    files = []
-    for rel, p in sorted(_g._site_app_files(app_name).items()):
+def file_entry(rel, p):
+    """files[] の1件（_collect_files と全アプリ書き出しのジョブが共用．2026-11-27）"""
+    try:
+        size = os.path.getsize(p)
+        mtime = datetime.datetime.fromtimestamp(os.path.getmtime(p), JST).strftime('%Y-%m-%d %H:%M:%S')
+        with open(p, 'rb') as fh:
+            raw = fh.read()
         try:
-            size = os.path.getsize(p)
-            mtime = datetime.datetime.fromtimestamp(os.path.getmtime(p), JST).strftime('%Y-%m-%d %H:%M:%S')
-            raw = open(p, 'rb').read()
-            try:
-                files.append({'path': rel, 'size': size, 'mtime': mtime, 'encoding': 'text',
-                              'content': raw.decode('utf-8')})
-            except UnicodeDecodeError:
-                files.append({'path': rel, 'size': size, 'mtime': mtime, 'encoding': 'base64',
-                              'content': base64.b64encode(raw).decode('ascii')})
-        except Exception as e:
-            files.append({'path': rel, 'skipped': True, 'reason': str(e)})
-    return files
+            return {'path': rel, 'size': size, 'mtime': mtime, 'encoding': 'text',
+                    'content': raw.decode('utf-8')}
+        except UnicodeDecodeError:
+            return {'path': rel, 'size': size, 'mtime': mtime, 'encoding': 'base64',
+                    'content': base64.b64encode(raw).decode('ascii')}
+    except Exception as e:
+        return {'path': rel, 'skipped': True, 'reason': str(e)}
 
 
-def build_package(cur, app_name, generated_by=None, site_url=None, docs_choice=None):
+def _collect_files(app_name, scope=None):
+    """許可リストどおりに files[] を集める（gitsync と同じ規則）"""
+    scope = _g._site_app_files(app_name) if scope is None else scope
+    return [file_entry(rel, p) for rel, p in sorted(scope.items())]
+
+
+def build_package(cur, app_name, generated_by=None, site_url=None, docs_choice=None,
+                  files=None, st=None):
+    """アプリパッケージ（v3）を組み立てる．
+    files と st（_doc_status の結果）を渡すと，ファイルの収集と判定をやり直さない
+    （全アプリ書き出しのジョブが，1回たどった結果を使うため．2026-11-27）"""
     row = _m._load_registry_row(cur, app_name)
     if not row:
         return None
@@ -142,8 +152,10 @@ def build_package(cur, app_name, generated_by=None, site_url=None, docs_choice=N
                    WHERE app_name=%s AND status='open' ORDER BY id""", (app_name,))
     issues = [{'title': r['title'], 'detail': r['detail'] or '', 'reported_at': _m._fmt(r['reported_at']),
                'note': r['note'] or ''} for r in cur.fetchall()]
-    files = _collect_files(app_name)
-    st = _doc_status(cur, app_name, files=files)
+    if files is None:
+        files = _collect_files(app_name)
+    if st is None:
+        st = _doc_status(cur, app_name, files=files)
     doc_update = {
         'choice': docs_choice,
         'current': docs_choice in ('ok', 'final'),
@@ -399,7 +411,7 @@ def _merge_diffs(diffs):
             'same': not (added or removed or changed)}
 
 
-def _doc_status(cur, app_name, files=None, skew=None):
+def _doc_status(cur, app_name, files=None, skew=None, scanned=None):
     """マニュアル／仕様書の登録状況と，コードとの整合（2026-09-17 改訂）．
 
     文書を保存したときに記録したコードの指紋（.py とテンプレートの本数とサイズ）と，
@@ -419,7 +431,8 @@ def _doc_status(cur, app_name, files=None, skew=None):
         rows = {r['doc_type']: r for r in cur.fetchall()}
     except Exception:
         rows = {}
-    now_files, latest = _t.scan(app_name)
+    # scanned＝tidy.scan の結果 (指紋, 最終更新) を渡すと，たどり直さない（2026-11-27）
+    now_files, latest = _t.scan(app_name) if scanned is None else scanned
     out = {'latest_file_mtime': _m._fmt(latest), 'code_files': len(now_files),
            'code_bytes': sum(now_files.values()), 'fingerprint': _t.make_fp(now_files),
            'judged_by': 'fingerprint' if fp_ready else 'time', 'docs': {}}
@@ -996,7 +1009,8 @@ def _apply_files(app_name, pkg):
         os.makedirs(BACKUP_DIR, exist_ok=True)
         backup = f"{app_name}_{_m._now().strftime('%Y%m%d_%H%M%S')}"
         shutil.copytree(app_dir, os.path.join(BACKUP_DIR, backup),
-                        ignore=shutil.ignore_patterns('import_backups', 'import_staging', '__pycache__'))
+                        ignore=shutil.ignore_patterns('import_backups', 'import_staging', '__pycache__',
+                                                     _m.EXPORT_JOBS_DIRNAME))
     else:
         os.makedirs(app_dir, exist_ok=True)
     written, skipped, errors = 0, 0, []
@@ -1230,11 +1244,27 @@ OVERVIEW_TYPE = 'fujinp_apps_overview'
 BOOTSTRAP_ROWS = ('_platform', 'admin', 'app_share')
 
 
-def _all_app_doc_status(cur, tidy=False, with_kernel=False):
-    """kind='app' の全アプリについて，文書とコードの整合を並べる（点検ページ用）．
-    tidy=True なら判定の前に各アプリを整形する（admin の点検ページから呼ぶとき）．
-    with_kernel=True なら，bootstrap に入るカーネル・admin・アプシャの3行も先頭に並べる（2026-10-31）．
-    各行の bootstrap が True ならその行は bootstrap 欄に入り，apps[] には入らない．"""
+def _doc_row(cur, r, tidy=False, skew=None):
+    """点検ページの1行（文書とコードの整合）．アプリ配下は1回だけたどる（2026-11-27）"""
+    name = r['app_name']
+    scope = None if name == _m.PLATFORM_ROW else _g._site_app_files(name)
+    if tidy:
+        _t.tidy_app(name, scope)
+    scanned = None if scope is None else _t.scan(name, scope)
+    st = _doc_status(cur, name, skew=skew, scanned=scanned)
+    return {'app_name': name, 'display_name': r.get('display_name') or name,
+            'icon': r.get('icon') or '📦', 'enabled': int(r.get('enabled') or 0),
+            'version_id': r.get('version_id'),
+            'bootstrap': name in BOOTSTRAP_ROWS,
+            'latest_file_mtime': st['latest_file_mtime'],
+            'code_files': st['code_files'], 'judged_by': st['judged_by'],
+            'diff_count': len(st['diff']['added']) + len(st['diff']['removed']) + len(st['diff']['changed']),
+            'manual': st['docs']['manual'], 'spec': st['docs']['spec'],
+            'missing': st['missing'], 'stale': st['any_stale']}
+
+
+def _doc_rows_base(cur, with_kernel=False):
+    """点検ページの行の並び（登録簿だけ．判定はしない）"""
     cur.execute("""SELECT app_name, display_name, icon, enabled, version_id, kind
                    FROM app_share_registry WHERE kind='app' ORDER BY sort_order, id""")
     rows = cur.fetchall()
@@ -1243,47 +1273,24 @@ def _all_app_doc_status(cur, tidy=False, with_kernel=False):
                        FROM app_share_registry WHERE kind='kernel'""")
         kr = {r['app_name']: r for r in cur.fetchall()}
         rows = [kr[n] for n in BOOTSTRAP_ROWS if n in kr] + list(rows)
+    return rows
+
+
+def _all_app_doc_status(cur, tidy=False, with_kernel=False):
+    """kind='app' の全アプリについて，文書とコードの整合を並べる．
+    tidy=True なら判定の前に各アプリを整形する（admin の点検ページから呼ぶとき）．
+    with_kernel=True なら，bootstrap に入るカーネル・admin・アプシャの3行も先頭に並べる（2026-10-31）．
+    各行の bootstrap が True ならその行は bootstrap 欄に入り，apps[] には入らない．
+    ※ 全アプリを1回のリクエストで判定するので，アプリが増えると時間の上限に近づく．
+      点検ページは 2026-11-27 から /api/docs/status_chunk で数本ずつ判定する"""
+    rows = _doc_rows_base(cur, with_kernel)
     skew = _db_clock_skew(cur)
-    out = []
-    for r in rows:
-        if tidy:
-            _t.tidy_app(r['app_name'])
-        st = _doc_status(cur, r['app_name'], skew=skew)
-        out.append({'app_name': r['app_name'], 'display_name': r.get('display_name') or r['app_name'],
-                    'icon': r.get('icon') or '📦', 'enabled': int(r.get('enabled') or 0),
-                    'version_id': r.get('version_id'),
-                    'bootstrap': r['app_name'] in BOOTSTRAP_ROWS,
-                    'latest_file_mtime': st['latest_file_mtime'],
-                    'code_files': st['code_files'], 'judged_by': st['judged_by'],
-                    'diff_count': len(st['diff']['added']) + len(st['diff']['removed']) + len(st['diff']['changed']),
-                    'manual': st['docs']['manual'], 'spec': st['docs']['spec'],
-                    'missing': st['missing'], 'stale': st['any_stale']})
-    return out
+    return [_doc_row(cur, r, tidy=tidy, skew=skew) for r in rows]
 
 
 EXCLUDED_NOTE = ('カーネル（_platform）・admin・アプシャ（app_share）は apps[] に入れず，'
                  'bootstrap に入れる（2026-10-31）．立ち上げでは bootstrap からカーネルとアプシャまでを立て，'
                  'そのあとアプシャで apps[] を取り込む．入らないのは config.py だけ．')
-
-def _bootstrap_section(cur, by, site_url, public, decisions=None):
-    """全アプリパッケージの bootstrap 欄（カーネル・_platform・admin・アプシャ）を組み立てる．
-    public=True（admin 以外の書き出し）ではカーネルを公開用の絞り込み版にする．
-    decisions={app_name: 'ok'|'later'} があれば，点検ページで決めた文書の扱いを使う（2026-10-31）．
-    無ければサーバの判定で決める．"""
-    out = {'kernel': _m._routes._build_kernel_package(generated_by=by, site_url=site_url, public=public)}
-    for name, key in (('_platform', 'platform'), ('admin', 'admin'), ('app_share', 'app_share')):
-        pkg = build_package(cur, name, generated_by=by, site_url=site_url,
-                            docs_choice=((decisions or {}).get(name) or _public_choice(cur, name)))
-        if pkg:
-            if name == '_platform':
-                pkg['files'] = []          # _platform 行のファイルは kernel 側に入っている
-                pkg['file_count'] = 0
-            out[key] = pkg
-    out['note'] = ('立ち上げに要るもの．kernel=カーネルパッケージ（fujinp_kernel_package），'
-                   'platform=共通テーブルの DDL を持つ _platform 行，admin・app_share=アプリパッケージ．'
-                   'config.py は入らない．')
-    return out
-
 
 def _excluded_apps(cur):
     """一括の書き出しに含めない行（kind='kernel'）．アプシャ自身を含む．"""
@@ -1297,121 +1304,90 @@ def _excluded_apps(cur):
 @app_share_bp.route('/api/docs/status_all')
 @login_required
 def api_docs_status_all():
+    """全アプリの文書の状態を1回で返す（旧来の口．点検ページは status_chunk を使う）"""
     with _m._db() as (cur, conn):
         apps = _all_app_doc_status(cur, tidy=_is_admin(), with_kernel=True)
     return _m._ok(apps=apps, checked_at=_m._fmt(_m._now()))
 
 
+STATUS_BUDGET_SEC = 20     # 点検ページの状態判定の1回あたりの時間予算（2026-11-27）
+
+
+@app_share_bp.route('/api/docs/status_chunk', methods=['POST'])
+@login_required
+def api_docs_status_chunk():
+    """点検ページの状態判定を，時間予算の範囲で数本ずつ行う（2026-11-27）．
+    body {apps: [app_name, ...]}（判定してほしい順）．少なくとも1本は判定し，
+    残りを remaining で返す．画面は remaining が空になるまで呼ぶ"""
+    import time as _time
+    names = [n for n in ((request.get_json(silent=True) or {}).get('apps') or [])
+             if isinstance(n, str) and _m._valid_app(n)]
+    t0 = _time.time()
+    out, remaining = [], list(names)
+    with _m._db() as (cur, conn):
+        rows = {r['app_name']: r for r in _doc_rows_base(cur, with_kernel=True)}
+        skew = _db_clock_skew(cur)
+        while remaining:
+            n = remaining.pop(0)
+            r = rows.get(n)
+            if r is None:
+                out.append({'app_name': n, 'gone': True})
+            else:
+                out.append(_doc_row(cur, r, tidy=True, skew=skew))
+            if _time.time() - t0 >= STATUS_BUDGET_SEC:
+                break
+    sec = _time.time() - t0
+    import logging as _logging
+    (_logging.warning if sec > 150 else _logging.info)(
+        "app_share status_chunk: apps=%d %.2fs remaining=%d", len(out), sec, len(remaining))
+    return _m._ok(apps=out, remaining=remaining, sec=round(sec, 3), checked_at=_m._fmt(_m._now()))
+
+
+def _gate_page(mode):
+    """点検ページ／公開の書き出しページ（登録簿の並びだけを出し，判定と書き出しは画面から少しずつ）"""
+    with _m._db() as (cur, conn):
+        if mode == 'gated':
+            rows = _doc_rows_base(cur, with_kernel=True)
+        else:
+            rows = []
+        excluded = _excluded_apps(cur)
+    apps = [{'app_name': r['app_name'], 'display_name': r.get('display_name') or r['app_name'],
+             'icon': r.get('icon') or '📦', 'enabled': int(r.get('enabled') or 0),
+             'bootstrap': r['app_name'] in BOOTSTRAP_ROWS, 'pending': True} for r in rows]
+    from . import exportjob as _x
+    return render_template('app_share_export_all_gate.html', apps=apps, mode=mode,
+                           is_admin=_is_admin(),
+                           excluded=excluded, excluded_note=EXCLUDED_NOTE,
+                           budget_sec=_x.STEP_BUDGET_SEC,
+                           checked_at=_m._fmt(_m._now()))
+
+
 @app_share_bp.route('/package/export_all', methods=['GET'])
 @login_required
 def package_export_all():
-    """全アプリの文書を1本ずつ点検するページ．書き出しは POST（点検済みの選択を添える）."""
-    with _m._db() as (cur, conn):
-        apps = _all_app_doc_status(cur, tidy=True, with_kernel=True)
-        excluded = _excluded_apps(cur)
-    return render_template('app_share_export_all_gate.html', apps=apps,
-                           excluded=excluded, excluded_note=EXCLUDED_NOTE,
-                           checked_at=_m._fmt(_m._now()))
+    """全アプリの文書を1本ずつ点検するページ．判定は /api/docs/status_chunk，
+    書き出しは /package/export_job/*（ジョブ方式．2026-11-27）"""
+    return _gate_page('gated')
 
 
 @app_share_bp.route('/package/export_all', methods=['POST'])
 @login_required
 def package_export_all_download():
-    """decisions={app_name: 'ok'|'later'} を受け，全アプリについて確認済みであることを
-    サーバ側でも検めてから fujinp_apps_overview を返す．
-      ok    … 文書がコードと一致（サーバの判定と一致していること）
-      later … 古い／未登録のまま出すことを人が選んだ
-    未確認のアプリ，または ok と申告されたのに古いアプリがあれば書き出さない．"""
-    body = request.get_json(silent=True) or {}
-    decisions = body.get('decisions') or {}
-    if not isinstance(decisions, dict):
-        return _m._err('選択の形式が不正です')
-    with _m._db() as (cur, conn):
-        cur.execute("SELECT full_name FROM users WHERE id=%s", (session.get('user_id'),))
-        u = cur.fetchone()
-        by = (u or {}).get('full_name')
-        status = _all_app_doc_status(cur, tidy=True, with_kernel=True)
-        excluded = _excluded_apps(cur)
-        problems = []
-        for a in status:
-            d = (decisions.get(a['app_name']) or '').lower()
-            if d not in ('ok', 'later'):
-                problems.append({'app_name': a['app_name'], 'reason': '未確認'})
-            elif d == 'ok' and a['stale']:
-                problems.append({'app_name': a['app_name'], 'reason': '「一致」と申告されたが文書がコードと合っていない／未登録'})
-        if problems:
-            return jsonify({'success': False, 'error': '点検が済んでいないアプリがあります',
-                            'problems': problems}), 409
-        apps = []
-        for a in status:
-            if a['bootstrap']:
-                continue
-            pkg = build_package(cur, a['app_name'], generated_by=by,
-                                docs_choice=(decisions.get(a['app_name']) or '').lower())
-            if pkg:
-                apps.append(pkg)
-        dec = {a['app_name']: (decisions.get(a['app_name']) or '').lower() for a in status}
-        bootstrap = _bootstrap_section(cur, by, request.host_url.rstrip('/'), public=False,
-                                       decisions={n: dec[n] for n in BOOTSTRAP_ROWS if n in dec})
-    n_later = sum(1 for a in status if not a['bootstrap'] and dec[a['app_name']] == 'later')
-    out = {'export_type': OVERVIEW_TYPE, 'format_version': FORMAT_VERSION,
-           'site_name': getattr(Config, 'DB_ACCOUNT', ''),
-           'site_url': request.host_url.rstrip('/'),
-           'generated_at': _m._fmt(_m._now()), 'generated_by': by,
-           'app_count': len(apps), 'apps': apps,
-           'bootstrap': bootstrap,
-           'excluded': [], 'excluded_note': EXCLUDED_NOTE,
-           'doc_review': {'reviewed': True, 'reviewed_at': _m._fmt(_m._now()),
-                          'current': len(apps) - n_later, 'deferred': n_later,
-                          'deferred_apps': [a['app_name'] for a in status
-                                            if not a['bootstrap'] and dec[a['app_name']] == 'later'],
-                          'bootstrap': {n: dec[n] for n in BOOTSTRAP_ROWS if n in dec}}}
-    fn = f'fujinp_apps_overview_{_m._now().strftime("%Y%m%d_%H%M%S")}.json'
-    return Response(json.dumps(out, ensure_ascii=False, indent=2), mimetype='application/json',
-                    headers={'Content-Disposition': f'attachment; filename="{fn}"'})
+    """旧方式（1リクエストで全アプリを組み立てて返す）は 2026-11-27 に廃止した．
+    アプリが増えると PythonAnywhere の 300 秒の上限で前触れなく失敗するため．"""
+    return jsonify({'success': False,
+                    'error': '全アプリパッケージの書き出しはジョブ方式になりました．'
+                             '点検ページ（/app_share/package/export_all）から書き出してください',
+                    'use': '/app_share/package/export_job/start'}), 410
 
 
 @app_share_bp.route('/package/export_all/public', methods=['GET'])
 @login_required
 def package_export_all_public():
-    """全アプリパッケージを点検なしでそのまま書き出す（ログインした全員）．
-    非公開（disclosed=0）のアプリは含めない．文書の新旧はサーバの判定で ok／later を付ける．"""
-    with _m._db() as (cur, conn):
-        cur.execute("SELECT full_name FROM users WHERE id=%s", (session.get('user_id'),))
-        u = cur.fetchone()
-        by = (u or {}).get('full_name')
-        try:
-            cur.execute("SELECT app_name FROM app_share_registry WHERE kind='app' AND COALESCE(disclosed,1)=1")
-        except Exception:
-            cur.execute("SELECT app_name FROM app_share_registry WHERE kind='app'")
-        disclosed = {r['app_name'] for r in cur.fetchall()}
-        status = [a for a in _all_app_doc_status(cur) if a['app_name'] in disclosed]
-        excluded = _excluded_apps(cur)
-        apps, deferred = [], []
-        for a in status:
-            choice = 'later' if a['stale'] else 'ok'
-            pkg = build_package(cur, a['app_name'], generated_by=by, docs_choice=choice)
-            if pkg:
-                pkg['doc_update']['public_download'] = True
-                apps.append(pkg)
-                if choice == 'later':
-                    deferred.append(a['app_name'])
-        bootstrap = _bootstrap_section(cur, by, request.host_url.rstrip('/'), public=not _is_admin())
-    out = {'export_type': OVERVIEW_TYPE, 'format_version': FORMAT_VERSION,
-           'site_name': getattr(Config, 'DB_ACCOUNT', ''),
-           'site_url': request.host_url.rstrip('/'),
-           'generated_at': _m._fmt(_m._now()), 'generated_by': by,
-           'app_count': len(apps), 'apps': apps,
-           'bootstrap': bootstrap,
-           'excluded': [], 'excluded_note': EXCLUDED_NOTE,
-           'public_download': True,
-           'doc_review': {'reviewed': False, 'reviewed_at': None,
-                          'note': '点検を経ずに書き出した版．文書の新旧はサーバの判定による．',
-                          'current': len(apps) - len(deferred), 'deferred': len(deferred),
-                          'deferred_apps': deferred}}
-    fn = f'fujinp_apps_overview_{_m._now().strftime("%Y%m%d_%H%M%S")}.json'
-    return Response(json.dumps(out, ensure_ascii=False, indent=2), mimetype='application/json',
-                    headers={'Content-Disposition': f'attachment; filename="{fn}"'})
+    """全アプリパッケージを点検なしで書き出すページ（ログインした全員）．
+    非公開（disclosed=0）のアプリは含めない．文書の新旧はサーバの判定で ok／later を付ける．
+    書き出しはジョブ方式（mode=public．2026-11-27）"""
+    return _gate_page('public')
 
 
 @app_share_bp.route('/package/site/check', methods=['POST'])

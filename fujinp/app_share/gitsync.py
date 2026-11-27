@@ -17,7 +17,7 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with FUJIN-P.  If not, see <https://www.gnu.org/licenses/>.
 #
-# Source: https://github.com/u-fukuchiyama/fujin-p
+# Source: https://github.com/nishida-toyoaki/fujin-p
 
 """
 app_share.gitsync — 関所（ローカル git リポジトリ）への写しと GitHub 連携（段階6b）
@@ -66,7 +66,8 @@ ALWAYS_DIRS = ('templates', 'data_for_distribution')
 ROOT_EXTS = ('.sql', '.json', '.md', '.txt')
 # 正本へ移った情報のファイル．関所には載せない（6d で稼働側からも消す）
 ROOT_EXCLUDE_FILES = {'app_info.json', 'version.json', 'manifest.json'}
-EXCLUDE_DIRS = {'static', '__pycache__', 'import_staging', 'import_backups', '.git'}
+EXCLUDE_DIRS = {'static', '__pycache__', 'import_staging', 'import_backups', '.git',
+                _m.EXPORT_JOBS_DIRNAME}   # 全アプリ書き出しのジョブの作業ディレクトリ（2026-11-27）
 MAX_FILE = 5 * 1024 * 1024
 
 # fujinp/ の下でカーネルが受け持つファイル（アプリの commit でも一緒に写す）．

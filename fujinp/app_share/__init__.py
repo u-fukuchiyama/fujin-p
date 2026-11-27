@@ -17,7 +17,7 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with FUJIN-P.  If not, see <https://www.gnu.org/licenses/>.
 #
-# Source: https://github.com/u-fukuchiyama/fujin-p
+# Source: https://github.com/nishida-toyoaki/fujin-p
 
 """
 App Share (アプシェア) - FUJIN-Pアプリケーション共有システム
@@ -42,3 +42,4 @@ from . import tidy     # 2026-09-17：整形とコードの指紋
 from . import kernel   # 2026-09-23：カーネル取り込み
 from . import source   # 2026-10-10：ソースとテーブルの閲覧（オール経由で Claude も読む）
 from . import ledger   # 2026-10-10：台帳点検（コード・台帳・DB の突き合わせと処置）
+from . import exportjob  # 2026-11-27：全アプリパッケージの書き出しをジョブ方式に（300秒の上限対策）

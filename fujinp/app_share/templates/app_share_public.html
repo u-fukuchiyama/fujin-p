@@ -2,7 +2,7 @@
   This file is part of FUJIN-P.
   SPDX-FileCopyrightText: 2024-2026 Toyoaki Nishida
   SPDX-License-Identifier: AGPL-3.0-or-later
-  Source: https://github.com/u-fukuchiyama/fujin-p
+  Source: https://github.com/nishida-toyoaki/fujin-p
 #}
 
 <!DOCTYPE html>
@@ -91,7 +91,7 @@
             FUJIN-P はオープンソース（AGPL v3）です．ここにあるアプリは，パッケージ（JSON）として持ち帰り，自分の FUJIN-P サイトに組み込めます．
             持ち帰ったパッケージは，自分のサイトのアプシャで admin が取り込みます（全アプリパッケージは「🛠 管理」タブ，アプリ1本は「📦 新規アプリ取り込み」）．
             <div class="dl-btns">
-                <button onclick="download('{{ url_for('app_share.package_export_all_public') }}','全アプリパッケージ')">⬇ 全アプリパッケージ</button>
+                <button onclick="location.href='{{ url_for('app_share.package_export_all_public') }}'" title="書き出しのページに移ります（数回に分けて組み立て，途中で切れても続きから再開できます）">⬇ 全アプリパッケージ</button>
                 <button class="kernel" onclick="download('{{ url_for('app_share.export_kernel_package') }}','カーネル')">⚙ カーネル</button>
                 <button class="kernel" onclick="location.href='{{ url_for('app_share.catalog') }}'">📚 アプリ目録</button>
             </div>
