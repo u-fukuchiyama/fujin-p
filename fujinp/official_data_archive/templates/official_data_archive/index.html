@@ -63,6 +63,13 @@ body{font-family:'Helvetica Neue',Arial,'Hiragino Kaku Gothic ProN',sans-serif;
          border-radius:3px;padding:0 4px;margin-top:2px;
          max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .tbl-rows{font-size:10px;color:#aaa;white-space:nowrap}
+.tbl-right{display:flex;flex-direction:column;align-items:flex-end;gap:3px;flex-shrink:0}
+.pub-badge{font-size:9.5px;font-weight:700;border-radius:3px;padding:1px 5px;white-space:nowrap}
+.pub-badge.on{color:#166534;background:#dcfce7}
+.pub-badge.off{color:#9a3412;background:#ffedd5}
+.btn-manage{font-size:10px;font-weight:700;color:#1a3a5c;background:#fff;border:1px solid #9bb3cc;
+            border-radius:4px;padding:2px 7px;cursor:pointer;white-space:nowrap;text-decoration:none}
+.btn-manage:hover{background:#e0ecf8}
 .icon-btn{background:none;border:none;cursor:pointer;
           font-size:13px;opacity:.45;padding:2px}
 .icon-btn:hover{opacity:1}
@@ -178,6 +185,10 @@ body{font-family:'Helvetica Neue',Arial,'Hiragino Kaku Gothic ProN',sans-serif;
 .bak-name{font-family:Consolas,Monaco,monospace;font-size:10px;color:#555;
           word-break:break-all}
 .up-bar-sub{font-weight:400;color:#777;font-size:11px;margin-left:12px}
+.up-role{font-size:11px;font-weight:700;padding:3px 10px;border-radius:10px;white-space:nowrap}
+.up-role.r-global{background:#fee2e2;color:#991b1b}
+.up-role.r-sub{background:#dbeafe;color:#1e40af}
+.up-role.r-view{background:#f3f4f6;color:#6b7280}
 .st-table td{max-width:none}
 .st-table td.st-trunc{max-width:200px}
 .st-table td.st-name{max-width:280px}
@@ -575,7 +586,8 @@ input.st-edit[type=text]{width:140px}
 ============================================================ -->
 <div class="tab-pane hidden" id="pane-updates">
   <div class="up-bar">
-    <span class="g-title">🔄 更新状態一覧<span class="up-bar-sub">テーブル名の辞書順．テーブル名を押すと，そのテーブルの管理ダッシュボード（申請・更新記録・過去の版）を開きます．</span></span>
+    <span class="g-title">🔄 更新状態一覧<span class="up-bar-sub" id="up-bar-sub">テーブル名の辞書順．</span></span>
+    <span id="up-role" class="up-role"></span>
     <button id="up-btn-legacy" class="btn-toggle" style="display:none" title="旧方式のバックアップ表とテーブルポストの更新記録を，版として取り込みます">🗂 過去の記録の取り込み</button>
     <button id="up-btn-new" class="btn-add" style="display:none">⬆ 更新申請</button>
   </div>
@@ -600,7 +612,7 @@ input.st-edit[type=text]{width:140px}
     <div id="legacy-result" class="legacy-result" style="display:none"></div>
 
     <div class="up-sub-h">
-      <span>📜 申請と更新の記録（全テーブル・新しい順）</span>
+      <span id="up-log-title">📜 申請と更新の記録（新しい順）</span>
       <button id="up-btn-toggle-log" class="btn-toggle">表示</button>
     </div>
     <table class="dtable" id="up-table" style="display:none">
@@ -890,9 +902,15 @@ function loadTableList(){
           '<div class="tbl-sub">'+esc(sub)+'</div>' +
           grpHtml +
         '</div>' +
-        '<span class="tbl-rows">'+esc(rowStr)+'</span>' +
-        (t.can_manage
-          ? '<button class="icon-btn tbl-del" title="公式テーブルから削除">🗑</button>'
+        '<div class="tbl-right">' +
+          (t.is_public
+            ? '<span class="pub-badge on" title="閲覧者全員に公開しています">公開中</span>'
+            : '<span class="pub-badge off" title="非公開：全体管理者と担当グループだけに見えます">準備中</span>') +
+          '<span class="tbl-rows">'+esc(rowStr)+'</span>' +
+        '</div>' +
+        (data.is_global
+          ? '<a class="btn-manage tbl-mng" href="'+tablePageUrl(t.id)+'" title="公開・非公開，更新担当，更新記録，過去の版">管理</a>' +
+            '<button class="icon-btn tbl-del" title="公式テーブルから削除">🗑</button>'
           : '')
       );
       $item.on('click', function(){
@@ -900,6 +918,7 @@ function loadTableList(){
         $item.addClass('active');
         loadTableData(t, 0);
       });
+      $item.find('.tbl-mng').on('click', function(ev){ ev.stopPropagation(); });
       $item.find('.tbl-del').on('click', function(ev){
         ev.stopPropagation();
         deleteItem(t);
@@ -2135,6 +2154,16 @@ function loadStatusList(){
     }
     stIsGlobal = !!data.is_global;
     stGroups = data.groups || [];
+    const nMine = (data.status||[]).filter(function(t){ return t.can_submit; }).length;
+    if(stIsGlobal){
+      $('#up-role').text(data.is_admin ? '権限：admin（全体管理者）' : '権限：公式データ集_管理者（全体管理者）').attr('class','up-role r-global');
+      $('#up-bar-sub').text('テーブル名の辞書順．テーブル名か「📊 管理」で，そのテーブルの管理ダッシュボード（申請・更新記録・過去の版）を開きます．');
+      $('#up-log-title').text('📜 申請と更新の記録（全テーブル・新しい順）');
+    } else {
+      $('#up-role').text(nMine ? '権限：更新担当（'+nMine+' テーブル）' : '権限：閲覧のみ').attr('class','up-role '+(nMine ? 'r-sub' : 'r-view'));
+      $('#up-bar-sub').text('テーブル名の辞書順．「⬆ 申請」は更新担当になっているテーブルにだけ出ます．');
+      $('#up-log-title').text('📜 申請と更新の記録（担当テーブルと自分の申請・新しい順）');
+    }
     $('#up-btn-legacy').toggle(stIsGlobal);
     $('#up-btn-legacy').data('is_admin', !!data.is_admin);
     const mine = (data.status||[]).filter(function(t){ return t.can_submit; });
@@ -2150,7 +2179,9 @@ function loadStatusList(){
       return;
     }
     data.status.forEach(function(t){
-      let ops = '<a class="btn-toggle" href="'+tablePageUrl(t.id)+'" title="更新記録・過去の版・申請の管理">📊 管理</a>';
+      let ops = stIsGlobal
+        ? '<a class="btn-toggle" href="'+tablePageUrl(t.id)+'" title="更新記録・過去の版・申請の管理">📊 管理</a>'
+        : '';
       if(t.can_submit){
         ops += ' <button class="btn-toggle st-submit" data-id="'+t.id+'">⬆ 申請</button>';
       }
@@ -2176,7 +2207,7 @@ function loadStatusList(){
       const lastBy = t.last_updater + (t.last_kind==='rollback' ? '（ロールバック）' : '');
       $tb.append('<tr>' +
         '<td class="st-trunc st-name" title="'+esc(t.table_name+(t.display_name?'\n'+t.display_name:''))+'">'+
-          '<a href="'+tablePageUrl(t.id)+'">'+esc(t.table_name)+'</a></td>' +
+          (stIsGlobal ? '<a href="'+tablePageUrl(t.id)+'">'+esc(t.table_name)+'</a>' : esc(t.table_name))+'</td>' +
         '<td class="st-ops">'+ops+'</td>' + grp + due + pend +
         stTrunc(lastBy) + stTrunc(t.last_updated_at) + fin + '</tr>');
     });
@@ -2245,7 +2276,7 @@ function upRowHtml(u, withTable){
   const kindMark = u.kind==='rollback' ? '↩ ' : (u.kind==='migrated' ? '📮 ' : '');
   let tblTd = '';
   if(withTable){
-    tblTd = '<td><a href="'+tablePageUrl(u.table_item_id)+'">'+esc(u.table_name)+'</a>'+
+    tblTd = '<td>'+(stIsGlobal ? '<a href="'+tablePageUrl(u.table_item_id)+'">'+esc(u.table_name)+'</a>' : esc(u.table_name))+
             (u.display_name ? '<div class="tbl-sub">'+esc(u.display_name)+'</div>' : '')+'</td>';
   }
   return '<tr>' +

@@ -30,7 +30,11 @@ official_data_archive routes.py
     （テーブル名の正規表現検査ではなく、DB照合による許可リスト方式）。
   - 削除は登録簿からの除外のみ。SQLテーブル自体は絶対に DROP しない。
   - 閲覧: users.category が regular / admin
-  - 管理（追加・削除）: admin、または まいぐるグループ「公式データ集_管理者」
+  - 追加: 全体管理者（admin・「公式データ集_管理者」），または「公式データ集_」で始まる
+    グループの所属者（自分のグループを管理グループに指定する）
+  - 削除・公開／非公開の切り替え・管理画面: 全体管理者のみ
+  - 公開状態（is_public）：非公開（準備中）のテーブルは，全体管理者と，そのテーブルの
+    管理グループ・更新担当の所属者にだけ見える（2026-12-01 改修）
 """
 import os
 import re
@@ -39,7 +43,7 @@ import datetime
 import logging
 
 from pytz import timezone
-from flask import render_template, request, jsonify, session
+from flask import render_template, request, jsonify, session, redirect, url_for
 import mysql.connector
 
 from auth import redirect_to_dashboard
@@ -190,12 +194,39 @@ def _prefixed_manager_groups():
             cursor.close(); conn.close()
 
 
+def _global_group_id():
+    """全体管理者グループ（GROUP_GLOBAL）の id。無ければ None。"""
+    try:
+        conn = mysql.connector.connect(**DatabaseConfig.default())
+        cursor = conn.cursor()
+        cursor.execute("SELECT id FROM user_groups WHERE name = %s ORDER BY id LIMIT 1",
+                       (GROUP_GLOBAL,))
+        row = cursor.fetchone()
+        return row[0] if row else None
+    except Exception as e:
+        logging.error("official_data_archive _global_group_id: %s", e)
+        return None
+    finally:
+        if 'conn' in locals() and conn.is_connected():
+            cursor.close(); conn.close()
+
+
 def is_global_manager(user_id):
-    """全体管理者：admin カテゴリ、または GROUP_GLOBAL の所属者。"""
+    """
+    全体管理者：admin カテゴリ、または GROUP_GLOBAL の所属者。
+    所属の判定は他の判定（user_manage_groups など）と同じ
+    _user_effective_group_ids（台帳のルール由来の所属を含む）を使い，
+    判定がずれないようにする。念のため user_is_in_group も併用する。
+    """
+    if not user_id:
+        return False
     if _get_user_category(user_id) == 'admin':
         return True
+    gid = _global_group_id()
+    if gid is not None and gid in _user_effective_group_ids(user_id):
+        return True
     try:
-        return user_is_in_group(user_id, GROUP_GLOBAL)
+        return bool(user_is_in_group(user_id, GROUP_GLOBAL))
     except Exception as e:
         logging.warning("official_data_archive is_global_manager: %s", e)
         return False
@@ -218,6 +249,27 @@ def can_add(user_id):
     return is_global_manager(user_id) or bool(user_manage_groups(user_id))
 
 
+def can_see_item(user_id, item, is_global=None, eff=None):
+    """
+    公式テーブルを見られるか。公開中なら閲覧者全員。
+    非公開（準備中）なら全体管理者と，そのテーブルの管理グループ・
+    更新担当（未設定なら管理グループ）の所属者だけ。
+    item は is_public・manager_group_id・updater_group_id を持つ dict。
+    """
+    if item.get('is_public', 1):
+        return True
+    if is_global is None:
+        is_global = is_global_manager(user_id)
+    if is_global:
+        return True
+    if eff is None:
+        eff = _user_effective_group_ids(user_id)
+    gids = {item.get('manager_group_id'),
+            item.get('updater_group_id') or item.get('manager_group_id')}
+    gids.discard(None)
+    return bool(gids & eff)
+
+
 # ────────────────────────────────────────────
 # 登録簿ヘルパー
 # ────────────────────────────────────────────
@@ -232,7 +284,8 @@ def _registry_lookup(table_name, database_name):
         conn = mysql.connector.connect(**DatabaseConfig.default())
         cursor = conn.cursor(dictionary=True)
         cursor.execute("""
-            SELECT id, table_name, database_name, display_name, note
+            SELECT id, table_name, database_name, display_name, note,
+                   is_public, manager_group_id, updater_group_id
             FROM official_data_archive_tables
             WHERE table_name = %s AND database_name = %s
             LIMIT 1
@@ -318,6 +371,7 @@ def api_tables():
         cursor.execute("""
             SELECT t.id, t.table_name, t.database_name,
                    t.display_name, t.note, t.manager_group_id,
+                   t.updater_group_id, t.is_public,
                    g.name AS manager_group_name
             FROM official_data_archive_tables t
             LEFT JOIN user_groups g ON t.manager_group_id = g.id
@@ -330,7 +384,11 @@ def api_tables():
         is_global = is_global_manager(user_id)
         my_groups = user_manage_groups(user_id)
         my_group_ids = {g['id'] for g in my_groups}
+        # 非公開（準備中）のテーブルは，見てよい人にだけ出す
+        eff = set() if is_global else _user_effective_group_ids(user_id)
+        tables = [t for t in tables if can_see_item(user_id, t, is_global, eff)]
         for t in tables:
+            t['is_public'] = bool(t['is_public'])
             t['can_manage'] = bool(
                 is_global or (t['manager_group_id'] in my_group_ids
                               if t['manager_group_id'] else False))
@@ -452,8 +510,8 @@ def api_table_add():
         cursor.execute("""
             INSERT INTO official_data_archive_tables
                 (table_name, database_name, display_name, note,
-                 manager_group_id, created_by, created_at)
-            VALUES (%s, %s, %s, %s, %s, %s, %s)
+                 manager_group_id, created_by, created_at, is_public)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, 0)
         """, (table_name, database_name, display_name, note,
               manager_group_id, user_id, get_jst_now()))
         conn.commit()
@@ -544,7 +602,8 @@ def api_data():
     if not table_name or database_name not in DB_CHOICES:
         return jsonify({'success': False,
                         'error': 'テーブル名とデータベースが必要です'}), 400
-    if not _registry_lookup(table_name, database_name):
+    reg = _registry_lookup(table_name, database_name)
+    if not reg or not can_see_item(user_id, reg):
         return jsonify({'success': False,
                         'error': 'アクセス不可: ' + table_name}), 403
 
@@ -606,7 +665,8 @@ def api_download():
     if not table_name or database_name not in DB_CHOICES:
         return jsonify({'success': False,
                         'error': 'テーブル名とデータベースが必要です'}), 400
-    if not _registry_lookup(table_name, database_name):
+    reg = _registry_lookup(table_name, database_name)
+    if not reg or not can_see_item(user_id, reg):
         return jsonify({'success': False, 'error': 'アクセス不可'}), 403
 
     try:
@@ -2321,6 +2381,7 @@ def _status_rows(cursor, item_id=None):
     cursor.execute("""
         SELECT t.id, t.table_name, t.database_name, t.display_name,
                t.manager_group_id, t.updater_group_id, t.due_date, t.final_status,
+               t.is_public,
                gm.name AS manager_group_name, gu.name AS updater_group_name
         FROM official_data_archive_tables t
         LEFT JOIN user_groups gm ON t.manager_group_id = gm.id
@@ -2364,6 +2425,7 @@ def _status_rows(cursor, item_id=None):
         last[r['table_item_id']] = r      # 同時刻なら id の大きい方
 
     for t in rows:
+        t['is_public'] = bool(t['is_public'])
         t['updater_inherited'] = not t['updater_group_id']
         if t['updater_inherited']:
             t['updater_group_id_eff'] = t['manager_group_id']
@@ -2404,6 +2466,7 @@ def api_status():
         cursor.close(); conn.close()
         is_global = is_global_manager(user_id)
         eff = set() if is_global else _user_effective_group_ids(user_id)
+        rows = [t for t in rows if can_see_item(user_id, t, is_global, eff)]
         for t in rows:
             t['can_submit'] = can_submit(user_id, t, is_global, eff)
         return jsonify({'success': True, 'status': rows,
@@ -2420,8 +2483,9 @@ def api_status():
 def api_status_update():
     """
     更新状態の1項目を書き換える（全体管理者のみ）。
-    リクエスト: { "item_id": .., "field": "updater_group_id|due_date|final_status",
+    リクエスト: { "item_id": .., "field": "updater_group_id|due_date|final_status|is_public",
                  "value": .. }
+    is_public は 1（公開中）／0（非公開＝準備中）。
     updater_group_id を空にすると，管理グループが更新依頼先を兼ねる状態に戻る。
     """
     user_id = session.get('user_id')
@@ -2432,12 +2496,14 @@ def api_status_update():
     item_id = data.get('item_id')
     field = data.get('field')
     value = data.get('value')
-    if field not in ('updater_group_id', 'due_date', 'final_status'):
+    if field not in ('updater_group_id', 'due_date', 'final_status', 'is_public'):
         return jsonify({'success': False, 'error': '項目の指定が不正です'}), 400
     if not _get_table_item(item_id):
         return jsonify({'success': False,
                         'error': '対象の公式テーブルが見つかりません'}), 404
-    if value in ('', None):
+    if field == 'is_public':
+        value = 1 if str(value).strip().lower() in ('1', 'true', 'on', 'yes') else 0
+    elif value in ('', None):
         value = None
     elif field == 'updater_group_id':
         try:
@@ -2473,10 +2539,13 @@ def api_status_update():
 @official_data_archive_bp.route('/table/<int:item_id>')
 @login_required
 def table_page(item_id):
-    """1つの公式テーブルの管理ダッシュボード（状態・申請・更新記録・版の遡り）。"""
+    """1つの公式テーブルの管理ダッシュボード（状態・申請・更新記録・版の遡り）。
+    全体管理者（admin・公式データ集_管理者）のみ。"""
     user_id = session.get('user_id')
     if not can_view(user_id):
         return redirect_to_dashboard()
+    if not is_global_manager(user_id):
+        return redirect(url_for('official_data_archive.index'))
     return render_template('official_data_archive/table.html', item_id=item_id)
 
 
@@ -2501,10 +2570,11 @@ def _history_list(cursor, item):
 @official_data_archive_bp.route('/api/table/<int:item_id>', methods=['GET'])
 @login_required
 def api_table_detail(item_id):
-    """管理ダッシュボードの中身：状態・更新記録（全件）・版の一覧・権限。"""
+    """管理ダッシュボードの中身：状態・更新記録（全件）・版の一覧・権限。全体管理者のみ。"""
     user_id = session.get('user_id')
-    if not can_view(user_id):
-        return jsonify({'success': False, 'error': '権限がありません'}), 403
+    if not is_global_manager(user_id):
+        return jsonify({'success': False,
+                        'error': '管理画面は全体管理者のみ使えます'}), 403
     try:
         conn = mysql.connector.connect(**DatabaseConfig.default())
         cursor = conn.cursor(dictionary=True)
@@ -2562,6 +2632,8 @@ def api_table_detail(item_id):
 def api_updates():
     """
     申請と更新の記録の一覧（提出日時の降順，500件まで）。
+    全体管理者には全テーブルの記録を，それ以外の人には，更新担当になっている
+    テーブルの記録と自分の申請だけを返す。
     あわせて，呼び出しユーザが申請できる公式テーブル（uploadable_items）と，
     転記・却下の可否（can_apply）を返す。
     """
@@ -2585,6 +2657,10 @@ def api_updates():
 
         is_global = is_global_manager(user_id)
         eff = set() if is_global else _user_effective_group_ids(user_id)
+        if not is_global:
+            updates = [u for u in updates
+                       if u['uploaded_by'] == user_id
+                       or can_submit(user_id, u, False, eff)]
         _decorate_updates(updates, user_id, is_global, eff)
         uploadable = [
             {'id': it['id'],
@@ -2593,7 +2669,8 @@ def api_updates():
             for it in items if can_submit(user_id, it, is_global, eff)
         ]
         return jsonify({'success': True, 'updates': updates,
-                        'uploadable_items': uploadable, 'can_apply': is_global})
+                        'uploadable_items': uploadable, 'can_apply': is_global,
+                        'is_global': is_global})
     except Exception as e:
         logging.error("api_updates error: %s", e)
         return jsonify({'success': False, 'error': str(e)}), 500
@@ -2946,14 +3023,14 @@ def _get_history(hist_id):
 @official_data_archive_bp.route('/api/history/download', methods=['GET'])
 @login_required
 def api_history_download():
-    """版の内容をXLSXでダウンロードする（閲覧権限．登録簿にあるテーブルの版のみ）。"""
+    """版の内容をXLSXでダウンロードする（全体管理者のみ．登録簿にあるテーブルの版のみ）。"""
     import io
     import openpyxl
     from openpyxl.styles import PatternFill, Font
     from flask import send_file
     user_id = session.get('user_id')
-    if not can_view(user_id):
-        return jsonify({'success': False, 'error': '権限がありません'}), 403
+    if not is_global_manager(user_id):
+        return jsonify({'success': False, 'error': '全体管理者のみ取り出せます'}), 403
     h = _get_history(request.args.get('id', type=int))
     if not h:
         return jsonify({'success': False, 'error': '記録が見つかりません'}), 404

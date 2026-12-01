@@ -195,8 +195,12 @@ function kv(k, v){ return '<div><div class="k">'+k+'</div><div class="v">'+v+'</
 function renderInfo(){
   const it = D.item;
   document.title = it.table_name + ' - 公式テーブルの管理';
-  let grp, due, fin;
+  let grp, due, fin, pub;
   if(D.is_global){
+    pub = '<select class="st-edit" data-field="is_public">' +
+          '<option value="1"'+(it.is_public?' selected':'')+'>公開中（閲覧者全員）</option>' +
+          '<option value="0"'+(it.is_public?'':' selected')+'>非公開（準備中）</option>' +
+          '</select>';
     grp = '<select class="st-edit" data-field="updater_group_id">' +
           '<option value="">'+(it.manager_group_name ? '（管理グループ：'+esc(it.manager_group_name)+'）' : '（未設定：全体管理者のみ）')+'</option>';
     D.groups.forEach(function(g){
@@ -206,6 +210,7 @@ function renderInfo(){
     due = '<input type="date" class="st-edit" data-field="due_date" value="'+esc(it.due_date)+'">';
     fin = '<input type="text" class="st-edit" data-field="final_status" value="'+esc(it.final_status||'')+'">';
   } else {
+    pub = it.is_public ? '公開中' : '準備中（非公開）';
     grp = esc(it.updater_group_label || '（未設定）') + (it.updater_inherited && it.updater_group_label ? '（管理グループ）' : '');
     due = esc(it.due_date || '—');
     fin = esc(it.final_status || '—');
@@ -223,6 +228,7 @@ function renderInfo(){
     '<div class="title-sub">'+esc(it.display_name || '')+(it.display_name ? '　' : '')+'所在DB：'+esc(it.database_name) +
       (it.note ? '　｜　'+esc(it.note) : '')+'</div>' +
     '<div class="kv">' +
+      kv('公開状態', pub) +
       kv('更新担当（更新申請できるグループ）', grp) +
       kv('更新期日', due) +
       kv('更新申請状況', pend) +
