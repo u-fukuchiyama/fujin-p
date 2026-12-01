@@ -1,0 +1,62 @@
+{# SPDX-FileCopyrightText: 2024-2026 Toyoaki Nishida / SPDX-License-Identifier: AGPL-3.0-or-later / This file is part of FUJIN-P. Source: https://github.com/u-fukuchiyama/fujin-p #}
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>表示 - Eトラ</title>
+  <style>
+    body { font-family: -apple-system, "Hiragino Sans", "Meiryo", sans-serif; margin: 0; background: #f6f7fb; color: #222; }
+    .wrap { max-width: 1400px; margin: 0 auto; padding: 16px; }
+    .bar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
+    .btn { display: inline-block; padding: 6px 12px; border-radius: 6px; border: 1px solid #ccd; background: #fff;
+           color: #224; text-decoration: none; font-size: 13px; cursor: pointer; }
+    .btn.fujin { background: #c62828; color: #fff; border-color: #c62828; }
+    .card { background: #fff; border-radius: 10px; padding: 16px; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+    .note { color: #777; font-size: 12px; }
+    #board { overflow-x: auto; }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <div class="bar">
+    <a class="btn" href="{{ url_for('e_trajectory.index') }}">🧭 トップ</a>
+    <a class="btn fujin" href="{{ url_for('e_trajectory.return_to_fujin') }}">FUJIN-P</a>
+    <button class="btn" id="svgBtn" type="button">SVG で保存（全部を1枚に）</button>
+    <span class="note" id="optNote"></span>
+  </div>
+  <div class="card"><div id="board">読み込み中…</div></div>
+  <p class="note">見られない図は「見つからないか，閲覧の範囲外」と出ます．</p>
+</div>
+<script>
+{% include 'e_trajectory/_sankey.html' %}
+var BASE = "{{ url_for('e_trajectory.index') }}";
+{% raw %}
+(function () {
+  var p = new URLSearchParams(location.search);
+  // charts=1:t,2:b（図の id と積み方．並びは書いた順）．以前の ids=1,2 も読む
+  var list = (p.get('charts') || p.get('ids') || '').split(',').map(function (x) {
+    var a = x.split(':'), id = parseInt(a[0], 10);
+    return { id: id, stack: a[1] === 'b' ? 'bottom' : (a[1] === 't' ? 'top' : null) };
+  }).filter(function (x) { return x.id > 0; });
+  var opt = { order: p.get('order') === 'desc' ? 'desc' : 'asc',
+              scale: p.get('scale') === 'each' ? 'each' : 'common', from: p.get('from') || '', to: p.get('to') || '' };
+  document.getElementById('optNote').textContent = '事業は' + (opt.order === 'desc' ? '順位数の大きい順' : '順位数の小さい順') +
+    '・縦の縮尺は' + (opt.scale === 'each' ? '図ごと' : '図をまたいでそろえる') +
+    (opt.from || opt.to ? '・' + (opt.from || '') + '〜' + (opt.to || '') + '年度' : '');
+  var board = document.getElementById('board'), toSvg = null;
+  Promise.all(list.map(function (x) {
+    var id = x.id;
+    return fetch(BASE + 'api/chart/' + id, { credentials: 'same-origin' }).then(function (r) { return r.json(); }).then(function (j) {
+      return j.success ? { title: j.chart.title, type_label: j.data.type_label, data: j.data, stack: x.stack }
+                       : { title: '図 ' + id, error: '見つからないか，閲覧の範囲外です' };
+    }).catch(function () { return { title: '図 ' + id, error: '読めませんでした' }; });
+  })).then(function (items) { toSvg = BTS.renderBoard(board, items, opt); });
+  document.getElementById('svgBtn').addEventListener('click', function () {
+    if (toSvg) BTS.downloadText(toSvg(), 'e_trajectory_display.svg');
+  });
+})();
+{% endraw %}
+</script>
+</body>
+</html>
