@@ -1,0 +1,719 @@
+{# SPDX-FileCopyrightText: 2024-2026 Toyoaki Nishida / SPDX-License-Identifier: AGPL-3.0-or-later / This file is part of FUJIN-P. Source: https://github.com/u-fukuchiyama/fujin-p #}
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Mトラ - FUJIN-P</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { font-family: -apple-system, "Hiragino Sans", "Meiryo", sans-serif; margin: 0; background: #f6f7fb; color: #222; font-size: 14px; }
+    .wrap { max-width: 1400px; margin: 0 auto; padding: 14px; }
+    .header { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
+    .header h1 { font-size: 20px; margin: 0 10px 0 4px; }
+    .who { margin-left: auto; color: #666; font-size: 12px; }
+    .btn { display: inline-block; padding: 5px 11px; border-radius: 6px; border: 1px solid #c9cddb; background: #fff;
+           color: #223; text-decoration: none; font-size: 13px; cursor: pointer; }
+    .btn:hover { background: #eef1f8; }
+    .btn.fujin { background: #c62828; color: #fff; border-color: #c62828; }
+    .btn.primary { background: #3657a8; color: #fff; border-color: #3657a8; }
+    .btn.danger { color: #b71c1c; border-color: #e0a0a0; }
+    .btn.small { padding: 2px 7px; font-size: 12px; }
+    .tabs { display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 2px solid #3657a8; margin-bottom: 12px; }
+    .tab { padding: 7px 16px; border-radius: 8px 8px 0 0; background: #e3e7f2; cursor: pointer; border: none; font-size: 14px; white-space: nowrap; }
+    .tab.on { background: #3657a8; color: #fff; }
+    .pane { display: none; }
+    .pane.on { display: block; }
+    .card { background: #fff; border-radius: 10px; padding: 14px; box-shadow: 0 1px 3px rgba(0,0,0,.08); margin-bottom: 12px; }
+    .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }
+    .cols { display: grid; grid-template-columns: 320px 1fr; gap: 12px; align-items: start; }
+    input[type=text], input[type=number], input[type=date], select, textarea {
+      border: 1px solid #c9cddb; border-radius: 5px; padding: 4px 6px; font-size: 13px; font-family: inherit; }
+    textarea { width: 100%; }
+    table.grid { border-collapse: collapse; width: 100%; }
+    table.grid th, table.grid td { border: 1px solid #dde1ec; padding: 4px 6px; font-size: 13px; }
+    table.grid th { background: #f0f2f8; position: sticky; top: 0; }
+    td.n, th.n { text-align: right; white-space: nowrap; }
+    tr.click { cursor: pointer; }
+    tr.click:hover { background: #f5f8ff; }
+    tr.total td { font-weight: bold; background: #fafbfd; }
+    .scroll { overflow: auto; max-height: 70vh; }
+    .list { max-height: 68vh; overflow-y: auto; }
+    .item { padding: 6px 8px; border-bottom: 1px solid #eef0f5; cursor: pointer; }
+    .item:hover { background: #f5f8ff; }
+    .item.on { background: #e3ebff; }
+    .item .sub { color: #777; font-size: 12px; }
+    .muted { color: #777; font-size: 12px; }
+    .msg { padding: 8px 10px; border-radius: 6px; margin-bottom: 10px; display: none; }
+    .msg.ok { display: block; background: #e8f5e9; color: #1b5e20; }
+    .msg.err { display: block; background: #fdecea; color: #b71c1c; }
+    h2 { font-size: 16px; margin: 4px 0 10px; }
+    h3 { font-size: 14px; margin: 14px 0 6px; color: #334; }
+    .field { display: grid; grid-template-columns: 110px 1fr; gap: 6px; align-items: center; margin-bottom: 6px; }
+    .field label { color: #555; font-size: 13px; }
+    .amount { width: 130px; text-align: right; }
+    .order { width: 80px; text-align: right; }
+    .year { width: 72px; }
+    pre.code { background: #f4f5f9; padding: 10px; border-radius: 6px; overflow: auto; font-size: 12px; }
+    .chartbox { overflow-x: auto; min-height: 60px; }
+    .badge { display: inline-block; padding: 1px 6px; border-radius: 10px; background: #eef1f8; color: #445; font-size: 11px; }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <div class="header">
+    <a class="btn" href="{{ url_for('m_trajectory.index') }}">🪙 トップ</a>
+    <a class="btn fujin" href="{{ url_for('m_trajectory.return_to_fujin') }}">FUJIN-P</a>
+    <h1>🪙 Mトラ</h1>
+    <span class="muted">財務の軌跡（決算）と軌道（予算）</span>
+    <span class="who">
+      {{ user_name }}{% if can_edit %}（図を編集できます）{% endif %}
+    </span>
+  </div>
+
+  <div id="msg" class="msg"></div>
+  <div id="srcNote" class="muted" style="margin-bottom:8px"></div>
+
+  <div class="tabs">
+    <button class="tab on" data-tab="display">📺 表示</button>
+    {% if can_view_data %}
+    <button class="tab" data-tab="matrix">📊 2次元表</button>
+    <button class="tab" data-tab="items">📒 台帳</button>
+    {% endif %}
+    {% if can_edit %}
+    <button class="tab" data-tab="charts">🌊 サンキー図設定</button>
+    <button class="tab" data-tab="import">📥 データダウンロード／アップロード</button>
+    {% endif %}
+  </div>
+
+  {% if can_view_data %}
+  <!-- 2次元表 -->
+  <div class="pane" id="pane-matrix">
+    <div class="card">
+      <div class="row">
+        <label>値</label>
+        <select id="mMeasure"></select>
+        <label>収支</label>
+        <select id="mSide"><option value="">すべて</option><option value="in">収入</option><option value="out">支出</option></select>
+        <label>年度</label>
+        <input type="number" id="mFrom" class="year" placeholder="から"> 〜
+        <input type="number" id="mTo" class="year" placeholder="まで">
+        <input type="text" id="mQ" placeholder="科目・区分で検索" style="width:200px">
+        <button class="btn primary" id="mShow">表示</button>
+        <button class="btn" id="mFlow">流れ図で見る</button>
+        <button class="btn" id="mCsv">CSV で保存</button>
+      </div>
+      <div class="muted">行は科目（順位数の小さい順），列は年度．単位は円．行を押すとその科目の台帳が開きます．
+        最下行の「決算報告書の計」は公式テーブルの計の行で，科目の合計と食い違うと赤で示します．</div>
+    </div>
+    <div class="card"><div class="scroll" id="mTable">読み込み中…</div></div>
+    <div class="card" id="mFlowCard" style="display:none">
+      <div class="row"><h2 style="margin:0">流れ図（この表から）</h2>
+        <button class="btn small" id="mFlowSvg">SVG で保存</button></div>
+      <div class="chartbox" id="mFlowBox"></div>
+    </div>
+  </div>
+
+  <!-- 科目 -->
+  <div class="pane" id="pane-items">
+    <div class="cols">
+      <div class="card">
+        <div class="row"><input type="text" id="pQ" placeholder="検索" style="flex:1"></div>
+        <div class="list" id="pList"></div>
+      </div>
+      <div>
+        <div class="card" id="pDetail"><p class="muted">左の一覧から科目を選んでください．</p></div>
+        <div class="card" id="pSkipped"></div>
+      </div>
+    </div>
+  </div>
+  {% endif %}
+
+  {% if can_edit %}
+  <!-- サンキー図設定（編集者だけ） -->
+  <div class="pane" id="pane-charts">
+    <div class="cols">
+      <div class="card">
+        <div class="row">
+          <strong style="flex:1">図の一覧</strong>
+          {% if can_edit %}<button class="btn primary" id="cNew">＋新しい図</button>{% endif %}
+        </div>
+        <div class="list" id="cList"></div>
+      </div>
+      <div>
+        <div class="card">
+          <div class="row">
+            <h2 id="cTitle" style="margin:0;flex:1">図を選んでください</h2>
+            <span id="cLinks"></span>
+          </div>
+          <div class="muted" id="cDesc" style="white-space:pre-wrap"></div>
+          <div class="chartbox" id="cBox"></div>
+          <div class="muted" id="cMeta"></div>
+        </div>
+        {% if can_edit %}<div class="card" id="cEditor" style="display:none"></div>{% endif %}
+      </div>
+    </div>
+  </div>
+  {% endif %}
+
+  <!-- 表示：図を縦に並べて見比べる -->
+  <div class="pane on" id="pane-display">
+    <div class="card">
+      <div class="row">
+        <label>科目の並び</label>
+        <select id="dOrder"><option value="asc">順位数の小さい順</option><option value="desc">順位数の大きい順</option></select>
+        <label>縦の縮尺</label>
+        <select id="dScale"><option value="common">図をまたいでそろえる</option><option value="each">図ごとに合わせる</option></select>
+        <label>年度</label>
+        <input type="number" id="dFrom" class="year" placeholder="から"> 〜
+        <input type="number" id="dTo" class="year" placeholder="まで">
+      </div>
+      <div class="row">
+        <button class="btn primary" id="dShow">表示</button>
+        <button class="btn" id="dSvg">SVG で保存（全部を1枚に）</button>
+        <a class="btn" id="dOpen" href="#" target="_blank">単独で開く</a>
+        {% if can_edit %}<button class="btn" id="dSave">この並べ方を図に保存</button>{% endif %}
+      </div>
+      <div class="muted">年度の流れの図は，横軸（年度）をそろえて縦に並べます．縮尺をそろえると，帯の太さを図どうしで比べられます．
+        同じ科目には，どの図でも同じ色を付けます．年度内の分岐・年度内の収支の図は1年度の図なので，横軸はそろいません．</div>
+      <h3>並べる図　<span class="muted">順位数の小さい図から上に並べます．積み方（積み上げ・吊り下げ）は図ごとに決めます（初めは図の定義のとおり）</span></h3>
+      <div id="dList"></div>
+    </div>
+    <div class="card"><div class="chartbox" id="dBoard"><p class="muted">「表示」を押してください．</p></div></div>
+  </div>
+
+  {% if can_edit %}
+  <!-- データダウンロード／アップロード -->
+  <div class="pane" id="pane-import">
+    <div class="card">
+      <h2>データダウンロード</h2>
+      <p class="muted">サンキー図の定義（載せる科目・並び・親子・公開範囲）を，行の番号や作成・更新の記録まで含めて，ひとつの JSON ファイルに丸ごと保存します．
+        科目と金額は公式テーブルにあるので保存しません（参考として科目の一覧だけを添えます）．
+        このファイルを下のデータアップロードで取り込むと，ダウンロードした時点の図の定義にそのまま戻ります．</p>
+      <div class="row"><a class="btn primary" href="{{ url_for('m_trajectory.api_export') }}">⬇ データダウンロード</a></div>
+    </div>
+    <div class="card">
+      <h2>データアップロード（置き換え）</h2>
+      <p class="muted">データダウンロードの JSON だけが使えます．いまの図の定義をすべて消し，ファイルの中身で入れ替えます．
+        置き換える直前の状態は更新記録に丸ごと残ります．まず「点検」で件数を確かめてから「置き換え」てください．</p>
+      <div class="row">
+        <input type="file" id="iFile" accept=".json,application/json">
+        <span class="muted" id="iKind"></span>
+      </div>
+      <textarea id="iText" rows="12" placeholder="ここに JSON を貼るか，上でファイルを選ぶ"></textarea>
+      <div class="row" style="margin-top:8px">
+        <button class="btn" id="iCheck">点検</button>
+        <button class="btn primary" id="iRun">置き換え</button>
+      </div>
+      <div id="iResult"></div>
+    </div>
+  </div>
+  {% endif %}
+
+  <p class="muted">API：{% if can_view_data %}<a href="{{ url_for('m_trajectory.api_matrix') }}">/api/matrix</a>，
+    <a href="{{ url_for('m_trajectory.api_items') }}">/api/items</a>，{% endif %}
+    <a href="{{ url_for('m_trajectory.api_charts') }}">/api/charts</a>．
+    テキスト版：<a href="{{ url_for('m_trajectory.text_index') }}">/text/</a>．</p>
+</div>
+
+<script>
+{% include 'm_trajectory/_sankey.html' %}
+var BASE = "{{ url_for('m_trajectory.index') }}";
+var CAN_EDIT = {{ 'true' if can_edit else 'false' }};
+var CAN_VIEW_DATA = {{ 'true' if can_view_data else 'false' }};
+{% raw %}
+var META = null, ITEMS = [], CHARTS = [], CUR_P = null, CUR_C = null, MATRIX = null;
+var esc = BTS.esc;
+
+function $(id) { return document.getElementById(id); }
+function showMsg(text, isErr) {
+  var m = $('msg');
+  m.className = 'msg ' + (isErr ? 'err' : 'ok');
+  m.textContent = text;
+  clearTimeout(showMsg._t);
+  if (!isErr) showMsg._t = setTimeout(function () { m.className = 'msg'; }, 3000);   // 誤りは次の操作まで残す
+}
+function getJ(path) {
+  return fetch(BASE + path, { credentials: 'same-origin' }).then(function (r) { return r.json(); });
+}
+function postJ(path, body) {
+  return fetch(BASE + path, {
+    method: 'POST', credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {})
+  }).then(function (r) { return r.json(); });
+}
+function money(v) { return (v == null || v === '') ? '' : Number(v).toLocaleString('ja-JP'); }
+function policySelect(id, val) {
+  return '<select id="' + id + '">' + META.policies.map(function (p) {
+    return '<option value="' + p.key + '"' + (p.key === val ? ' selected' : '') + '>' + esc(p.label) + '</option>';
+  }).join('') + '</select>';
+}
+function groupSelect(id, vals) {
+  vals = vals || [];
+  return '<select id="' + id + '" multiple size="5" style="min-width:260px">' + META.groups.map(function (g) {
+    return '<option value="' + g.id + '"' + (vals.indexOf(g.id) >= 0 ? ' selected' : '') + '>' + esc(g.name) + '</option>';
+  }).join('') + '</select><div class="muted">「グループ」「構成員＋グループ」のときに使います（Ctrl／⌘ で複数選択）．</div>';
+}
+function selectedGroups(id) {
+  var el = $(id);
+  if (!el) return [];
+  return Array.prototype.filter.call(el.options, function (o) { return o.selected; })
+    .map(function (o) { return Number(o.value); });
+}
+
+// ── タブ ──
+Array.prototype.forEach.call(document.querySelectorAll('.tab'), function (b) {
+  b.addEventListener('click', function () { openTab(b.getAttribute('data-tab')); });
+});
+function openTab(name) {
+  Array.prototype.forEach.call(document.querySelectorAll('.tab'), function (b) {
+    b.classList.toggle('on', b.getAttribute('data-tab') === name);
+  });
+  Array.prototype.forEach.call(document.querySelectorAll('.pane'), function (p) {
+    p.classList.toggle('on', p.id === 'pane-' + name);
+  });
+}
+
+// ── 2次元表 ──
+var SL = { 'in': '収入', 'out': '支出' };
+function loadMatrix() {
+  if (!CAN_VIEW_DATA) return;
+  var qs = '?measure=' + encodeURIComponent($('mMeasure').value || 'expense');
+  if ($('mFrom').value) qs += '&from=' + encodeURIComponent($('mFrom').value);
+  if ($('mTo').value) qs += '&to=' + encodeURIComponent($('mTo').value);
+  if ($('mQ').value) qs += '&q=' + encodeURIComponent($('mQ').value);
+  if ($('mSide').value) qs += '&side=' + encodeURIComponent($('mSide').value);
+  getJ('api/matrix' + qs).then(function (j) {
+    if (!j.success) { showMsg(j.error, true); return; }
+    MATRIX = j;
+    var pre = (j.errors || []).map(function (e) { return '<p class="msg err" style="display:block">' + esc(e) + '</p>'; }).join('');
+    if (!j.rows.length) { $('mTable').innerHTML = pre + '<p class="muted">科目がありません．</p>'; return; }
+    var yc = function (y) { return '<th class="n">' + y + '</th>'; };
+    var h = pre + '<table class="grid"><tr><th class="n">順位数</th><th>収支</th><th>区分</th><th>科目</th>' +
+      j.years.map(yc).join('') + '</tr>';
+    j.rows.forEach(function (r) {
+      h += '<tr class="click" data-id="' + esc(r.code) + '"><td class="n">' + esc(r.sort_order) + '</td><td>' + esc(r.side_label) +
+        '</td><td>' + esc(r.category) + '</td><td>' + esc(r.name) + '</td>' + j.years.map(function (y) {
+          return '<td class="n">' + money(r.values[String(y)]) + '</td>';
+        }).join('') + '</tr>';
+    });
+    Object.keys(j.side_totals || {}).forEach(function (sd) {
+      var t = j.side_totals[sd], rep = (j.reported_totals || {})[sd];
+      h += '<tr class="total"><td></td><td>' + SL[sd] + '</td><td></td><td>' + SL[sd] + '計（科目の合計）</td>' +
+        j.years.map(function (y) { return '<td class="n">' + money(t[String(y)]) + '</td>'; }).join('') + '</tr>';
+      if (rep) {
+        h += '<tr class="total"><td></td><td>' + SL[sd] + '</td><td></td><td>決算報告書の計</td>' + j.years.map(function (y) {
+          var v = rep[String(y)], bad = v != null && v !== t[String(y)];
+          return '<td class="n"' + (bad ? ' style="color:#b71c1c" title="科目の合計と食い違っています"' : '') + '>' + money(v) + '</td>';
+        }).join('') + '</tr>';
+      }
+    });
+    if (j.side_totals && j.side_totals['in'] && j.side_totals['out']) {
+      h += '<tr class="total"><td></td><td></td><td></td><td>差引（収入−支出）</td>' + j.years.map(function (y) {
+        return '<td class="n">' + money((j.side_totals['in'][String(y)] || 0) - (j.side_totals['out'][String(y)] || 0)) + '</td>';
+      }).join('') + '</tr>';
+    }
+    h += '</table>';
+    $('mTable').innerHTML = h;
+    Array.prototype.forEach.call($('mTable').querySelectorAll('tr.click'), function (tr) {
+      tr.addEventListener('click', function () { openTab('items'); openItem(tr.getAttribute('data-id')); });
+    });
+    if ($('mFlowCard').style.display !== 'none') drawMatrixFlow();
+  });
+}
+function drawMatrixFlow() {
+  if (!MATRIX) return;
+  $('mFlowCard').style.display = '';
+  var data = { type: 'stream', years: MATRIX.years, series: MATRIX.rows.map(function (r) {
+    return { name: r.name, values: MATRIX.years.map(function (y) { return r.values[String(y)]; }) };
+  }) };
+  BTS.render($('mFlowBox'), data);
+}
+if (CAN_VIEW_DATA) {
+  $('mShow').addEventListener('click', loadMatrix);
+  $('mFlow').addEventListener('click', drawMatrixFlow);
+  $('mSide').addEventListener('change', loadMatrix);
+  $('mFlowSvg').addEventListener('click', function () { BTS.downloadSvg($('mFlowBox'), 'm_trajectory_matrix'); });
+  $('mQ').addEventListener('keydown', function (e) { if (e.key === 'Enter') loadMatrix(); });
+  $('mCsv').addEventListener('click', function () {
+    if (!MATRIX) return;
+    var q = function (s) { return '"' + String(s == null ? '' : s).replace(/"/g, '""') + '"'; };
+    var lines = [['順位数', '収支', '区分', '科目', '科目コード'].concat(MATRIX.years).map(q).join(',')];
+    MATRIX.rows.forEach(function (r) {
+      lines.push([r.sort_order, r.side_label, r.category, r.name, r.code].concat(MATRIX.years.map(function (y) {
+        var v = r.values[String(y)]; return v == null ? '' : v; })).map(q).join(','));
+    });
+    var blob = new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv' });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'm_trajectory_' + MATRIX.measure + '.csv';
+    document.body.appendChild(a); a.click(); a.remove();
+  });
+}
+
+// ── 科目 ──
+function loadItems() {
+  if (!CAN_VIEW_DATA) return Promise.resolve();
+  return getJ('api/items').then(function (j) {
+    if (!j.success) { showMsg(j.error, true); return; }
+    ITEMS = j.items;
+    renderItemList();
+    var h = '<h3 style="margin-top:0">計として科目から外した行（' + j.skipped.length + '）</h3>';
+    if (j.errors.length) h += j.errors.map(function (e) { return '<p class="msg err" style="display:block">' + esc(e) + '</p>'; }).join('');
+    if (j.notes.length) h += '<ul>' + j.notes.map(function (m) { return '<li>' + esc(m) + '</li>'; }).join('') + '</ul>';
+    h += j.skipped.length ? '<details><summary class="muted">開く</summary><table class="grid"><tr><th>収支</th><th>年度</th><th>区分</th><th>明細</th>' +
+      '<th class="n">予算</th><th class="n">決算</th></tr>' + j.skipped.map(function (s) {
+        return '<tr><td>' + esc(s.side_label) + '</td><td>' + s.fiscal_year + '</td><td>' + esc(s.category) + '</td><td>' + esc(s.name) +
+          '</td><td class="n">' + money(s.budget) + '</td><td class="n">' + money(s.settlement) + '</td></tr>';
+      }).join('') + '</table></details>' : '<p class="muted">ありません．</p>';
+    $('pSkipped').innerHTML = h;
+  });
+}
+function renderItemList() {
+  var kw = ($('pQ').value || '').toLowerCase();
+  var h = '';
+  ITEMS.forEach(function (p) {
+    var hay = (p.name + ' ' + p.category + ' ' + p.side_label + ' ' + p.code).toLowerCase();
+    if (kw && hay.indexOf(kw) < 0) return;
+    h += '<div class="item' + (CUR_P === p.code ? ' on' : '') + '" data-id="' + esc(p.code) + '"><div>' + esc(p.name) + '</div>' +
+      '<div class="sub">' + esc(p.sort_order) + '　' + esc(p.side_label) + (p.category ? '　' + esc(p.category) : '') +
+      (p.year_span ? '　' + esc(p.year_span) : '') + '</div></div>';
+  });
+  $('pList').innerHTML = h || '<p class="muted">科目がありません．</p>';
+  Array.prototype.forEach.call($('pList').querySelectorAll('.item'), function (el) {
+    el.addEventListener('click', function () { openItem(el.getAttribute('data-id')); });
+  });
+}
+if (CAN_VIEW_DATA) $('pQ').addEventListener('input', renderItemList);
+function openItem(code) {
+  CUR_P = code;
+  renderItemList();
+  getJ('api/item/' + encodeURIComponent(code)).then(function (j) {
+    if (!j.success) { $('pDetail').innerHTML = '<p>' + esc(j.error) + '</p>'; return; }
+    var p = j.item;
+    var h = '<h2>' + esc(p.name) + '</h2><table class="grid">' +
+      '<tr><th>収支</th><td>' + esc(p.side_label) + '</td></tr><tr><th>区分</th><td>' + esc(p.category) + '</td></tr>' +
+      '<tr><th>順位数</th><td>' + esc(p.sort_order) + '</td></tr><tr><th>科目コード</th><td>' + esc(p.code) + '</td></tr>' +
+      '<tr><th>出典</th><td>' + esc(p.table) + '</td></tr></table>';
+    h += '<h3>年度ごとの値（円）　<span class="muted">サンキー図に送るのは「経費」（決算，決算が無い年度は予算）です</span></h3>' +
+      '<table class="grid"><tr><th>年度</th><th class="n">経費</th><th class="n">予算</th><th class="n">決算</th><th>備考</th><th class="n">序列</th></tr>' +
+      p.years.map(function (y) {
+        return '<tr><td>' + y.fiscal_year + '</td><td class="n">' + money(y.expense) + '</td><td class="n">' + money(y.budget) +
+          '</td><td class="n">' + money(y.settlement) + '</td><td>' + esc(y.note) + '</td><td class="n">' + esc(y.rows.join('，')) + '</td></tr>';
+      }).join('') + '</table>' +
+      '<p class="muted">値を直すときは，公式データ集で ' + esc(p.table) + ' を更新してください．</p>';
+    $('pDetail').innerHTML = h;
+  });
+}
+
+// ── サンキー図 ──
+function loadCharts(selectId) {
+  return getJ('api/charts').then(function (j) {
+    if (!j.success) { showMsg(j.error, true); return; }
+    CHARTS = j.charts;
+    var h = '';
+    CHARTS.forEach(function (c) {
+      h += '<div class="item' + (CUR_C === c.id ? ' on' : '') + '" data-id="' + c.id + '"><div>' + esc(c.title) + '</div>' +
+        '<div class="sub">' + esc(c.sort_order) + '　' + esc(c.chart_type_label) +
+        (c.year_from ? '　' + esc(c.year_from) + (c.chart_type === 'stream' && c.year_to ? '–' + esc(c.year_to) : '') : '') +
+        '</div></div>';
+    });
+    syncDisp();
+    if (!$('cList')) return;    // サンキー図設定は編集者だけ
+    $('cList').innerHTML = h || '<p class="muted">図がありません．</p>';
+    Array.prototype.forEach.call($('cList').querySelectorAll('.item'), function (el) {
+      el.addEventListener('click', function () { openChart(Number(el.getAttribute('data-id'))); });
+    });
+    if (selectId) openChart(selectId);
+  });
+}
+function openChart(id) {
+  CUR_C = id;
+  Array.prototype.forEach.call($('cList').querySelectorAll('.item'), function (el) {
+    el.classList.toggle('on', Number(el.getAttribute('data-id')) === id);
+  });
+  getJ('api/chart/' + id).then(function (j) {
+    if (!j.success) { showMsg(j.error, true); return; }
+    showChart(j.chart, j.data);
+    if (CAN_EDIT) renderChartEditor(j.chart);
+  });
+}
+function showChart(c, data) {
+  $('cTitle').textContent = c ? c.title : '下見';
+  $('cDesc').textContent = c ? (c.description || '') : '';
+  $('cLinks').innerHTML = (c && c.id ? '<a class="btn small" href="' + BASE + 'chart/' + c.id + '" target="_blank">単独で開く</a> ' +
+    '<a class="btn small" href="' + BASE + 'api/chart/' + c.id + '" target="_blank">API</a> ' +
+    '<a class="btn small" href="' + BASE + 'text/chart/' + c.id + '" target="_blank">テキスト版</a> ' : '') +
+    '<button class="btn small" id="cSvg">SVG で保存</button>';
+  $('cSvg').addEventListener('click', function () { BTS.downloadSvg($('cBox'), 'm_trajectory_chart_' + (c && c.id ? c.id : 'preview')); });
+  BTS.render($('cBox'), data);
+  var m = data.type_label + '．値は' + data.measure_label + '（単位：円）．';
+  if (data.missing) m += '公式テーブルに見当たらない科目が ' + data.missing + ' 件あり，図から外しています．';
+  (data.errors || []).forEach(function (e) { m += e + '．'; });
+  $('cMeta').textContent = m;
+}
+
+function renderChartEditor(c) {
+  var ed = $('cEditor');
+  if (!ed) return;
+  ed.style.display = '';
+  c = c || { id: null, title: '', description: '', chart_type: 'stream', year_from: '', year_to: '', sort_order: '0.00', stack: 'bottom',
+             access_policy: 'domestic', group_ids: [], nodes: [] };
+  var nodeMap = {}, known = {};
+  (c.nodes || []).forEach(function (n) { nodeMap[n.item_code] = n; });
+  ITEMS.forEach(function (p) { known[p.code] = true; });
+  var gone = (c.nodes || []).filter(function (n) { return !known[n.item_code]; });
+  var h = '<h2>' + (c.id ? '図の定義' : '新しい図') + '</h2>' +
+    '<div class="field"><label>題名</label><input type="text" id="gTitle" value="' + esc(c.title) + '"></div>' +
+    '<div class="field"><label>説明</label><textarea id="gDesc" rows="2">' + esc(c.description) + '</textarea></div>' +
+    '<div class="field"><label>図の種類</label><select id="gType">' + META.chart_types.map(function (t) {
+      return '<option value="' + t.key + '"' + (t.key === c.chart_type ? ' selected' : '') + '>' + esc(t.label) + '</option>';
+    }).join('') + '</select></div>' +
+    '<div class="field" id="gStackRow"><label>積み方</label><select id="gStack">' + META.stacks.map(function (x) {
+      return '<option value="' + x.key + '"' + (x.key === (c.stack || 'bottom') ? ' selected' : '') + '>' + esc(x.label) + '</option>';
+    }).join('') + '</select></div>' +
+    '<div class="field"><label>年度</label><div><input type="number" class="year" id="gFrom" value="' + esc(c.year_from || '') + '">' +
+    '<span id="gToWrap"> 〜 <input type="number" class="year" id="gTo" value="' + esc(c.year_to || '') + '"></span>' +
+    ' <span class="muted" id="gYearHint"></span></div></div>' +
+    '<div class="field"><label>順位数</label><input type="text" class="order" id="gOrder" value="' + esc(c.sort_order) + '"></div>' +
+    '<div class="field"><label>公開範囲</label><div>' + policySelect('gPolicy', c.access_policy) +
+    '<div class="muted">この図を見られる人には，図に載った科目の値も見えます．</div></div></div>' +
+    '<div class="field"><label>グループ</label><div>' + groupSelect('gGroups', c.group_ids) + '</div></div>' +
+    '<h3>載せる科目　<span class="muted">何も選ばなければ，すべての科目を順位数の順で載せます</span></h3>' +
+    '<div class="row"><button class="btn small" id="gAll">すべて選ぶ</button><button class="btn small" id="gNone">すべて外す</button>' +
+    '<button class="btn small" id="gIn">収入だけ選ぶ</button><button class="btn small" id="gOut">支出だけ選ぶ</button></div>' +
+    (gone.length ? '<p class="msg err" style="display:block">公式テーブルに見当たらない科目コードが ' + gone.length +
+      ' 件あります（' + gone.map(function (n) { return esc(n.item_code); }).join('，') + '）．保存すると外れます．</p>' : '') +
+    '<div class="scroll" style="max-height:40vh"><table class="grid"><tr><th>載せる</th><th>収支</th><th>科目</th><th class="n">図での順位数</th><th class="gParentCol">親（この図の中で）</th></tr>';
+  ITEMS.forEach(function (p) {
+    var n = nodeMap[p.code];
+    h += '<tr data-code="' + esc(p.code) + '" data-side="' + p.side + '"><td style="text-align:center"><input type="checkbox" class="gUse"' + (n ? ' checked' : '') + '></td>' +
+      '<td>' + esc(p.side_label) + '</td><td>' + esc(p.name) + ' <span class="muted">' + esc(p.category) + '　' + esc(p.sort_order) + '</span></td>' +
+      '<td class="n"><input type="text" class="order gO" value="' + esc(n ? n.sort_order : p.sort_order) + '"></td>' +
+      '<td class="gParentCol"><select class="gP"><option value="">（なし）</option>' + ITEMS.map(function (q) {
+        if (q.code === p.code) return '';
+        return '<option value="' + esc(q.code) + '"' + (n && n.parent_code === q.code ? ' selected' : '') + '>' + esc(q.name) + '</option>';
+      }).join('') + '</select></td></tr>';
+  });
+  h += '</table></div><div class="row" style="margin-top:8px"><button class="btn" id="gPreview">下見</button>' +
+    '<button class="btn primary" id="gSave">保存</button>' + (c.id ? '<button class="btn danger" id="gDel">この図を削除</button>' : '') + '</div>';
+  ed.innerHTML = h;
+
+  function syncType() {
+    var t = $('gType').value, tree = t === 'tree', one = t !== 'stream';
+    $('gToWrap').style.display = one ? 'none' : '';
+    $('gStackRow').style.display = one ? 'none' : '';
+    $('gYearHint').textContent = tree ? '分岐を描く年度（空なら経費のある最新の年度）' :
+      (t === 'balance' ? '収支を描く年度（空なら経費のある最新の年度）' : '空なら値のある年度すべて');
+    Array.prototype.forEach.call(ed.querySelectorAll('.gParentCol'), function (el) { el.style.display = tree ? '' : 'none'; });
+  }
+  function pick(fn) {
+    Array.prototype.forEach.call(ed.querySelectorAll('tr[data-code]'), function (tr) { tr.querySelector('.gUse').checked = fn(tr); });
+  }
+  $('gType').addEventListener('change', syncType);
+  syncType();
+  $('gAll').addEventListener('click', function () { pick(function () { return true; }); });
+  $('gNone').addEventListener('click', function () { pick(function () { return false; }); });
+  $('gIn').addEventListener('click', function () { pick(function (tr) { return tr.getAttribute('data-side') === 'in'; }); });
+  $('gOut').addEventListener('click', function () { pick(function (tr) { return tr.getAttribute('data-side') === 'out'; }); });
+
+  function body() {
+    var nodes = [];
+    Array.prototype.forEach.call(ed.querySelectorAll('tr[data-code]'), function (tr) {
+      if (!tr.querySelector('.gUse').checked) return;
+      nodes.push({ item_code: tr.getAttribute('data-code'), sort_order: tr.querySelector('.gO').value,
+                   parent_code: tr.querySelector('.gP').value || null });
+    });
+    return { id: c.id, title: $('gTitle').value, description: $('gDesc').value, chart_type: $('gType').value,
+             year_from: $('gFrom').value, year_to: $('gType').value !== 'stream' ? '' : $('gTo').value,
+             sort_order: $('gOrder').value, access_policy: $('gPolicy').value, group_ids: selectedGroups('gGroups'),
+             stack: $('gStack').value,
+             nodes: nodes };
+  }
+  $('gPreview').addEventListener('click', function () {
+    var b = body();
+    if (!b.title) b.title = '（下見）';
+    postJ('api/chart/preview', b).then(function (j) {
+      if (!j.success) return showMsg(j.error, true);
+      showChart({ title: b.title + '（下見）', description: b.description }, j.data);
+    });
+  });
+  $('gSave').addEventListener('click', function () {
+    postJ('api/chart/save', body()).then(function (j) {
+      if (!j.success) return showMsg(j.error, true);
+      showMsg('保存しました'); loadCharts(j.id);
+    });
+  });
+  if ($('gDel')) $('gDel').addEventListener('click', function () {
+    if (!window.confirm('図「' + c.title + '」を削除しますか？（公式テーブルは変わりません）')) return;
+    postJ('api/chart/' + c.id + '/delete').then(function (j) {
+      if (!j.success) return showMsg(j.error, true);
+      showMsg('削除しました'); CUR_C = null; ed.style.display = 'none';
+      $('cTitle').textContent = '図を選んでください'; $('cBox').innerHTML = ''; $('cLinks').innerHTML = '';
+      $('cDesc').textContent = ''; $('cMeta').textContent = '';
+      loadCharts();
+    });
+  });
+}
+if ($('cNew')) $('cNew').addEventListener('click', function () {
+  CUR_C = null; loadCharts();
+  $('cTitle').textContent = '新しい図'; $('cBox').innerHTML = ''; $('cLinks').innerHTML = ''; $('cMeta').textContent = '';
+  renderChartEditor(null);
+});
+
+// ── 表示 ──
+var DISP = [], BOARD_SVG = null;
+function syncDisp() {
+  // 図の一覧が変わったら，選択と入力を引き継いで作り直す（新しい図は選んだ状態で足す）
+  var keep = {};
+  DISP.forEach(function (d) { keep[d.id] = d; });
+  DISP = CHARTS.map(function (c) {
+    var k = keep[c.id];
+    return { id: c.id, title: c.title, label: c.chart_type_label, type: c.chart_type, on: k ? k.on : true,
+             sort_order: k ? k.sort_order : c.sort_order, stack: k ? k.stack : (c.stack || 'bottom') };
+  });
+  renderDispList();
+}
+function dispSorted() {
+  return DISP.slice().sort(function (a, b) {
+    return (Number(a.sort_order) || 0) - (Number(b.sort_order) || 0) || a.id - b.id;
+  });
+}
+function renderDispList() {
+  var h = '<table class="grid"><tr><th>並べる</th><th class="n">順位数</th><th>図</th><th>種類</th><th>積み方</th></tr>';
+  dispSorted().forEach(function (d) {
+    var i = DISP.indexOf(d);
+    h += '<tr><td style="text-align:center"><input type="checkbox" class="dOn" data-i="' + i + '"' + (d.on ? ' checked' : '') + '></td>' +
+      '<td class="n"><input type="text" class="order dSo" data-i="' + i + '" value="' + esc(d.sort_order) + '"></td>' +
+      '<td>' + esc(d.title) + '</td><td class="muted">' + esc(d.label) + '</td><td>' +
+      (d.type === 'stream' ? '<select class="dSt" data-i="' + i + '">' + META.stacks.map(function (x) {
+        return '<option value="' + x.key + '"' + (x.key === d.stack ? ' selected' : '') + '>' + esc(x.label) + '</option>';
+      }).join('') + '</select>' : '<span class="muted">—</span>') + '</td></tr>';
+  });
+  h += '</table>';
+  $('dList').innerHTML = DISP.length ? h : '<p class="muted">図がありません．</p>';
+  Array.prototype.forEach.call($('dList').querySelectorAll('.dOn'), function (b) {
+    b.addEventListener('change', function () { DISP[Number(b.getAttribute('data-i'))].on = b.checked; updateDispLink(); });
+  });
+  Array.prototype.forEach.call($('dList').querySelectorAll('.dSo'), function (b) {
+    b.addEventListener('change', function () {
+      var v = Number(String(b.value).trim());
+      if (isNaN(v)) { showMsg('順位数を読めません：' + b.value, true); b.value = DISP[Number(b.getAttribute('data-i'))].sort_order; return; }
+      DISP[Number(b.getAttribute('data-i'))].sort_order = v.toFixed(2);
+      renderDispList();
+      if (BOARD_SVG) showDisplay();
+    });
+  });
+  Array.prototype.forEach.call($('dList').querySelectorAll('.dSt'), function (b) {
+    b.addEventListener('change', function () {
+      DISP[Number(b.getAttribute('data-i'))].stack = b.value; updateDispLink();
+      if (BOARD_SVG) showDisplay();
+    });
+  });
+  updateDispLink();
+}
+function dispOpt() {
+  return { order: $('dOrder').value, scale: $('dScale').value, from: $('dFrom').value, to: $('dTo').value };
+}
+function updateDispLink() {
+  var o = dispOpt();
+  var cs = dispSorted().filter(function (d) { return d.on; }).map(function (d) { return d.id + ':' + (d.stack === 'bottom' ? 'b' : 't'); });
+  var qs = 'charts=' + cs.join(',') + '&order=' + o.order + '&scale=' + o.scale +
+    (o.from ? '&from=' + encodeURIComponent(o.from) : '') + (o.to ? '&to=' + encodeURIComponent(o.to) : '');
+  $('dOpen').href = BASE + 'display?' + qs;
+}
+function showDisplay() {
+  var sel = dispSorted().filter(function (d) { return d.on; });
+  $('dBoard').innerHTML = '<p class="muted">読み込み中…</p>';
+  Promise.all(sel.map(function (d) {
+    return getJ('api/chart/' + d.id).then(function (j) {
+      return j.success ? { title: j.chart.title, type_label: j.data.type_label, data: j.data, stack: d.stack }
+                       : { title: d.title, error: j.error };
+    });
+  })).then(function (items) {
+    BOARD_SVG = BTS.renderBoard($('dBoard'), items, dispOpt());
+  });
+}
+$('dShow').addEventListener('click', showDisplay);
+['dOrder', 'dScale'].forEach(function (k) { $(k).addEventListener('change', function () { updateDispLink(); if (BOARD_SVG) showDisplay(); }); });
+['dFrom', 'dTo'].forEach(function (k) { $(k).addEventListener('change', updateDispLink); });
+if ($('dSave')) $('dSave').addEventListener('click', function () {
+  if (!window.confirm('表示タブの順位数と積み方を，それぞれの図の定義に保存しますか？')) return;
+  postJ('api/charts/arrange', { items: DISP.map(function (d) { return { id: d.id, sort_order: d.sort_order, stack: d.stack }; }) })
+    .then(function (j) {
+      if (!j.success) return showMsg(j.error, true);
+      showMsg('図 ' + j.updated + ' 件の並べ方を保存しました'); loadCharts(CUR_C);
+    });
+});
+$('dSvg').addEventListener('click', function () {
+  if (!BOARD_SVG) { showMsg('先に「表示」を押してください', true); return; }
+  BTS.downloadText(BOARD_SVG(), 'm_trajectory_display.svg');
+});
+
+// ── データダウンロード／アップロード ──
+function detectImportKind() {
+  var txt = $('iText').value, kind = '';
+  try {
+    var d = JSON.parse(txt);
+    if (d && d.format === 'm_trajectory_snapshot') {
+      var c = d.counts || {};
+      kind = 'データダウンロードの JSON（' + (d.exported_at || '') + '）：図 ' + (c.charts || 0) + '，載せる科目 ' + (c.nodes || 0);
+    } else kind = 'Mトラのデータダウンロードの JSON ではありません．';
+  } catch (e) { kind = txt.trim() ? 'JSON をまだ読めません．' : ''; }
+  $('iKind').textContent = kind;
+}
+function runImport(dry) {
+  var txt = $('iText').value;
+  try { JSON.parse(txt); } catch (e) { showMsg('JSON を読めません：' + e.message, true); return; }
+  postJ('api/import', { data: txt, dry_run: dry }).then(function (j) {
+    if (!j.success) { $('iResult').innerHTML = '<p class="msg err" style="display:block">' + esc(j.error) + '</p>'; return; }
+    var r = j.report;
+    var h = '<p class="msg ok" style="display:block">' + (j.dry_run ? '点検の結果（まだ置き換えていません）' : '置き換えました') +
+      '<br>いま：図 ' + r.before.charts + '（載せる科目 ' + r.before.nodes + '）<br>置き換え後：図 ' + r.after.charts +
+      '（載せる科目 ' + r.after.nodes + '）</p>';
+    if (r.messages.length) h += '<ul>' + r.messages.map(function (m) { return '<li>' + esc(m) + '</li>'; }).join('') + '</ul>';
+    $('iResult').innerHTML = h;
+    if (!j.dry_run) {
+      CUR_C = null; $('cTitle').textContent = '図を選んでください'; $('cBox').innerHTML = ''; $('cLinks').innerHTML = '';
+      $('cDesc').textContent = ''; $('cMeta').textContent = '';
+      if ($('cEditor')) $('cEditor').style.display = 'none';
+      loadCharts();
+    }
+  });
+}
+if ($('iCheck')) {
+  $('iCheck').addEventListener('click', function () { runImport(true); });
+  $('iRun').addEventListener('click', function () {
+    var typed = window.prompt('いまの図の定義をすべて消し，この JSON の中身で置き換えます．\n確かめのため「置き換え」と入力してください．');
+    if (typed === null) return;
+    if (typed !== '置き換え') { showMsg('入力が一致しないので置き換えませんでした', true); return; }
+    runImport(false);
+  });
+  $('iText').addEventListener('input', detectImportKind);
+  $('iFile').addEventListener('change', function () {
+    var f = this.files && this.files[0];
+    if (!f) return;
+    var rd = new FileReader();
+    rd.onload = function () { $('iText').value = String(rd.result).replace(/^﻿/, ''); detectImportKind(); };
+    rd.onerror = function () { showMsg('ファイルを読めませんでした', true); };
+    rd.readAsText(f, 'utf-8');
+  });
+}
+
+// ── 起動 ──
+getJ('api/meta').then(function (m) {
+  META = m;
+  $('srcNote').textContent = 'データの源：公式データ集の ' + m.official_tables.join(' と ') + '（千円を円に直して表示）．';
+  if (CAN_VIEW_DATA) {
+    $('mMeasure').innerHTML = m.measures.map(function (x) { return '<option value="' + x.key + '">' + esc(x.label) + '</option>'; }).join('');
+    loadMatrix();
+  }
+  loadItems().then(function () { return loadCharts(); }).then(function () {
+    if (DISP.some(function (d) { return d.on; })) showDisplay();
+    else if (!DISP.length) $('dBoard').innerHTML = '<p class="muted">見られる図がありません．図ごとに閲覧の範囲が決まっています．</p>';
+  });
+});
+{% endraw %}
+</script>
+</body>
+</html>

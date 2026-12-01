@@ -1,0 +1,442 @@
+{# SPDX-FileCopyrightText: 2024-2026 Toyoaki Nishida / SPDX-License-Identifier: AGPL-3.0-or-later / This file is part of FUJIN-P. Source: https://github.com/u-fukuchiyama/fujin-p #}
+{# Mトラのサンキー図描画（index.html と chart.html から <script> の中に include する） #}
+{% raw %}
+var BTS = (function () {
+  var PALETTE = ['#4E79A7', '#F28E2B', '#59A14F', '#E15759', '#76B7B2', '#EDC948',
+                 '#B07AA1', '#FF9DA7', '#9C755F', '#8CD17D', '#499894', '#D37295'];
+
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+  function money(v) {
+    if (v == null || v === '') return '—';
+    return Number(v).toLocaleString('ja-JP') + ' 円';
+  }
+  function color(i) { return PALETTE[i % PALETTE.length]; }
+  // 名前の重なりを避ける：文字の幅を見積もった矩形どうしが重なるときは置かない
+  function makePlacer() {
+    var rects = [];
+    return function (x, y, text, anchor) {
+      var w = 0, t = String(text || '');
+      for (var i = 0; i < t.length; i++) w += t.charCodeAt(i) > 255 ? 12 : 7;
+      var x0 = anchor === 'end' ? x - w : x, x1 = x0 + w, y0 = y - 8, y1 = y + 6;
+      for (var j = 0; j < rects.length; j++) {
+        var r = rects[j];
+        if (x0 < r[2] && r[0] < x1 && y0 < r[3] && r[1] < y1) return false;
+      }
+      rects.push([x0, y0, x1, y1]);
+      return true;
+    };
+  }
+  function shortName(s, n) { s = String(s == null ? '' : s); n = n || 20; return s.length > n ? s.slice(0, n) + '…' : s; }
+
+  // 年度の流れ：x=年度，各年度に科目の帯を並び順に積み，隣の年度と帯でつなぐ
+  //   opt.years   共通の横軸（年度の配列）．与えると data.years から値を写す
+  //   opt.k       共通の縦の縮尺（円あたりの画素）．与えると高さは中身に合わせる
+  //   opt.stack   'bottom'＝積み上げ（下にそろえて上へ）／'top'＝吊り下げ（上にそろえて下へ）（無ければ data.stack，それも無ければ積み上げ）
+  //   opt.order   'asc'＝順位数の小さい順（既定）／'desc'＝大きい順
+  //   opt.colorOf 系列から色を返す関数（図をまたいで同じ科目に同じ色を付けるため）
+  //   opt.title   図の左上に書く題名
+  function streamSums(data, years) {
+    // 年度ごとの「値のある帯の数」と「合計」
+    var idx = {};
+    (data.years || []).forEach(function (y, j) { idx[y] = j; });
+    var cnt = [], sums = [];
+    years.forEach(function (y) {
+      var c = 0, s = 0, j = idx[y];
+      (data.series || []).forEach(function (se) {
+        var v = j == null ? 0 : Number(se.values[j] || 0);
+        if (v > 0) { c++; s += v; }
+      });
+      cnt.push(c); sums.push(s);
+    });
+    return { cnt: cnt, sums: sums };
+  }
+  function renderStream(el, data, opt) {
+    opt = opt || {};
+    var years = opt.years || data.years || [];
+    var series0 = data.series || [];
+    if (!years.length || !series0.length) {
+      el.innerHTML = '<p class="bts-empty">描くデータがありません（経費が未登録か，載せる科目がありません）．</p>';
+      return;
+    }
+    // 値を共通の横軸に写す
+    var idx = {};
+    (data.years || []).forEach(function (y, j) { idx[y] = j; });
+    var series = series0.map(function (se, i) {
+      return { name: se.name, project_id: se.project_id, ci: i,
+               values: years.map(function (y) { return idx[y] == null ? null : se.values[idx[y]]; }) };
+    });
+    if (opt.order === 'desc') series.reverse();
+    var colorOf = opt.colorOf || function (se) { return color(se.ci); };
+    var W = opt.width || Math.max(720, el.clientWidth || 900);
+    // 積み方の既定は積み上げ（下にそろえて上へ）．年度の目盛りはどちらの積み方でも図の下に置く
+    var bottomUp = (opt.stack || data.stack || 'bottom') !== 'top';
+    var labelW = opt.labelW || 240, colW = 12, padR = 30;
+    var top = opt.title ? 30 : 20, bottom = 34;
+    var st = streamSums({ years: years, series: series }, years), cnt = st.cnt, sums = st.sums;
+    var maxCnt = Math.max.apply(null, cnt.concat([1]));
+    var gap = opt.gap != null ? opt.gap : 1;   // 帯どうしのすき間（細くして，帯の高さが金額に比例して見えるようにする）
+    var k, H, innerH;
+    if (opt.k != null) {
+      k = opt.k;
+      var colMax = 0;
+      years.forEach(function (y, j) { colMax = Math.max(colMax, sums[j] * k + gap * Math.max(cnt[j] - 1, 0)); });
+      innerH = Math.max(colMax, opt.minInner || 30);
+      H = top + innerH + bottom;
+    } else {
+      H = opt.height || Math.max(360, Math.min(1400, 80 + maxCnt * 14));
+      innerH = H - top - bottom;
+      k = Infinity;
+      years.forEach(function (y, j) {
+        if (sums[j] <= 0) return;
+        var avail = innerH - gap * Math.max(cnt[j] - 1, 0);
+        if (avail < 40) avail = 40;
+        k = Math.min(k, avail / sums[j]);
+      });
+      if (!isFinite(k) || k < 0) k = 0;
+    }
+    var xs = years.map(function (y, j) {
+      return years.length === 1 ? labelW + 40 : labelW + j * (W - labelW - padR - colW) / (years.length - 1);
+    });
+    // 各年度の帯の上端・高さ（吊り下げは上の線から下へ，積み上げは下の線から上へ）
+    var pos = years.map(function (y, j) {
+      var y0 = bottomUp ? top + innerH : top, out = [];
+      series.forEach(function (se) {
+        var v = Number(se.values[j] || 0);
+        var h = v > 0 ? v * k : 0;
+        if (bottomUp) {
+          out.push({ y: y0 - h, h: h, v: se.values[j] });
+          if (v > 0) y0 -= h + gap;
+        } else {
+          out.push({ y: y0, h: h, v: se.values[j] });
+          if (v > 0) y0 += h + gap;
+        }
+      });
+      return out;
+    });
+    var place = makePlacer();
+    var svg = ['<svg xmlns="http://www.w3.org/2000/svg" width="' + W + '" height="' + H +
+               '" viewBox="0 0 ' + W + ' ' + H + '" font-family="sans-serif" font-size="12">'];
+    if (opt.title) svg.push('<text x="4" y="16" font-size="14" font-weight="bold" fill="#223">' + esc(opt.title) + '</text>');
+    years.forEach(function (y, j) {
+      svg.push('<text x="' + (xs[j] + colW / 2) + '" y="' + (top + innerH + 22) + '" text-anchor="middle" fill="#444">' + esc(y) + '</text>');
+    });
+    series.forEach(function (se, i) {
+      var c = colorOf(se);
+      for (var j = 0; j < years.length - 1; j++) {
+        var a = pos[j][i], b = pos[j + 1][i];
+        if (a.h <= 0 && b.h <= 0) continue;
+        if (a.v == null || a.v === '' || b.v == null || b.v === '') continue;   // 値の無い年度とはつながない
+        var x1 = xs[j] + colW, x2 = xs[j + 1], mx = (x1 + x2) / 2;
+        var d = 'M' + x1 + ',' + a.y + ' C' + mx + ',' + a.y + ' ' + mx + ',' + b.y + ' ' + x2 + ',' + b.y +
+                ' L' + x2 + ',' + (b.y + b.h) + ' C' + mx + ',' + (b.y + b.h) + ' ' + mx + ',' + (a.y + a.h) + ' ' +
+                x1 + ',' + (a.y + a.h) + ' Z';
+        svg.push('<path d="' + d + '" fill="' + c + '" fill-opacity="0.35"><title>' + esc(se.name) + '：' +
+                 esc(years[j]) + '→' + esc(years[j + 1]) + '</title></path>');
+      }
+      for (var jj = 0; jj < years.length; jj++) {
+        var p = pos[jj][i];
+        if (p.h <= 0) continue;
+        svg.push('<rect x="' + xs[jj] + '" y="' + p.y + '" width="' + colW + '" height="' + Math.max(p.h, 0.5) +
+                 '" fill="' + c + '"><title>' + esc(se.name) + ' ' + esc(years[jj]) + '年度：' + esc(money(p.v)) +
+                 '</title></rect>');
+      }
+      // 名前：最初に値のある年度の左に置く
+      var first = -1;
+      for (var t = 0; t < years.length; t++) { if (pos[t][i].h > 0) { first = t; break; } }
+      // 帯が細すぎるときは名前を省く（帯にマウスを置けば出る）
+      var tallest = -1, th = 0;
+      for (var u = 0; u < years.length; u++) { if (pos[u][i].h > th) { th = pos[u][i].h; tallest = u; } }
+      if (first >= 0 && th >= 9) {
+        var pp = pos[first][i], lx = xs[first] - 6;
+        if (pp.h < 9) { pp = pos[tallest][i]; lx = xs[tallest] - 6; }
+        if (place(lx, pp.y + pp.h / 2, shortName(se.name, 18), 'end')) svg.push('<text x="' + lx + '" y="' + (pp.y + pp.h / 2 + 4) + '" text-anchor="end" fill="#222"><title>' + esc(se.name) + '</title>' +
+                 esc(shortName(se.name, 18)) + '</text>');
+      }
+    });
+    svg.push('</svg>');
+    el.innerHTML = svg.join('');
+  }
+
+  // 年度内の分岐：x=深さ，親から子へ経費が分かれる
+  function renderTree(el, data, opt) {
+    opt = opt || {};
+    var nodes = data.nodes || [];
+    if (!nodes.length) {
+      el.innerHTML = '<p class="bts-empty">描くデータがありません．</p>';
+      return;
+    }
+    var byId = {}, children = {}, roots = [];
+    nodes.forEach(function (n, i) { n._i = i; byId[n.project_id] = n; });
+    nodes.forEach(function (n) {
+      if (n.parent && byId[n.parent]) (children[n.parent] = children[n.parent] || []).push(n);
+      else roots.push(n);
+    });
+    // 深さ優先で並べ，列ごとに親の順を引き継ぐ
+    var order = [];
+    (function walk(list) { list.forEach(function (n) { order.push(n); walk(children[n.project_id] || []); }); })(roots);
+    var maxD = 0;
+    order.forEach(function (n) { if (n.depth > maxD) maxD = n.depth; });
+    var cols = [];
+    for (var d = 0; d <= maxD; d++) cols.push([]);
+    order.forEach(function (n) { cols[n.depth].push(n); });
+
+    var W = opt.width || Math.max(720, el.clientWidth || 900);
+    var maxLen = Math.max.apply(null, cols.map(function (c) { return c.length; }).concat([1]));
+    var H = opt.height || Math.max(360, Math.min(1400, 80 + maxLen * 26));
+    var top = 30, gap = Math.max(2, Math.min(10, Math.floor(300 / maxLen))), colW = 14, padL = 200, padR = 220;
+    var innerH = H - top - 20;
+    var k = Infinity;
+    cols.forEach(function (c) {
+      var s = 0, m = 0;
+      c.forEach(function (n) { var v = Number(n.total || 0); s += v; if (v > 0) m++; });
+      var avail = innerH - gap * Math.max(m - 1, 0);
+      if (avail < 40) avail = 40;
+      if (s > 0) k = Math.min(k, avail / s);
+    });
+    if (!isFinite(k) || k < 0) k = 0;
+    var xs = cols.map(function (c, d) { return maxD === 0 ? padL : padL + d * (W - padL - padR - colW) / maxD; });
+    cols.forEach(function (c, d) {
+      var y0 = top;
+      c.forEach(function (n) { n._x = xs[d]; n._y = y0; n._h = Number(n.total || 0) * k; if (n._h > 0) y0 += n._h + gap; });
+    });
+    var svg = ['<svg xmlns="http://www.w3.org/2000/svg" width="' + W + '" height="' + H +
+               '" viewBox="0 0 ' + W + ' ' + H + '" font-family="sans-serif" font-size="12">'];
+    var placeT = makePlacer();
+    svg.push('<text x="' + padL + '" y="18" fill="#444">' + esc(data.year) + '年度（経費）</text>');
+    // 親の右側から子へ，子の並び順に積んで流す
+    order.forEach(function (p) {
+      var off = 0;
+      (children[p.project_id] || []).forEach(function (c) {
+        var h = c._h;
+        if (h <= 0) return;
+        var x1 = p._x + colW, x2 = c._x, mx = (x1 + x2) / 2, y1 = p._y + off, y2 = c._y;
+        var dd = 'M' + x1 + ',' + y1 + ' C' + mx + ',' + y1 + ' ' + mx + ',' + y2 + ' ' + x2 + ',' + y2 +
+                 ' L' + x2 + ',' + (y2 + h) + ' C' + mx + ',' + (y2 + h) + ' ' + mx + ',' + (y1 + h) + ' ' +
+                 x1 + ',' + (y1 + h) + ' Z';
+        svg.push('<path d="' + dd + '" fill="' + (opt.colorOf ? opt.colorOf(c) : color(c._i)) + '" fill-opacity="0.35"><title>' + esc(p.name) +
+                 ' → ' + esc(c.name) + '：' + esc(money(c.total)) + '</title></path>');
+        off += h;
+      });
+    });
+    order.forEach(function (n) {
+      if (n._h > 0) {
+        svg.push('<rect x="' + n._x + '" y="' + n._y + '" width="' + colW + '" height="' + Math.max(n._h, 0.5) +
+                 '" fill="' + (opt.colorOf ? opt.colorOf(n) : color(n._i)) + '"><title>' + esc(n.name) + '：経費 ' + esc(money(n.own)) + '，幅 ' +
+                 esc(money(n.total)) + '</title></rect>');
+      }
+      // 子を持つ節点は左に，葉は右に名前を置く（帯と重ならないように）
+      var hasKids = (children[n.project_id] || []).length > 0;
+      var tx = hasKids ? n._x - 6 : n._x + colW + 6, anchor = hasKids ? 'end' : 'start';
+      if (n._h < 9) return;   // 細すぎる節点は名前を省く（帯にマウスを置けば出る）
+      var ty = n._y + Math.max(n._h, 0) / 2;
+      if (!placeT(tx, ty, shortName(n.name, 22), anchor)) return;
+      svg.push('<text x="' + tx + '" y="' + (ty - 2) + '" text-anchor="' + anchor + '" fill="#222"><title>' + esc(n.name) + '</title>' + esc(shortName(n.name, 22)) + '</text>');
+      svg.push('<text x="' + tx + '" y="' + (ty + 12) + '" text-anchor="' + anchor + '" fill="#777" font-size="11">' +
+               esc(money(n.total)) + '</text>');
+    });
+    svg.push('</svg>');
+    el.innerHTML = svg.join('');
+  }
+
+
+  // 年度内の収支：左に収入の科目，中央に合計，右に支出の科目．差引は灰色の帯で示す
+  function renderBalance(el, data, opt) {
+    opt = opt || {};
+    var L = (data.left || []).map(function (x, i) { return { name: x.name, project_id: x.project_id, v: Number(x.value || 0), raw: x.value, ci: i }; });
+    var R = (data.right || []).map(function (x, i) { return { name: x.name, project_id: x.project_id, v: Number(x.value || 0), raw: x.value, ci: L.length + i }; });
+    var colOf = function (n) { return n.grey ? '#999' : (opt.colorOf ? opt.colorOf(n) : color(n.ci)); };
+    L = L.filter(function (x) { return x.v > 0; });
+    R = R.filter(function (x) { return x.v > 0; });
+    var tin = L.reduce(function (a, x) { return a + x.v; }, 0), tout = R.reduce(function (a, x) { return a + x.v; }, 0);
+    if (!tin && !tout) {
+      el.innerHTML = '<p class="bts-empty">描くデータがありません（収入・支出の科目に，この年度の経費がありません）．</p>';
+      return;
+    }
+    var diff = tin - tout;
+    if (diff > 0) R.push({ name: '差引（収入超過）', v: diff, raw: diff, grey: true });
+    if (diff < 0) L.push({ name: '差引（支出超過）', v: -diff, raw: -diff, grey: true });
+    var total = Math.max(tin, tout);
+    var W = opt.width || Math.max(820, el.clientWidth || 980);
+    var maxN = Math.max(L.length, R.length, 1);
+    var H = opt.height || Math.max(380, Math.min(1400, 90 + maxN * 22));
+    var top = 34, bottom = 20, colW = 14, gap = Math.max(2, Math.min(8, Math.floor(240 / maxN)));
+    var innerH = H - top - bottom;
+    var k = (innerH - gap * (maxN - 1)) / total;
+    if (!(k > 0)) k = innerH / total;
+    var padL = 250, padR = 250;
+    var xL = padL, xC = (W - colW) / 2, xR = W - padR - colW;
+    function stack(list) {
+      var y = top;
+      list.forEach(function (n) { n.h = n.v * k; n.y = y; y += n.h + gap; });
+    }
+    stack(L); stack(R);
+    var cH = total * k, cY = top;
+    var svg = ['<svg xmlns="http://www.w3.org/2000/svg" width="' + W + '" height="' + H + '" viewBox="0 0 ' + W + ' ' + H +
+               '" font-family="sans-serif" font-size="12">'];
+    svg.push('<text x="' + (xC + colW / 2) + '" y="18" text-anchor="middle" fill="#444">' + esc(data.year) + '年度（経費）</text>');
+    function band(x1, y1, x2, y2, h, fill, op, title) {
+      var mx = (x1 + x2) / 2;
+      var d = 'M' + x1 + ',' + y1 + ' C' + mx + ',' + y1 + ' ' + mx + ',' + y2 + ' ' + x2 + ',' + y2 +
+              ' L' + x2 + ',' + (y2 + h) + ' C' + mx + ',' + (y2 + h) + ' ' + mx + ',' + (y1 + h) + ' ' + x1 + ',' + (y1 + h) + ' Z';
+      svg.push('<path d="' + d + '" fill="' + fill + '" fill-opacity="' + op + '"><title>' + esc(title) + '</title></path>');
+    }
+    var off = 0;
+    L.forEach(function (n) {
+      var c = colOf(n);
+      band(xL + colW, n.y, xC, cY + off, n.h, c, n.grey ? 0.25 : 0.35, n.name + '：' + money(n.raw));
+      off += n.h;
+    });
+    off = 0;
+    R.forEach(function (n) {
+      var c = colOf(n);
+      band(xC + colW, cY + off, xR, n.y, n.h, c, n.grey ? 0.25 : 0.35, n.name + '：' + money(n.raw));
+      off += n.h;
+    });
+    svg.push('<rect x="' + xC + '" y="' + cY + '" width="' + colW + '" height="' + Math.max(cH, 0.5) + '" fill="#555"><title>収入計 ' +
+             esc(money(tin)) + '，支出計 ' + esc(money(tout)) + '</title></rect>');
+    var place = makePlacer();
+    function node(n, x, side) {
+      var c = colOf(n);
+      svg.push('<rect x="' + x + '" y="' + n.y + '" width="' + colW + '" height="' + Math.max(n.h, 0.5) + '" fill="' + c + '"><title>' +
+               esc(n.name) + '：' + esc(money(n.raw)) + '</title></rect>');
+      if (n.h < 9) return;
+      var tx = side === 'L' ? x - 6 : x + colW + 6, anchor = side === 'L' ? 'end' : 'start', ty = n.y + n.h / 2;
+      if (!place(tx, ty, shortName(n.name, 20), anchor)) return;
+      svg.push('<text x="' + tx + '" y="' + (ty - 2) + '" text-anchor="' + anchor + '" fill="#222"><title>' + esc(n.name) + '</title>' +
+               esc(shortName(n.name, 20)) + '</text>');
+      svg.push('<text x="' + tx + '" y="' + (ty + 12) + '" text-anchor="' + anchor + '" fill="#777" font-size="11">' + esc(money(n.raw)) + '</text>');
+    }
+    L.forEach(function (n) { node(n, xL, 'L'); });
+    R.forEach(function (n) { node(n, xR, 'R'); });
+    svg.push('<text x="' + xL + '" y="' + (H - 4) + '" fill="#444">収入計 ' + esc(money(tin)) + '</text>');
+    svg.push('<text x="' + (xR + colW) + '" y="' + (H - 4) + '" text-anchor="end" fill="#444">支出計 ' + esc(money(tout)) + '</text>');
+    svg.push('</svg>');
+    el.innerHTML = svg.join('');
+  }
+
+  function render(el, data, opt) {
+    if (!data) { el.innerHTML = ''; return; }
+    if (data.type === 'tree') renderTree(el, data, opt);
+    else if (data.type === 'balance') renderBalance(el, data, opt);
+    else renderStream(el, data, opt);
+  }
+
+
+  // 表示：複数の図を縦に並べる．年度の流れは横軸（年度）をそろえ，縮尺もそろえられる
+  //   items: [{title, type_label, data, stack}]（並べる順．stack は図ごとの積み方）
+  //   opt: {order: 'asc'|'desc', scale: 'common'|'each', from, to, width, maxInner}
+  function renderBoard(el, items, opt) {
+    opt = opt || {};
+    if (!items.length) { el.innerHTML = '<p class="bts-empty">並べる図を選んでください．</p>'; return null; }
+    var W = opt.width || Math.max(820, el.clientWidth || 980);
+    var streams = items.filter(function (it) { return it.data && it.data.type === 'stream'; });
+    // 共通の横軸
+    var ys = [];
+    streams.forEach(function (it) { (it.data.years || []).forEach(function (y) { ys.push(y); }); });
+    var y0 = opt.from ? Number(opt.from) : (ys.length ? Math.min.apply(null, ys) : null);
+    var y1 = opt.to ? Number(opt.to) : (ys.length ? Math.max.apply(null, ys) : null);
+    var years = [];
+    if (y0 != null && y1 != null && y1 >= y0 && y1 - y0 <= 60) for (var y = y0; y <= y1; y++) years.push(y);
+    // 同じ科目には同じ色（並べた図の中で最初に現れた順に色を割り当てる）
+    var cmap = {}, nc = 0;
+    streams.forEach(function (it) {
+      (it.data.series || []).forEach(function (se) {
+        var key = se.project_id != null ? se.project_id : se.name;
+        if (!(key in cmap)) cmap[key] = nc++;
+      });
+    });
+    items.forEach(function (it) {
+      if (!it.data || it.data.type === 'stream') return;
+      (it.data.left || []).concat(it.data.right || [], it.data.nodes || []).forEach(function (x) {
+        var key = x.project_id != null ? x.project_id : x.name;
+        if (!(key in cmap)) cmap[key] = nc++;
+      });
+    });
+    var colorOf = function (se) { var key = se.project_id != null ? se.project_id : se.name; return color(cmap[key] || 0); };
+    // 共通の縮尺：サンキー図設定で1枚だけ描くときと同じ決め方（帯の数に応じた高さ・すき間）を，
+    // 並べた図の全体に当てはめる．いちばん帯の多い図・いちばん高い列が，その高さに収まるようにする
+    var gap = 1, k = null;
+    if (opt.scale !== 'each' && years.length) {
+      var maxCnt = 1, sts = [];
+      streams.forEach(function (it) {
+        var st = streamSums(it.data, years);
+        sts.push(st);
+        maxCnt = Math.max.apply(null, st.cnt.concat([maxCnt]));
+      });
+      gap = 1;
+      var inner = (opt.maxInner || Math.max(360, Math.min(1400, 80 + maxCnt * 14))) - 54;
+      sts.forEach(function (st) {
+        st.sums.forEach(function (sm, j) {
+          if (sm <= 0) return;
+          var room = inner - gap * Math.max(st.cnt[j] - 1, 0);
+          if (room < 40) room = 40;
+          var kk = room / sm;
+          if (k == null || kk < k) k = kk;
+        });
+      });
+    }
+    el.innerHTML = '';
+    var parts = [];
+    items.forEach(function (it, n) {
+      var box = document.createElement('div');
+      box.className = 'bts-board-item';
+      box.style.marginBottom = '14px';
+      var head = document.createElement('div');
+      head.innerHTML = '<strong>' + esc(it.title) + '</strong> <span style="color:#777;font-size:12px">' + esc(it.type_label || '') +
+        (it.data && it.data.type !== 'stream' && it.data.year ? '（' + esc(it.data.year) + '年度．横軸は年度ではありません）' : '') + '</span>';
+      var cv = document.createElement('div');
+      box.appendChild(head); box.appendChild(cv); el.appendChild(box);
+      if (!it.data) { cv.innerHTML = '<p class="bts-empty">' + esc(it.error || '読めませんでした') + '</p>'; return; }
+      if (it.data.type === 'stream') {
+        renderStream(cv, it.data, { years: years.length ? years : null, k: k, stack: it.stack || it.data.stack, order: opt.order,
+                                    colorOf: colorOf, width: W, gap: gap });
+      } else {
+        render(cv, it.data, { width: W, colorOf: colorOf });
+      }
+      parts.push({ title: it.title + (it.type_label ? '（' + it.type_label + '）' : ''), cv: cv });
+    });
+    // 全部を1枚の SVG にする
+    return function () {
+      var out = [], Y = 0, maxW = W;
+      parts.forEach(function (p) {
+        var svg = p.cv.querySelector('svg');
+        out.push('<text x="4" y="' + (Y + 18) + '" font-size="14" font-weight="bold" fill="#223">' + esc(p.title) + '</text>');
+        Y += 26;
+        if (svg) {
+          var h = Number(svg.getAttribute('height')) || 0, w = Number(svg.getAttribute('width')) || W;
+          maxW = Math.max(maxW, w);
+          out.push(svg.outerHTML.replace('<svg ', '<svg x="0" y="' + Y + '" '));
+          Y += h + 10;
+        }
+      });
+      return '<svg xmlns="http://www.w3.org/2000/svg" width="' + maxW + '" height="' + Y + '" viewBox="0 0 ' + maxW + ' ' + Y +
+             '" font-family="sans-serif" font-size="12">' + out.join('') + '</svg>';
+    };
+  }
+
+  function downloadText(text, name) {
+    var blob = new Blob(['<?xml version="1.0" encoding="UTF-8"?>\n' + text], { type: 'image/svg+xml' });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+  }
+
+  // 描いた SVG を保存する
+  function downloadSvg(el, name) {
+    var svg = el.querySelector('svg');
+    if (!svg) return;
+    var blob = new Blob(['<?xml version="1.0" encoding="UTF-8"?>\n' + svg.outerHTML], { type: 'image/svg+xml' });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = (name || 'm_trajectory') + '.svg';
+    document.body.appendChild(a); a.click(); a.remove();
+  }
+
+  return { render: render, renderStream: renderStream, streamSums: streamSums, color: color, renderBoard: renderBoard, downloadText: downloadText, renderTree: renderTree, renderBalance: renderBalance, downloadSvg: downloadSvg,
+           esc: esc, money: money };
+})();
+{% endraw %}

@@ -1,0 +1,66 @@
+{# SPDX-FileCopyrightText: 2024-2026 Toyoaki Nishida / SPDX-License-Identifier: AGPL-3.0-or-later / This file is part of FUJIN-P. Source: https://github.com/u-fukuchiyama/fujin-p #}
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{{ chart.title if chart else '図が見つかりません' }} - Mトラ</title>
+  <style>
+    body { font-family: -apple-system, "Hiragino Sans", "Meiryo", sans-serif; margin: 0; background: #f6f7fb; color: #222; }
+    .wrap { max-width: 1200px; margin: 0 auto; padding: 16px; }
+    .bar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
+    .btn { display: inline-block; padding: 6px 12px; border-radius: 6px; border: 1px solid #ccd; background: #fff;
+           color: #224; text-decoration: none; font-size: 13px; cursor: pointer; }
+    .btn.fujin { background: #c62828; color: #fff; border-color: #c62828; }
+    .card { background: #fff; border-radius: 10px; padding: 16px; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+    h1 { font-size: 20px; margin: 4px 0 6px; }
+    .desc { color: #555; white-space: pre-wrap; margin-bottom: 8px; }
+    .note { color: #777; font-size: 12px; }
+    #chart { overflow-x: auto; }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <div class="bar">
+    <a class="btn" href="{{ url_for('m_trajectory.index') }}">🪙 トップ</a>
+    <a class="btn fujin" href="{{ url_for('m_trajectory.return_to_fujin') }}">FUJIN-P</a>
+    {% if chart %}
+    <button class="btn" id="svgBtn" type="button">SVG で保存</button>
+    <a class="btn" href="{{ url_for('m_trajectory.api_chart', cid=chart.id) }}">API（JSON）</a>
+    <a class="btn" href="{{ url_for('m_trajectory.text_chart', cid=chart.id) }}">テキスト版</a>
+    {% endif %}
+  </div>
+  <div class="card">
+    {% if chart %}
+      <h1>{{ chart.title }}</h1>
+      <div class="desc">{{ chart.description }}</div>
+      <div id="chart">読み込み中…</div>
+      <p class="note" id="meta"></p>
+    {% else %}
+      <h1>図が見つかりません</h1>
+      <p>この図は見つからないか，閲覧の範囲外です．</p>
+    {% endif %}
+  </div>
+</div>
+{% if chart %}
+<script>
+{% include 'm_trajectory/_sankey.html' %}
+var API_URL = "{{ url_for('m_trajectory.api_chart', cid=chart.id) }}";
+var CHART_NAME = {{ ('m_trajectory_chart_' ~ chart.id) | tojson }};
+{% raw %}
+(function () {
+  var el = document.getElementById('chart'), meta = document.getElementById('meta');
+  fetch(API_URL, { credentials: 'same-origin' }).then(function (r) { return r.json(); }).then(function (j) {
+    if (!j.success) { el.textContent = j.error || '読めませんでした'; return; }
+    BTS.render(el, j.data);
+    var m = j.data.type_label + '．値は' + j.data.measure_label + '（単位：円）．';
+    if (j.data.missing) m += '公式テーブルに見当たらない科目が ' + j.data.missing + ' 件あり，図から外しています．';
+    meta.textContent = m;
+  }).catch(function () { el.textContent = '読めませんでした'; });
+  document.getElementById('svgBtn').addEventListener('click', function () { BTS.downloadSvg(el, CHART_NAME); });
+})();
+{% endraw %}
+</script>
+{% endif %}
+</body>
+</html>
