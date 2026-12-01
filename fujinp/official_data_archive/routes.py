@@ -35,6 +35,9 @@ official_data_archive routes.py
   - 削除・公開／非公開の切り替え・管理画面: 全体管理者のみ
   - 公開状態（is_public）：非公開（準備中）のテーブルは，全体管理者と，そのテーブルの
     管理グループ・更新担当の所属者にだけ見える（2026-12-01 改修）
+  - 追加は2通り（2026-12-01 再改修）：データの入った Excel からテーブルを新規作成する
+    （型は INT／VARCHAR(n)／TEXT の3つ．主キーは持たない）か，既存テーブルを登録する．
+    FUJIN-P では収集に焦点を当て，整理は FUJIN-T に先送りする
 """
 import os
 import re
@@ -469,8 +472,9 @@ def api_table_add():
 
         if not TABLE_NAME_RE.match(table_name):
             return jsonify({'success': False,
-                            'error': 'テーブル名は英数字とアンダースコア'
-                                     '（64文字以内）で指定してください'}), 400
+                            'error': 'テーブル名に使えない文字があります'
+                                     '（空白や ` \' " % ; \\ . / は不可．'
+                                     '64文字以内）'}), 400
         if database_name not in DB_CHOICES:
             return jsonify({'success': False,
                             'error': 'データベースの指定が不正です'}), 400
@@ -2332,6 +2336,8 @@ def _update_kind(u):
         return 'rollback'
     if sf.startswith('migrated:'):
         return 'migrated'
+    if sf.startswith('upd_new_'):
+        return 'create'
     return 'upload'
 
 
@@ -2342,6 +2348,8 @@ def _decorate_updates(updates, user_id, is_global, eff):
         u['status_label'] = UPDATE_STATUS_LABELS.get(u['status'], u['status'])
         if u['kind'] == 'rollback' and u['status'] == 'applied':
             u['status_label'] = 'ロールバック済'
+        if u['kind'] == 'create':
+            u['status_label'] = '新規作成'
         u['uploaded_at'] = fmt_minutes(u['uploaded_at'])
         u['applied_at'] = fmt_minutes(u['applied_at'])
         item_like = {'updater_group_id': u.get('updater_group_id'),
@@ -3302,6 +3310,447 @@ def api_legacy_drop_bak():
         logging.error("api_legacy_drop_bak error: %s", e)
         return jsonify({'success': False, 'error': str(e),
                         'dropped': dropped, 'kept': kept}), 500
+
+
+# ────────────────────────────────────────────
+# API: Excel から公式テーブルを新規作成（2026-12-01）
+#   FUJIN-P の公式データ集は「収集」に焦点を当てる．データの入った Excel を
+#   アップロードすると，列の型を推定してテーブルを作り，全行を入れて登録簿に載せる．
+#   整理（正規化・主キー・外部キー・列の意味づけ）は FUJIN-T に先送りする．
+#     1. /api/tables/create/preview … 読み取りと型の推定（何も作らない）
+#     2. /api/tables/create         … 作成・投入・登録（同じファイルをもう一度送る）
+#   ・型は INT／VARCHAR(n)／TEXT の3つだけ．推定は下見の目安で，登録者が確かめて決める．
+#     日付・小数なども文字列（VARCHAR）として入れる．
+#   ・主キーは持たない（これまでの公式テーブルに合わせる）．列はすべて NULL 可．
+#   ・作ったテーブルは「準備中」（非公開）で登録簿に載る．
+#   ・元の Excel は更新記録（種別「新規作成」）の申請ファイルとして残す．
+#   ・既存のテーブルは決して上書きしない．投入や登録に失敗したときだけ，
+#     この要求で作ったばかりのテーブルを DROP して元に戻す．
+# ────────────────────────────────────────────
+
+CREATE_PREVIEW_ROWS = 20
+CREATE_MAX_COLS = 300
+VARCHAR_MAX = 1000                      # VARCHAR(n) の n の上限（それより長ければ TEXT）
+VARCHAR_STEPS = (10, 20, 50, 100, 255, 500, 1000)
+_INT32 = 2 ** 31 - 1
+_INT_STR_RE = re.compile(r'^[+-]?(0|[1-9]\d{0,9})$')
+_COMMA_INT_RE = re.compile(r'^[+-]?\d{1,3}(,\d{3})+$')
+_TYPE_RE = re.compile(r'^(int|text|varchar\((\d{1,4})\))$')
+
+
+def _read_sheet(path, sheet=None, header_row=1):
+    """
+    xlsx の指定シート（既定は作業中のシート）を読み，
+    (シート名一覧, シート名, header(list), rows(list of list), lines) を返す。
+    lines は各行の Excel 上の行番号。
+    header_row 行目を見出しとみなし，それより上の行は読み飛ばす。
+    右端の空見出しの列は落とし，完全に空の行は飛ばす。
+    """
+    import openpyxl
+    wb = openpyxl.load_workbook(path, data_only=True, read_only=True)
+    try:
+        names = wb.sheetnames
+        ws = wb[sheet] if sheet in names else wb.active
+        header, rows, lines = [], [], []
+        for i, row in enumerate(ws.iter_rows(values_only=True), 1):
+            if i < header_row:
+                continue
+            if i == header_row:
+                header = ['' if c is None else str(c).strip() for c in row]
+                while header and not header[-1]:
+                    header.pop()
+                continue
+            vals = list(row)[:len(header)]
+            vals += [None] * (len(header) - len(vals))
+            vals = [(v.strip() or None) if isinstance(v, str) else v for v in vals]
+            if all(v is None for v in vals):
+                continue
+            rows.append(vals)
+            lines.append(i)
+            if len(rows) > UPLOAD_MAX_ROWS:
+                raise _UserError(f'行数が上限（{UPLOAD_MAX_ROWS}行）を超えています')
+        # 見出しが空で中身も空の列（はみ出した書式など）は落とす
+        keep = [j for j in range(len(header))
+                if header[j] or any(r[j] is not None for r in rows)]
+        if len(keep) < len(header):
+            header = [header[j] for j in keep]
+            rows = [[r[j] for j in keep] for r in rows]
+        return names, ws.title, header, rows, lines
+    finally:
+        wb.close()
+
+
+def _fix_column_names(header):
+    """
+    見出しを列名に整える。(names, notes) を返す。
+    空の見出しは「列N」，60文字を超える名前は切り詰め，重複には _2, _3 … を付ける。
+    """
+    names, notes, used = [], [], set()
+    for k, h in enumerate(header, 1):
+        n = ((h or '').replace('`', '').replace('%', '％')
+             .replace('\n', ' ').replace('\r', ' ').strip())
+        if not n:
+            n = f'列{k}'
+            notes.append(f'{k}列目の見出しが空なので「{n}」にしました')
+        if len(n) > 60:
+            notes.append(f'{k}列目の見出しが長いので60文字で切りました')
+            n = n[:60].rstrip()
+        base, j = n, 2
+        while n.lower() in used:
+            n = f'{base}_{j}'
+            j += 1
+        if n != base:
+            notes.append(f'{k}列目の見出し「{base}」が重なるので「{n}」にしました')
+        used.add(n.lower())
+        names.append(n)
+    return names, notes
+
+
+def _to_text(v):
+    """値を文字列にする（整数値の小数は .0 を付けず，日付は YYYY-MM-DD）。"""
+    if v is None:
+        return None
+    if isinstance(v, bool):
+        return '1' if v else '0'
+    if isinstance(v, float) and v.is_integer() and abs(v) < 1e15:
+        return str(int(v))
+    if isinstance(v, datetime.datetime):
+        return v.strftime('%Y-%m-%d %H:%M:%S' if v.time() != datetime.time(0)
+                          else '%Y-%m-%d')
+    if isinstance(v, (datetime.date, datetime.time)):
+        return v.isoformat()
+    return str(v)
+
+
+def _to_int(v):
+    """整数として読めれば int，読めなければ None（bool・日付・先頭0の番号は整数にしない）。"""
+    if isinstance(v, bool):
+        return None
+    if isinstance(v, int):
+        n = v
+    elif isinstance(v, float):
+        if not v.is_integer():
+            return None
+        n = int(v)
+    elif isinstance(v, str):
+        s = v.strip()
+        if _COMMA_INT_RE.match(s):
+            s = s.replace(',', '')
+        if not _INT_STR_RE.match(s):
+            return None
+        n = int(s)
+    else:
+        return None
+    return n if abs(n) <= _INT32 else None
+
+
+def _varchar_len(maxlen):
+    """最長の文字数に余裕（およそ2倍）を持たせた VARCHAR の長さ。入らなければ None。"""
+    for want in (maxlen * 2, maxlen):
+        for n in VARCHAR_STEPS:
+            if want <= n:
+                return n
+    return None
+
+
+def _infer_type(values):
+    """1列分の値から型（'int'／'varchar(n)'／'text'）を推定する。"""
+    vals = [v for v in values if v is not None]
+    if vals and all(_to_int(v) is not None for v in vals):
+        return 'int'
+    maxlen = max((len(_to_text(v)) for v in vals), default=0)
+    n = _varchar_len(maxlen)
+    return f'varchar({n})' if n else 'text'
+
+
+def _type_ddl(t):
+    m = _TYPE_RE.match(t or '')
+    if not m:
+        return None
+    if m.group(1) == 'int':
+        return 'INT'
+    if m.group(1) == 'text':
+        return 'TEXT'
+    n = int(m.group(2))
+    return f'VARCHAR({n})' if 1 <= n <= VARCHAR_MAX else None
+
+
+def _convert(v, t):
+    """値を型 t の値にする。入らなければ ValueError。"""
+    if v is None:
+        return None
+    if t == 'int':
+        n = _to_int(v)
+        if n is None:
+            raise ValueError('整数ではありません')
+        return n
+    s = _to_text(v)
+    if t.startswith('varchar('):
+        n = int(t[8:-1])
+        if len(s) > n:
+            raise ValueError(f'{n}文字を超えています')
+    return s
+
+
+def _create_parse_request():
+    """
+    preview／create 共通：アップロードされた Excel を一時保存して読み，
+    型を推定（指定があれば上書き）して値を変換する。
+    """
+    f = request.files.get('excel_file')
+    if not f or not f.filename:
+        raise _UserError('Excelファイルを選択してください')
+    if not f.filename.lower().endswith('.xlsx'):
+        raise _UserError('.xlsx ファイルのみ受け付けます')
+    if request.content_length and request.content_length > UPLOAD_MAX_BYTES:
+        raise _UserError('ファイルが大きすぎます（10MBまで）')
+    sheet = (request.form.get('sheet') or '').strip() or None
+    header_row = request.form.get('header_row', type=int) or 1
+    if header_row < 1 or header_row > 100:
+        raise _UserError('見出しの行は 1〜100 で指定してください')
+
+    user_id = session.get('user_id')
+    now = get_jst_now()
+    stored = 'upd_new_{0}_u{1}.xlsx'.format(now.strftime('%Y%m%d%H%M%S%f'), user_id)
+    path = os.path.join(_upload_dir(), stored)
+    f.save(path)
+    try:
+        try:
+            sheets, sheet, header, raw, lines = _read_sheet(path, sheet, header_row)
+        except _UserError:
+            raise
+        except Exception as xe:
+            raise _UserError(f'Excelの読み取りに失敗しました：{xe}')
+        if not header:
+            raise _UserError(f'{header_row}行目（見出しの行）が空です。見出しの行の番号を確かめてください')
+        if len(header) > CREATE_MAX_COLS:
+            raise _UserError(f'列が多すぎます（{CREATE_MAX_COLS}列まで）')
+        names, notes = _fix_column_names(header)
+        inferred = [_infer_type([r[j] for r in raw]) for j in range(len(names))]
+
+        types = list(inferred)
+        try:
+            override = json.loads(request.form.get('types') or '[]')
+        except ValueError:
+            override = []
+        if isinstance(override, list) and len(override) == len(types):
+            for j, t in enumerate(override):
+                if isinstance(t, str) and _type_ddl(t.lower()):
+                    types[j] = t.lower()
+        # 行サイズの上限（約64KB．VARCHAR は1文字4バイトで数える）
+        width = sum(4 * int(t[8:-1]) + 2 if t.startswith('varchar(') else
+                    (4 if t == 'int' else 12) for t in types)
+        errors = []
+        if width > 60000:
+            errors.append('VARCHAR の長さの合計が大きすぎて MySQL の1行の上限を超えます。'
+                          '長い列を TEXT にするか，長さを短くしてください')
+
+        rows, err_by_col = [], {}
+        for i, r in enumerate(raw):
+            out = []
+            for j, v in enumerate(r):
+                try:
+                    out.append(_convert(v, types[j]))
+                except (ValueError, TypeError) as ce:
+                    out.append(None)
+                    err_by_col.setdefault(j, []).append((lines[i], v, str(ce)))
+            rows.append(out)
+        for j, lst in err_by_col.items():
+            head = '，'.join(f'{ln}行目「{(_to_text(v) or "")[:20]}」' for ln, v, _ in lst[:5])
+            more = f' …他{len(lst) - 5}件' if len(lst) > 5 else ''
+            errors.append(f'列「{names[j]}」（{_type_ddl(types[j])}）に入らない値が'
+                          f'{len(lst)}件あります：{head}{more}（{lst[0][2]}）')
+        return {'path': path, 'stored': stored, 'filename': f.filename,
+                'sheets': sheets, 'sheet': sheet, 'header_row': header_row,
+                'header': header, 'names': names, 'notes': notes,
+                'inferred': inferred, 'types': types, 'rows': rows,
+                'errors': errors}
+    except Exception:
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+        raise
+
+
+def _suggest_table_name(filename):
+    """ファイル名からテーブル名の候補を作る（使えない文字は _ に）。"""
+    stem = os.path.splitext(os.path.basename(filename or ''))[0]
+    stem = re.sub(r'[\s`\'"%;\\./]+', '_', stem).strip('_')
+    return stem[:64]
+
+
+@official_data_archive_bp.route('/api/tables/create/preview', methods=['POST'])
+@login_required
+def api_table_create_preview():
+    """
+    新規作成の下見（何も作らない）。multipart/form-data：
+        excel_file : .xlsx
+        sheet      : シート名（任意．既定は作業中のシート）
+        header_row : 見出しの行番号（任意．既定 1）
+        types      : 列ごとの型の JSON 配列（'int'／'varchar(50)'／'text'．任意）
+    推定した列（名前・型）と先頭の行，型に入らない値の一覧を返す。
+    """
+    user_id = session.get('user_id')
+    if not can_add(user_id):
+        return jsonify({'success': False, 'error': '追加の権限がありません'}), 403
+    try:
+        p = _create_parse_request()
+    except _UserError as ue:
+        return jsonify({'success': False, 'error': str(ue)}), 400
+    except Exception as e:
+        logging.error("api_table_create_preview error: %s", e)
+        return jsonify({'success': False, 'error': str(e)}), 500
+    try:
+        os.remove(p['path'])
+    except OSError:
+        pass
+    cols = [{'name': n, 'header': h, 'type': t, 'inferred': it}
+            for n, h, t, it in zip(p['names'], p['header'], p['types'], p['inferred'])]
+    sample = [list(r) for r in p['rows'][:CREATE_PREVIEW_ROWS]]
+    return jsonify({
+        'success': True,
+        'sheets': p['sheets'], 'sheet': p['sheet'], 'header_row': p['header_row'],
+        'columns': cols, 'row_count': len(p['rows']), 'sample': sample,
+        'notes': p['notes'], 'errors': p['errors'],
+        'suggested_name': _suggest_table_name(p['filename']),
+        'varchar_max': VARCHAR_MAX,
+    })
+
+
+@official_data_archive_bp.route('/api/tables/create', methods=['POST'])
+@login_required
+def api_table_create():
+    """
+    Excel から公式テーブルを新規作成する。multipart/form-data：
+        excel_file, sheet, header_row, types … 下見と同じ
+        table_name       : 作るテーブル名（必須）
+        database_name    : default / fujinp / public（必須）
+        manager_group_id : 管理グループ（全体管理者は空＝全体管理者専管も可）
+        display_name, note : 任意
+    同名のテーブルがすでにあれば作らない。型に入らない値があれば作らない。
+    """
+    user_id = session.get('user_id')
+    if not can_add(user_id):
+        return jsonify({'success': False, 'error': '追加の権限がありません'}), 403
+    p = None
+    created = False
+    db = None
+    table_name = ''
+    try:
+        table_name    = (request.form.get('table_name') or '').strip()
+        db            = (request.form.get('database_name') or '').strip()
+        display_name  = (request.form.get('display_name') or '').strip()[:255] or None
+        note          = (request.form.get('note') or '').strip()[:255] or None
+        gid_raw       = (request.form.get('manager_group_id') or '').strip()
+
+        if not TABLE_NAME_RE.match(table_name) or not _write_table_ok(table_name):
+            raise _UserError('このテーブル名は使えません（空白や ` \' " % ; \\ . / を含む，'
+                             '64文字を超える，またはシステムの表と紛らわしい名前）')
+        if db not in DB_CHOICES:
+            raise _UserError('データベースの指定が不正です')
+        is_global = is_global_manager(user_id)
+        if not gid_raw:
+            if not is_global:
+                raise _UserError('管理グループを指定してください')
+            manager_group_id = None
+        else:
+            try:
+                manager_group_id = int(gid_raw)
+            except ValueError:
+                raise _UserError('管理グループの指定が不正です')
+            if manager_group_id not in {g['id'] for g in user_manage_groups(user_id)}:
+                raise _UserError('指定できない管理グループです')
+        if _registry_lookup(table_name, db) or _table_exists(table_name, db):
+            raise _UserError(f'{db} に {table_name} というテーブルがすでにあります。'
+                             '既存のテーブルは「既存テーブルから」で登録してください')
+
+        p = _create_parse_request()
+        if p['errors']:
+            raise _UserError('型に合わない値があるため作成できません。'
+                             '型を変えるか，Excel を直してください。\n'
+                             + '\n'.join(p['errors']))
+
+        # ── 1. テーブルを作る（主キーなし．列はすべて NULL 可）──
+        coldefs = ['%s %s NULL' % (_q(n), _type_ddl(t))
+                   for n, t in zip(p['names'], p['types'])]
+        comment = (('公式データ集でExcelから作成：' + p['filename'])[:200]
+                   .replace('\\', '\\\\').replace("'", "''"))
+        ddl = ('CREATE TABLE %s (\n  %s\n) ENGINE=InnoDB '
+               'DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT=\'%s\''
+               % (_q(table_name), ',\n  '.join(coldefs), comment))
+        conn = mysql.connector.connect(**DB_CHOICES[db]())
+        cursor = conn.cursor()
+        try:
+            cursor.execute(ddl)
+            created = True
+            # ── 2. 行を Excel の順に入れる ──
+            sql = 'INSERT INTO %s (%s) VALUES (%s)' % (
+                _q(table_name), ', '.join(_q(c) for c in p['names']),
+                ', '.join(['%s'] * len(p['names'])))
+            data = [tuple(r) for r in p['rows']]
+            for k in range(0, len(data), INSERT_CHUNK):
+                cursor.executemany(sql, data[k:k + INSERT_CHUNK])
+            conn.commit()
+        finally:
+            cursor.close()
+            conn.close()
+
+        # ── 3. 登録簿に載せる（準備中）と，作成の記録 ──
+        now = get_jst_now()
+        conn = mysql.connector.connect(**DatabaseConfig.default())
+        cursor = conn.cursor()
+        try:
+            cursor.execute("""
+                INSERT INTO official_data_archive_tables
+                    (table_name, database_name, display_name, note,
+                     manager_group_id, created_by, created_at, is_public, final_status)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, 0, %s)
+            """, (table_name, db, display_name, note, manager_group_id,
+                  user_id, now, 'Excelから新規作成'))
+            new_id = cursor.lastrowid
+            cursor.execute("""
+                INSERT INTO official_data_archive_updates
+                    (table_item_id, table_name, database_name,
+                     original_filename, stored_filename, note,
+                     uploaded_by, uploaded_at, status, applied_by, applied_at, row_count)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 'applied', %s, %s, %s)
+            """, (new_id, table_name, db, p['filename'][:255], p['stored'],
+                  f'Excelから新規作成（シート「{p["sheet"]}」，見出し {p["header_row"]} 行目）'[:255],
+                  user_id, now, user_id, now, len(p['rows'])))
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            cursor.close()
+            conn.close()
+        return jsonify({'success': True, 'id': new_id, 'rows': len(p['rows']),
+                        'columns': len(p['names']), 'table_name': table_name})
+    except _UserError as ue:
+        status = 400
+        err = str(ue)
+    except Exception as e:
+        logging.error("api_table_create error: %s", e)
+        status = 500
+        err = f'作成に失敗しました：{e}'
+    # ── 失敗：この要求で作ったテーブルだけを消し，ファイルも消す ──
+    if created:
+        try:
+            c = mysql.connector.connect(**DB_CHOICES[db]())
+            k = c.cursor()
+            k.execute('DROP TABLE %s' % _q(table_name))
+            k.close(); c.close()
+            err += '（作りかけのテーブルは消しました）'
+        except Exception as de:
+            logging.error("api_table_create cleanup %s: %s", table_name, de)
+            err += f'（作りかけのテーブル {table_name} を消せませんでした：{de}）'
+    if p and os.path.exists(p['path']):
+        try:
+            os.remove(p['path'])
+        except OSError:
+            pass
+    return jsonify({'success': False, 'error': err}), status
 
 
 # ────────────────────────────────────────────

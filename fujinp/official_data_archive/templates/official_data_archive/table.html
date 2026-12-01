@@ -267,7 +267,8 @@ function renderUpdates(){
     }
     ops += '</div>';
     const kind = u.kind==='rollback' ? '<span class="k-badge rb">↩ ロールバック</span> '
-               : (u.kind==='migrated' ? '<span class="k-badge legacy">テーブルポスト</span> ' : '');
+               : (u.kind==='migrated' ? '<span class="k-badge legacy">テーブルポスト</span> '
+               : (u.kind==='create' ? '<span class="k-badge">🆕 新規作成</span> ' : ''));
     $tb.append('<tr>' +
       '<td>'+u.id+'</td>' +
       '<td>'+kind+esc(u.uploaded_by_name||'')+'</td>' +

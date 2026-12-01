@@ -258,6 +258,43 @@ input.st-edit[type=text]{width:140px}
            max-height:92vh;display:flex;flex-direction:column;
            box-shadow:0 8px 30px rgba(0,0,0,.3)}
 .modal-box.wide{width:640px}
+.modal-box.xwide{width:900px}
+/* 追加モーダル：作り方の切り替えと新規作成の下見 */
+.add-modes{display:flex;gap:0;margin-bottom:14px;border:1px solid #cbd5e1;border-radius:6px;overflow:hidden}
+.add-mode{flex:1;padding:9px 10px;border:none;background:#f8fafc;color:#475569;
+          font-size:13px;font-weight:700;cursor:pointer}
+.add-mode+.add-mode{border-left:1px solid #cbd5e1}
+.add-mode.active{background:#1a3a5c;color:#fff}
+.add-mode small{display:block;font-weight:400;font-size:10.5px;opacity:.85;margin-top:2px}
+.cr-row{display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap}
+.cr-row > div{flex:1;min-width:140px}
+.cr-row > div.narrow{flex:0 0 110px;min-width:110px}
+.cr-row button{padding:7px 14px;border:none;border-radius:4px;background:#2e6da4;color:#fff;
+               font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap}
+.cr-row button:disabled{background:#94a3b8;cursor:default}
+#cr-preview{display:none;margin-top:12px;border-top:1px dashed #cbd5e1;padding-top:10px}
+#cr-summary{font-size:12px;font-weight:700;color:#1a3a5c;margin-bottom:6px}
+.cr-msg{font-size:11.5px;border-radius:4px;padding:6px 9px;margin:6px 0;white-space:pre-wrap}
+.cr-msg.note{background:#fef9c3;color:#713f12}
+.cr-msg.err{background:#fee2e2;color:#991b1b}
+.cr-msg.ok{background:#dcfce7;color:#166534}
+.cr-scroll{max-height:240px;overflow:auto;border:1px solid #e2e8f0;border-radius:4px;margin-top:6px}
+.cr-scroll table{border-collapse:collapse;font-size:11.5px;width:max-content;min-width:100%}
+.cr-scroll th,.cr-scroll td{border:1px solid #e2e8f0;padding:3px 6px;white-space:nowrap;
+                            max-width:220px;overflow:hidden;text-overflow:ellipsis;text-align:left}
+.cr-scroll thead th{background:#f1f5f9;position:sticky;top:0;z-index:1;vertical-align:bottom}
+.cr-scroll thead th select{width:auto;font-size:11px;padding:2px 3px;margin-top:3px;font-weight:400}
+.cr-scroll thead th .orig{display:block;font-weight:400;color:#94a3b8;font-size:10px}
+.cr-scroll td.null-c{color:#cbd5e1}
+.cr-scroll th.changed select{border-color:#f59e0b;background:#fffbeb}
+.cr-sub{font-size:11px;font-weight:700;color:#555;margin-top:10px}
+.cr-scroll thead th .cr-len{width:58px;font-size:11px;padding:2px 3px;margin-left:3px;font-weight:400}
+.cr-guide{margin:8px 0 2px;font-size:11.5px;color:#334155;background:#f1f5f9;border-radius:4px;padding:6px 10px}
+.cr-guide summary{cursor:pointer;font-weight:700;color:#1a3a5c}
+.cr-guide ol{margin:6px 0 2px 20px;line-height:1.7}
+.cr-guide table{border-collapse:collapse;margin:4px 0 4px 20px;font-size:11.5px}
+.cr-guide td{border:1px solid #cbd5e1;padding:2px 8px;background:#fff;vertical-align:top}
+.cr-guide td:first-child{font-family:Consolas,Monaco,monospace;font-weight:700;white-space:nowrap}
 .modal-box h2{background:#1a3a5c;color:#fff;font-size:14px;padding:11px 16px;
               border-radius:8px 8px 0 0;flex-shrink:0}
 .modal-box .body{padding:16px;overflow-y:auto}
@@ -641,26 +678,84 @@ input.st-edit[type=text]{width:140px}
      モーダル：公式テーブルの追加
 ============================================================ -->
 <div id="modal-bg" class="modal-bg">
-  <div id="modal" class="modal-box">
-    <h2>➕ 公式テーブルにアイテムを追加</h2>
+  <div id="modal" class="modal-box xwide">
+    <h2>➕ 公式テーブルを追加</h2>
     <div class="body">
+      <div class="add-modes">
+        <button type="button" class="add-mode active" data-mode="new">🆕 新規テーブル作成
+          <small>データの入ったExcelをアップロードしてテーブルを作る</small></button>
+        <button type="button" class="add-mode" data-mode="existing">📋 既存テーブルから
+          <small>データベースにすでにあるテーブルを登録する</small></button>
+      </div>
+
+      <!-- 新規作成：Excel の読み取りと下見 -->
+      <div id="cr-block">
+        <div class="cr-row">
+          <div>
+            <label>Excelファイル（.xlsx） <span class="req">*</span></label>
+            <input id="cr-file" type="file" accept=".xlsx">
+          </div>
+          <div id="cr-sheet-wrap" style="display:none">
+            <label>シート</label>
+            <select id="cr-sheet"></select>
+          </div>
+          <div class="narrow">
+            <label>見出しの行</label>
+            <input id="cr-header-row" type="number" min="1" max="100" value="1">
+          </div>
+          <div style="flex:0 0 auto;min-width:0">
+            <button type="button" id="cr-btn-read" disabled>読み取る</button>
+          </div>
+        </div>
+        <details class="cr-guide" open>
+          <summary>📘 Excelから作るときの手引き</summary>
+          <ol>
+            <li>Excelは，1行が見出し（列名），その下がデータという形にしておきます。表題などで見出しが1行目にないときは「見出しの行」に行番号を入れます。</li>
+            <li>ファイルを選ぶと読み取って下見を出します。シートが複数あるときはシートを選びます。</li>
+            <li>列ごとの型は中身から推定しますが，<b>目安です。登録する人が確かめて決めてください。</b>型は次の3つだけです。</li>
+          </ol>
+          <table>
+            <tr><td>INT</td><td>整数。年度・人数・件数・金額（円）など。年度も INT にします。</td></tr>
+            <tr><td>VARCHAR(XX)</td><td>短い文字列。名称・区分・コード（0012 のように先頭が0のものも）・日付・小数など。XX は最大の文字数です（1〜1000）。</td></tr>
+            <tr><td>TEXT</td><td>長い文字列。説明文・備考など，長さが読めないもの。</td></tr>
+          </table>
+          <ol start="4">
+            <li>型に入らない値があると赤で示し，作成できません。型を変えるか，Excelを直して読み直してください。</li>
+            <li>テーブル名・データベース・管理グループを確かめて「作成して登録」を押すと，テーブルができ，全行が入り，「準備中」で登録されます。主キーは付けません（これまでの公式テーブルと同じ）。列はすべて空欄を許します。</li>
+          </ol>
+        </details>
+        <div id="cr-preview">
+          <div id="cr-summary"></div>
+          <div id="cr-msgs"></div>
+          <div class="cr-sub">列と型（★は推定どおり。型や長さを変えると読み直します）と先頭の行</div>
+          <div class="cr-scroll"><table><thead id="cr-thead"></thead><tbody id="cr-tbody"></tbody></table></div>
+        </div>
+      </div>
+
       <label>テーブル名 <span class="req">*</span></label>
       <input id="in-table" type="text" placeholder="例: T_10_01_貸借対照表">
-      <div class="hint">英数字・日本語が使えます（空白や記号 ` ' " % ; などは不可）。登録時に実在確認をします。</div>
-      <label>データベース <span class="req">*</span></label>
-      <select id="in-db"></select>
-      <label>管理グループ <span class="req">*</span></label>
-      <select id="in-group"></select>
-      <div class="hint">このアイテムを管理（追加・削除）できる まいぐるグループ。
+      <div class="hint" id="in-table-hint"></div>
+      <div class="cr-row">
+        <div>
+          <label>データベース <span class="req">*</span></label>
+          <select id="in-db"></select>
+        </div>
+        <div>
+          <label>管理グループ <span class="req">*</span></label>
+          <select id="in-group"></select>
+        </div>
+      </div>
+      <div class="hint">管理グループ：このアイテムを管理（追加・削除）できる まいぐるグループ。
         「公式データ集_」で始まるグループが選べます。</div>
       <label>表示名（任意）</label>
       <input id="in-disp" type="text" placeholder="例: 財務データ（収支）">
       <label>説明（任意）</label>
       <input id="in-note" type="text" placeholder="例: 業務実績報告書の基礎データ">
+      <div class="hint">追加したテーブルは「準備中」（非公開）で載ります。公開は「管理」で切り替えます。</div>
     </div>
     <div class="actions">
       <button id="btn-modal-cancel" class="btn-cancel">キャンセル</button>
-      <button id="btn-modal-ok" class="btn-ok">登録</button>
+      <button id="btn-modal-ok" class="btn-ok">作成して登録</button>
     </div>
   </div>
 </div>
@@ -755,6 +850,8 @@ input.st-edit[type=text]{width:140px}
 <script>
 const URL_TABLES      = '{{ url_for("official_data_archive.api_tables") }}';
 const URL_ADD         = '{{ url_for("official_data_archive.api_table_add") }}';
+const URL_CR_PREVIEW  = '{{ url_for("official_data_archive.api_table_create_preview") }}';
+const URL_CR_CREATE   = '{{ url_for("official_data_archive.api_table_create") }}';
 const URL_DELETE      = '{{ url_for("official_data_archive.api_table_delete") }}';
 const URL_DATA        = '{{ url_for("official_data_archive.api_data") }}';
 const URL_DOWNLOAD    = '{{ url_for("official_data_archive.api_download") }}';
@@ -933,35 +1030,200 @@ function loadTableList(){
 // ============================================================
 // 公式テーブル：アイテムの追加・削除
 // ============================================================
+// 追加モーダルは「新規テーブル作成（Excelから）」と「既存テーブルから」の2通り
+let addMode = 'new';
+let crPreview = null;      // 直近の下見の結果
+let crTypes = null;        // 列ごとの型キー（利用者が変えたものを含む）
+let crBusy = false;
+
+const TABLE_HINT = {
+  'new': '作るテーブルの名前。ファイル名から候補を入れます。英数字・日本語が使えます（空白や記号 ` \' " % ; などは不可）。同じ名前のテーブルがあると作れません。',
+  'existing': '英数字・日本語が使えます（空白や記号 ` \' " % ; などは不可）。登録時に実在確認をします。'
+};
+
+function setAddMode(m){
+  addMode = m;
+  $('.add-mode').removeClass('active');
+  $('.add-mode[data-mode="'+m+'"]').addClass('active');
+  $('#cr-block').toggle(m==='new');
+  $('#in-table-hint').text(TABLE_HINT[m]);
+  $('#btn-modal-ok').text(m==='new' ? '作成して登録' : '登録');
+  updateOkState();
+}
+function updateOkState(){
+  const ok = addMode==='existing' ||
+             (!crBusy && crPreview && !(crPreview.errors||[]).length);
+  $('#btn-modal-ok').prop('disabled', !ok).css('opacity', ok ? 1 : .5);
+}
+function resetCreate(){
+  crPreview = null; crTypes = null;
+  $('#cr-file').val(''); $('#cr-header-row').val(1);
+  $('#cr-sheet').empty(); $('#cr-sheet-wrap').hide();
+  $('#cr-preview').hide(); $('#cr-btn-read').prop('disabled', true);
+}
+
+$('.add-mode').on('click', function(){ setAddMode($(this).data('mode')); });
+
 $('#btn-add').on('click', function(){
   $('#in-table').val(''); $('#in-disp').val(''); $('#in-note').val('');
+  resetCreate();
+  setAddMode('new');
   $('#modal-bg').css('display','flex');
-  $('#in-table').trigger('focus');
 });
 $('#btn-modal-cancel').on('click', function(){ $('#modal-bg').hide(); });
 
+$('#cr-file').on('change', function(){
+  crPreview = null; crTypes = null;
+  $('#cr-sheet').empty(); $('#cr-sheet-wrap').hide(); $('#cr-preview').hide();
+  const f = this.files[0];
+  $('#cr-btn-read').prop('disabled', !f);
+  updateOkState();
+  if(f) readExcel(true);
+});
+$('#cr-btn-read').on('click', function(){ crTypes = null; readExcel(false); });
+$('#cr-sheet').on('change', function(){ crTypes = null; readExcel(false); });
+$('#cr-header-row').on('change', function(){ crTypes = null; if($('#cr-file')[0].files[0]) readExcel(false); });
+
+function crFormData(){
+  const fd = new FormData();
+  fd.append('excel_file', $('#cr-file')[0].files[0]);
+  const sh = $('#cr-sheet').val();
+  if(sh) fd.append('sheet', sh);
+  fd.append('header_row', parseInt($('#cr-header-row').val(),10) || 1);
+  if(crTypes) fd.append('types', JSON.stringify(crTypes));
+  return fd;
+}
+
+function readExcel(first){
+  const f = $('#cr-file')[0].files[0];
+  if(!f) return;
+  if(!/\.xlsx$/i.test(f.name)){ toast('.xlsx ファイルのみ受け付けます', true); return; }
+  crBusy = true; updateOkState();
+  $('#cr-btn-read').prop('disabled', true).text('読み取り中…');
+  $.ajax({url: URL_CR_PREVIEW, method:'POST', data: crFormData(),
+          processData:false, contentType:false})
+    .done(function(r){
+      if(!r.success){ crPreview = null; $('#cr-preview').hide(); alert('読み取れませんでした\n\n'+r.error); return; }
+      crPreview = r;
+      crTypes = r.columns.map(function(c){ return c.type; });
+      if(first && !$('#in-table').val().trim()) $('#in-table').val(r.suggested_name || '');
+      renderCreatePreview();
+    })
+    .fail(function(xhr){
+      crPreview = null; $('#cr-preview').hide();
+      alert('読み取れませんでした\n\n'+((xhr.responseJSON && xhr.responseJSON.error) || '通信エラー'));
+    })
+    .always(function(){
+      crBusy = false;
+      $('#cr-btn-read').prop('disabled', !$('#cr-file')[0].files[0]).text('読み取る');
+      updateOkState();
+    });
+}
+
+function renderCreatePreview(){
+  const r = crPreview;
+  // シートの選択肢（2枚以上あるときだけ出す）
+  const $sh = $('#cr-sheet').empty();
+  (r.sheets||[]).forEach(function(n){ $sh.append($('<option>').val(n).text(n).prop('selected', n===r.sheet)); });
+  $('#cr-sheet-wrap').toggle((r.sheets||[]).length > 1);
+
+  $('#cr-summary').text('シート「'+r.sheet+'」：'+r.row_count+' 行 × '+r.columns.length+' 列' +
+    (r.row_count > r.sample.length ? '（先頭 '+r.sample.length+' 行を表示）' : ''));
+  const $m = $('#cr-msgs').empty();
+  (r.notes||[]).forEach(function(n){ $m.append($('<div class="cr-msg note">').text('📝 '+n)); });
+  (r.errors||[]).forEach(function(e){ $m.append($('<div class="cr-msg err">').text('⛔ '+e)); });
+  if(!(r.errors||[]).length){
+    $m.append($('<div class="cr-msg ok">').text('このまま作成できます。テーブル名などを確かめて「作成して登録」を押してください。'));
+  }
+
+  let ths = '<tr><th>#</th>';
+  r.columns.forEach(function(c, j){
+    const base = typeBase(c.type), ibase = typeBase(c.inferred);
+    const len = base==='varchar' ? typeLen(c.type) : (ibase==='varchar' ? typeLen(c.inferred) : 255);
+    let opts = '';
+    [['int','INT'],['varchar','VARCHAR'],['text','TEXT']].forEach(function(t){
+      opts += '<option value="'+t[0]+'"'+(t[0]===base?' selected':'')+'>'+
+              (t[0]===ibase ? '★ ' : '')+t[1]+'</option>';
+    });
+    const orig = (c.header !== c.name) ? '<span class="orig">見出し：'+esc(c.header||'（空）')+'</span>' : '';
+    ths += '<th class="'+(c.type!==c.inferred?'changed':'')+'">'+esc(c.name)+orig +
+           '<br><select class="cr-type" data-j="'+j+'">'+opts+'</select>' +
+           '<input class="cr-len" type="number" min="1" max="'+(r.varchar_max||1000)+'" data-j="'+j+'" value="'+len+'"' +
+           (base==='varchar' ? '' : ' style="display:none"') + ' title="最大の文字数">' +
+           '</th>';
+  });
+  $('#cr-thead').html(ths+'</tr>');
+  const $tb = $('#cr-tbody').empty();
+  if(!r.sample.length){
+    $tb.html('<tr><td colspan="'+(r.columns.length+1)+'" class="null-c">データの行がありません（列だけのテーブルを作ります）</td></tr>');
+  }
+  r.sample.forEach(function(row, i){
+    let tds = '<td class="null-c">'+(i+1)+'</td>';
+    row.forEach(function(v){
+      tds += (v===null||v===undefined) ? '<td class="null-c">—</td>'
+                                       : '<td title="'+esc(String(v))+'">'+esc(String(v))+'</td>';
+    });
+    $tb.append('<tr>'+tds+'</tr>');
+  });
+  $('#cr-preview').show();
+}
+
+function typeBase(t){ return /^varchar/.test(t||'') ? 'varchar' : (t||''); }
+function typeLen(t){ const m = /^varchar\((\d+)\)$/.exec(t||''); return m ? parseInt(m[1],10) : 255; }
+$('#cr-thead').on('change', '.cr-type, .cr-len', function(){
+  const j = parseInt($(this).data('j'),10);
+  const $th = $(this).closest('th');
+  const base = $th.find('.cr-type').val();
+  let n = parseInt($th.find('.cr-len').val(),10);
+  if(!(n >= 1)) n = 255;
+  n = Math.min(n, (crPreview && crPreview.varchar_max) || 1000);
+  crTypes[j] = base==='varchar' ? 'varchar('+n+')' : base;
+  readExcel(false);
+});
+
 $('#btn-modal-ok').on('click', function(){
+  if($(this).prop('disabled')) return;
   const grpVal = $('#in-group').val();
-  const payload = {
-    table_name:       $('#in-table').val().trim(),
-    database_name:    $('#in-db').val(),
-    manager_group_id: grpVal ? parseInt(grpVal, 10) : null,
-    display_name:     $('#in-disp').val().trim(),
-    note:             $('#in-note').val().trim()
-  };
-  if(!payload.table_name){ toast('テーブル名を入力してください', true); return; }
+  const tname = $('#in-table').val().trim();
+  if(!tname){ toast('テーブル名を入力してください', true); return; }
   if($('#in-group option').length === 0){
     toast('指定できる管理グループがありません', true); return;
   }
-  postJson(URL_ADD, payload).done(function(resp){
-    if(!resp.success){ toast('エラー: '+resp.error, true); return; }
+  const done = function(resp, msg){
+    if(!resp.success){ alert('登録できませんでした\n\n'+resp.error); return; }
     $('#modal-bg').hide();
-    toast('公式テーブルに追加しました');
+    toast(msg);
     loadTableList();
-  }).fail(function(xhr){
-    const err = (xhr.responseJSON && xhr.responseJSON.error) || '通信エラー';
-    toast('エラー: '+err, true);
-  });
+  };
+  const fail = function(xhr){
+    alert('登録できませんでした\n\n'+((xhr.responseJSON && xhr.responseJSON.error) || '通信エラー'));
+  };
+
+  if(addMode === 'existing'){
+    postJson(URL_ADD, {
+      table_name:       tname,
+      database_name:    $('#in-db').val(),
+      manager_group_id: grpVal ? parseInt(grpVal, 10) : null,
+      display_name:     $('#in-disp').val().trim(),
+      note:             $('#in-note').val().trim()
+    }).done(function(resp){ done(resp, '公式テーブルに追加しました（準備中）'); }).fail(fail);
+    return;
+  }
+
+  if(!crPreview){ toast('先にExcelを読み取ってください', true); return; }
+  const fd = crFormData();
+  fd.append('table_name', tname);
+  fd.append('database_name', $('#in-db').val());
+  fd.append('manager_group_id', grpVal || '');
+  fd.append('display_name', $('#in-disp').val().trim());
+  fd.append('note', $('#in-note').val().trim());
+  const $btn = $(this).prop('disabled', true).text('作成中…');
+  $.ajax({url: URL_CR_CREATE, method:'POST', data: fd, processData:false, contentType:false})
+    .done(function(resp){
+      done(resp, '「'+tname+'」を作成し，'+(resp.rows||0)+' 行を入れて登録しました（準備中）');
+    })
+    .fail(fail)
+    .always(function(){ $btn.text('作成して登録'); updateOkState(); });
 });
 
 function deleteItem(t){
@@ -2273,7 +2535,7 @@ function upRowHtml(u, withTable){
     }
   }
   ops += '</div>';
-  const kindMark = u.kind==='rollback' ? '↩ ' : (u.kind==='migrated' ? '📮 ' : '');
+  const kindMark = u.kind==='rollback' ? '↩ ' : (u.kind==='migrated' ? '📮 ' : (u.kind==='create' ? '🆕 ' : ''));
   let tblTd = '';
   if(withTable){
     tblTd = '<td>'+(stIsGlobal ? '<a href="'+tablePageUrl(u.table_item_id)+'">'+esc(u.table_name)+'</a>' : esc(u.table_name))+
