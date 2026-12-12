@@ -712,12 +712,14 @@ input.st-edit[type=text]{width:140px}
           <ol>
             <li>Excelは，1行が見出し（列名），その下がデータという形にしておきます。表題などで見出しが1行目にないときは「見出しの行」に行番号を入れます。</li>
             <li>ファイルを選ぶと読み取って下見を出します。シートが複数あるときはシートを選びます。</li>
-            <li>列ごとの型は中身から推定しますが，<b>目安です。登録する人が確かめて決めてください。</b>型は次の3つだけです。</li>
+            <li>列ごとの型は中身から推定しますが，<b>目安です。登録する人が確かめて決めてください。</b>型は次の5つだけです。</li>
           </ol>
           <table>
             <tr><td>INT</td><td>整数。年度・人数・件数・金額（円）など。年度も INT にします。</td></tr>
-            <tr><td>VARCHAR(XX)</td><td>短い文字列。名称・区分・コード（0012 のように先頭が0のものも）・日付・小数など。XX は最大の文字数です（1〜1000）。</td></tr>
+            <tr><td>VARCHAR(XX)</td><td>短い文字列。名称・区分・コード（0012 のように先頭が0のものも）・小数など。XX は最大の文字数です（1〜1000）。</td></tr>
             <tr><td>TEXT</td><td>長い文字列。説明文・備考など，長さが読めないもの。</td></tr>
+            <tr><td>DATE</td><td>日付。開催日・受付日など。2026-04-01，2026/4/1，2026年4月1日 の形や，Excel の日付のセルが入ります。</td></tr>
+            <tr><td>DATETIME</td><td>日時。日付に時刻（10:05 や 10:05:30）が付くもの。時刻のない値は 0時0分0秒 で入ります。</td></tr>
           </table>
           <ol start="4">
             <li>型に入らない値があると赤で示し，作成できません。型を変えるか，Excelを直して読み直してください。</li>
@@ -1141,7 +1143,7 @@ function renderCreatePreview(){
     const base = typeBase(c.type), ibase = typeBase(c.inferred);
     const len = base==='varchar' ? typeLen(c.type) : (ibase==='varchar' ? typeLen(c.inferred) : 255);
     let opts = '';
-    [['int','INT'],['varchar','VARCHAR'],['text','TEXT']].forEach(function(t){
+    [['int','INT'],['varchar','VARCHAR'],['text','TEXT'],['date','DATE'],['datetime','DATETIME']].forEach(function(t){
       opts += '<option value="'+t[0]+'"'+(t[0]===base?' selected':'')+'>'+
               (t[0]===ibase ? '★ ' : '')+t[1]+'</option>';
     });

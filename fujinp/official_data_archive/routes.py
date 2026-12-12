@@ -36,7 +36,7 @@ official_data_archive routes.py
   - 公開状態（is_public）：非公開（準備中）のテーブルは，全体管理者と，そのテーブルの
     管理グループ・更新担当の所属者にだけ見える（2026-12-01 改修）
   - 追加は2通り（2026-12-01 再改修）：データの入った Excel からテーブルを新規作成する
-    （型は INT／VARCHAR(n)／TEXT の3つ．主キーは持たない）か，既存テーブルを登録する．
+    （型は INT／VARCHAR(n)／TEXT／DATE／DATETIME の5つ．主キーは持たない）か，既存テーブルを登録する．
     FUJIN-P では収集に焦点を当て，整理は FUJIN-T に先送りする
 """
 import os
@@ -3319,8 +3319,8 @@ def api_legacy_drop_bak():
 #   整理（正規化・主キー・外部キー・列の意味づけ）は FUJIN-T に先送りする．
 #     1. /api/tables/create/preview … 読み取りと型の推定（何も作らない）
 #     2. /api/tables/create         … 作成・投入・登録（同じファイルをもう一度送る）
-#   ・型は INT／VARCHAR(n)／TEXT の3つだけ．推定は下見の目安で，登録者が確かめて決める．
-#     日付・小数なども文字列（VARCHAR）として入れる．
+#   ・型は INT／VARCHAR(n)／TEXT／DATE／DATETIME の5つだけ（DATE・DATETIME は 2026-12-06 追加）．
+#     推定は下見の目安で，登録者が確かめて決める．小数などは文字列（VARCHAR）として入れる．
 #   ・主キーは持たない（これまでの公式テーブルに合わせる）．列はすべて NULL 可．
 #   ・作ったテーブルは「準備中」（非公開）で登録簿に載る．
 #   ・元の Excel は更新記録（種別「新規作成」）の申請ファイルとして残す．
@@ -3335,7 +3335,33 @@ VARCHAR_STEPS = (10, 20, 50, 100, 255, 500, 1000)
 _INT32 = 2 ** 31 - 1
 _INT_STR_RE = re.compile(r'^[+-]?(0|[1-9]\d{0,9})$')
 _COMMA_INT_RE = re.compile(r'^[+-]?\d{1,3}(,\d{3})+$')
-_TYPE_RE = re.compile(r'^(int|text|varchar\((\d{1,4})\))$')
+_TYPE_RE = re.compile(r'^(int|text|date|datetime|varchar\((\d{1,4})\))$')
+# 日付・日時として読む文字列：2026-04-01／2026/4/1／2026.4.1／2026年4月1日，
+# 後ろに時刻（10:05 や 10:05:30）が付けば日時
+_DATE_TEXT_RE = re.compile(
+    r'^(\d{4})(?:[-/.](\d{1,2})[-/.](\d{1,2})|年(\d{1,2})月(\d{1,2})日)'
+    r'(?:[ T　]+(\d{1,2}):(\d{2})(?::(\d{2}))?)?$')
+
+
+def _to_datetime(v):
+    """日付・日時として読めれば (datetime, 時刻があるか) を，読めなければ None。"""
+    if isinstance(v, datetime.datetime):
+        return v, v.time() != datetime.time(0)
+    if isinstance(v, datetime.date):
+        return datetime.datetime(v.year, v.month, v.day), False
+    if not isinstance(v, str):
+        return None
+    m = _DATE_TEXT_RE.match(v.strip())
+    if not m:
+        return None
+    g = m.groups()
+    y = int(g[0])
+    mo, d = (int(g[1]), int(g[2])) if g[1] else (int(g[3]), int(g[4]))
+    hh, mi, ss = int(g[5] or 0), int(g[6] or 0), int(g[7] or 0)
+    try:
+        return datetime.datetime(y, mo, d, hh, mi, ss), g[5] is not None
+    except ValueError:
+        return None
 
 
 def _read_sheet(path, sheet=None, header_row=1):
@@ -3454,10 +3480,14 @@ def _varchar_len(maxlen):
 
 
 def _infer_type(values):
-    """1列分の値から型（'int'／'varchar(n)'／'text'）を推定する。"""
+    """1列分の値から型（'int'／'date'／'datetime'／'varchar(n)'／'text'）を推定する。"""
     vals = [v for v in values if v is not None]
     if vals and all(_to_int(v) is not None for v in vals):
         return 'int'
+    if vals:
+        dts = [_to_datetime(v) for v in vals]
+        if all(x is not None for x in dts):
+            return 'datetime' if any(x[1] for x in dts) else 'date'
     maxlen = max((len(_to_text(v)) for v in vals), default=0)
     n = _varchar_len(maxlen)
     return f'varchar({n})' if n else 'text'
@@ -3471,6 +3501,10 @@ def _type_ddl(t):
         return 'INT'
     if m.group(1) == 'text':
         return 'TEXT'
+    if m.group(1) == 'date':
+        return 'DATE'
+    if m.group(1) == 'datetime':
+        return 'DATETIME'
     n = int(m.group(2))
     return f'VARCHAR({n})' if 1 <= n <= VARCHAR_MAX else None
 
@@ -3484,6 +3518,15 @@ def _convert(v, t):
         if n is None:
             raise ValueError('整数ではありません')
         return n
+    if t in ('date', 'datetime'):
+        x = _to_datetime(v)
+        if x is None:
+            raise ValueError('日付・日時として読めません')
+        if t == 'date':
+            if x[1]:
+                raise ValueError('時刻が付いています（DATETIME にしてください）')
+            return x[0].date()
+        return x[0]
     s = _to_text(v)
     if t.startswith('varchar('):
         n = int(t[8:-1])
@@ -3607,7 +3650,9 @@ def api_table_create_preview():
         pass
     cols = [{'name': n, 'header': h, 'type': t, 'inferred': it}
             for n, h, t, it in zip(p['names'], p['header'], p['types'], p['inferred'])]
-    sample = [list(r) for r in p['rows'][:CREATE_PREVIEW_ROWS]]
+    # 日付・日時は YYYY-MM-DD（HH:MM:SS）の文字列で見せる
+    sample = [[_to_text(v) if isinstance(v, (datetime.date, datetime.time)) else v
+               for v in r] for r in p['rows'][:CREATE_PREVIEW_ROWS]]
     return jsonify({
         'success': True,
         'sheets': p['sheets'], 'sheet': p['sheet'], 'header_row': p['header_row'],
