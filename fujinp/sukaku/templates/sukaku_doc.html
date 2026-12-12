@@ -1,0 +1,391 @@
+{#
+  This file is part of FUJIN-P.
+  SPDX-FileCopyrightText: 2024-2026 Toyoaki Nishida
+  SPDX-License-Identifier: AGPL-3.0-or-later
+  Source: https://github.com/nishida-toyoaki/fujin-p
+#}
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>{{ doc.title }} - すうかく</title>
+<style>
+:root{--bg:#ffffff;--ink:#14110f;--mute:#5d5a66;--line:#e2e1ea;--u:#1d2bd8;--u2:#7d86e8;--red:#c8372d;--teal:#2f7f76;--soft:#f5f6fc;--done:#f1f7f2;--rev:#fff4f2}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:#eef0f7;color:var(--ink);font:15px/1.65 "Noto Sans JP","Hiragino Kaku Gothic ProN","Yu Gothic",sans-serif}
+.wrap{max-width:1400px;margin:0 auto;padding:0 max(2vw,12px)}
+button,select,input,textarea{font:inherit;color:inherit}
+.btn,button{display:inline-block;min-height:36px;padding:5px 14px;border:1px solid var(--line);border-radius:6px;background:#fff;cursor:pointer;text-decoration:none;color:var(--ink);font-size:14px}
+.btn.pri,button.pri{background:var(--u);border-color:var(--u);color:#fff}
+.btn.fujin{background:#dc2626;border-color:#dc2626;color:#fff;font-weight:700}
+.btn.danger,button.danger{color:var(--red)}
+button:disabled{opacity:.5;cursor:default}
+.hdr{background:#fff;border-bottom:3px solid var(--u);padding:12px 0}
+.hdr .wrap{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center}
+.hdr h1{font-family:"Noto Serif JP",serif;font-size:22px;margin:0;flex:1 1 auto}
+.hdr h1 small{font-size:13px;color:var(--mute);font-family:inherit;margin-left:10px;font-weight:400}
+.hdr .btns{display:flex;gap:8px}
+.panel{background:#fff;border:1px solid var(--line);border-radius:10px;padding:16px 20px;margin:14px 0}
+.panel h2{font-family:"Noto Serif JP",serif;font-size:18px;margin:0 0 8px}
+.hint{font-size:13.5px;color:var(--mute);margin:4px 0 10px}
+input[type=text],textarea.big,select{width:100%;padding:6px 10px;border:1px solid var(--line);border-radius:6px;background:#fff;font-size:15px}
+textarea.big{min-height:180px;font-family:Consolas,Monaco,monospace;font-size:13px;line-height:1.5}
+label.f{display:block;font-weight:700;font-size:13.5px;margin:10px 0 4px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px}
+.toast{position:fixed;top:14px;right:14px;padding:10px 16px;border-radius:8px;color:#fff;background:var(--teal);opacity:0;transition:.3s;z-index:100;pointer-events:none;max-width:60%}
+.toast.show{opacity:1}.toast.err{background:var(--red)}
+.b{display:inline-block;font-size:12px;font-weight:700;padding:0 7px;border-radius:3px;line-height:1.7}
+.bA{background:var(--u);color:#fff}.bB{background:var(--u2);color:#fff}.bR{background:var(--teal);color:#fff}.bC{border:1px solid var(--line);color:var(--mute)}.bX{background:var(--red);color:#fff}
+.meta{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:10px 16px}
+@media(max-width:900px){.meta{grid-template-columns:1fr}}
+.meta textarea{width:100%;min-height:62px;padding:6px 10px;border:1px solid var(--line);border-radius:6px;font-size:14px}
+.prog{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 14px;align-items:center;margin-top:12px}
+.bar{height:14px;background:var(--soft);border-radius:7px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--teal);width:0;transition:width .4s}
+.pn{font-weight:700;white-space:nowrap;font-size:14px}
+.tabs{display:flex;flex-wrap:wrap;gap:4px;margin-top:14px;border-bottom:2px solid var(--u)}
+.tabs button{border-radius:6px 6px 0 0;border-bottom:0;min-height:38px;font-weight:700}
+.tabs button[aria-selected=true]{background:var(--u);color:#fff;border-color:var(--u)}
+.tab{display:none}.tab.on{display:block}
+.tools{position:sticky;top:0;z-index:5;background:#fff;border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin:12px 0 8px;display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center}
+.seg{display:flex;flex-wrap:wrap;gap:4px}
+.seg button{min-height:32px;padding:3px 10px;font-size:13.5px}
+.seg button[aria-pressed=true]{background:var(--ink);color:#fff;border-color:var(--ink)}
+.tools input[type=search]{flex:1 1 200px;min-height:34px;padding:4px 10px;border:1px solid var(--line);border-radius:6px}
+table.ck{border-collapse:collapse;width:100%;font-size:14px;background:#fff;table-layout:fixed}
+table.ck col.w-o{width:5.6em}table.ck col.w-c{width:5.4em}table.ck col.w-r{width:4.2em}table.ck col.w-p{width:10em}table.ck col.w-v{width:14%}table.ck col.w-b{width:22%}table.ck col.w-m{width:19%}table.ck col.w-n{width:22%}
+table.ck th{position:sticky;top:54px;background:var(--soft);text-align:left;font-weight:700;padding:7px 6px;border-bottom:2px solid var(--line);white-space:nowrap;z-index:2;font-size:13px}
+table.ck td{border-bottom:1px solid var(--line);padding:5px;vertical-align:top}
+tr.done td{background:var(--done)}
+tr.rev td{background:var(--rev)}
+td.ord input{width:4.8em;text-align:right;padding:3px;border:1px solid var(--line);border-radius:4px;font-size:13.5px}
+td.c{text-align:center;white-space:nowrap}
+td.c input{width:22px;height:22px;cursor:pointer}
+td.c input.k{accent-color:var(--teal)}
+td.c input.r{accent-color:var(--red)}
+td textarea{width:100%;min-height:3em;padding:4px 6px;border:1px solid transparent;border-radius:4px;background:transparent;resize:vertical;font-size:13.5px;line-height:1.55;field-sizing:content}
+td textarea:hover{border-color:var(--line)}
+td textarea:focus{border-color:var(--u);background:#fff}
+td.val textarea{font-weight:700}
+td.memo textarea{background:#fffdf3}
+.key{font-family:Consolas,monospace;font-size:11.5px;color:var(--mute)}
+.vsel{font-size:12px;font-weight:700;padding:1px 2px;border:1px solid var(--line);border-radius:4px;margin-top:3px;width:100%}
+.when{display:block;font-size:11px;color:var(--mute);margin-top:3px}
+.cn{font-size:12.5px;color:#6b4e00;background:#fff8e1;border-left:3px solid #f0b400;padding:3px 6px;margin-top:4px;white-space:pre-wrap}
+.del{min-height:26px;padding:1px 7px;font-size:12px;color:var(--mute);margin-top:4px}
+.del.arm,.danger.arm{color:#fff;background:var(--red);border-color:var(--red)}
+.empty{padding:30px;text-align:center;color:var(--mute)}
+.res{white-space:pre-wrap;font-size:13.5px;background:var(--soft);border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin-top:10px;display:none}
+.res.on{display:block}
+.log{width:100%;border-collapse:collapse;font-size:13px}
+.log td,.log th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}
+.log th{background:var(--soft);white-space:nowrap}
+.foot{display:flex;flex-wrap:wrap;gap:10px;margin:12px 0 30px}
+@media(max-width:900px){
+ table.ck thead{display:none}
+ table.ck,table.ck tbody,table.ck tr,table.ck td{display:block}
+ table.ck tr{border:1px solid var(--line);border-radius:8px;margin:10px 0;padding:6px 8px}
+ table.ck td{border:0;padding:3px 0}
+ table.ck td::before{content:attr(data-l);display:block;font-size:12px;color:var(--mute)}
+ td.c,td.ord{display:inline-block!important;margin-right:14px}
+ td.pl{width:auto}
+ .tools{position:static}
+}
+</style>
+</head>
+<body>
+<div class="hdr"><div class="wrap">
+  <h1>🔢 すうかく<small>文書中の数字の確認</small></h1>
+  <div class="btns">
+    <a class="btn" href="{{ url_for('sukaku.index') }}">トップ</a>
+    <a class="btn fujin" href="{{ url_for('sukaku.return_to_fujin') }}">FUJIN-P</a>
+  </div>
+</div></div>
+<div class="wrap">
+
+<div class="panel">
+  <div class="meta">
+    <div>
+      <label class="f" style="margin-top:0">対象文書</label>
+      <input type="text" id="title" value="{{ doc.title }}">
+      <div class="hint" id="roundInfo">第{{ doc.current_round }}巡（第{{ doc.current_round }}版）{% if not has_text %}．本文は登録されていません（プロンプトと一緒に文書を添付してください）{% endif %}</div>
+    </div>
+    <div>
+      <label class="f" style="margin-top:0">資料の優先順位と注意（プロンプトに載せます）</label>
+      <textarea id="sources">{{ doc.sources_note or '' }}</textarea>
+    </div>
+  </div>
+  <div class="prog"><div class="bar"><i id="barI"></i></div><div class="pn" id="pn">—</div></div>
+  <div class="hint" id="status" style="min-height:1.4em;margin-bottom:0"></div>
+
+  <div class="tabs" role="tablist">
+    <button role="tab" data-t="t1">① プロンプト</button>
+    <button role="tab" data-t="t3">③ 取り込み</button>
+    <button role="tab" data-t="t5">⑤⑥ チェック表</button>
+    <button role="tab" data-t="t7">⑦ 改訂依頼</button>
+    <button role="tab" data-t="t8">⑧ 改訂版</button>
+    <button role="tab" data-t="tv">版と記録</button>
+  </div>
+
+  <section class="tab" id="t1">
+    <p class="hint">点検リスト作成用のプロンプトを作ります．② このプロンプトを，元の文書と根拠資料と一緒に Claude に渡してください．前の巡のチェック表があれば，その一覧もプロンプトに入り，Claude は同じ件に同じ key を付けて返します．</p>
+    <div class="row">
+      <label><input type="checkbox" id="inc1" {% if has_text %}checked{% else %}disabled{% endif %}> 本文をプロンプトに含める</label>
+      <button class="pri" id="mk1">プロンプトを作る</button>
+      <button id="cp1" disabled>コピー</button>
+    </div>
+    <textarea class="big" id="out1" readonly style="min-height:300px;margin-top:10px" placeholder="ここにプロンプトが出ます"></textarea>
+  </section>
+
+  <section class="tab" id="t3">
+    <p class="hint">Claude が返した出力（<code>&lt;&lt;&lt;SUKAKU&gt;&gt;&gt;</code> から <code>&lt;&lt;&lt;END&gt;&gt;&gt;</code> まで）を貼り付けます．「下見」は数を数えるだけで書き込みません．取り込みは key で上書きするので，同じものを何度取り込んでも行は増えません．</p>
+    <textarea class="big" id="in3" style="min-height:260px" placeholder="&lt;&lt;&lt;SUKAKU&gt;&gt;&gt; …"></textarea>
+    <div class="row"><button id="dry3">下見</button><button class="pri" id="go3">取り込む</button></div>
+    <div class="res" id="res3"></div>
+  </section>
+
+  <section class="tab" id="t5">
+    <div class="tools">
+      <div class="seg" id="fs">
+        <button data-f="all" aria-pressed="true">すべて</button>
+        <button data-f="todo" aria-pressed="false">未確認</button>
+        <button data-f="done" aria-pressed="false">確認済み</button>
+        <button data-f="rev" aria-pressed="false">要改訂</button>
+      </div>
+      <div class="seg" id="fv">
+        <button data-v="" aria-pressed="true">全判定</button>
+        {% for k, v in verdicts.items() %}<button data-v="{{ k }}" aria-pressed="false">{{ k }} {{ v }}</button>{% endfor %}
+      </div>
+      <input type="search" id="q" placeholder="箇所・数値・根拠・メモを検索">
+    </div>
+    <table class="ck">
+      <colgroup><col class="w-o"><col class="w-c"><col class="w-r"><col class="w-p"><col class="w-v"><col class="w-b"><col class="w-m"><col class="w-n"></colgroup>
+      <thead><tr><th>順</th><th>確認</th><th>要改訂</th><th>箇所</th><th>数値・記述</th><th>根拠</th><th>検算の仕方</th><th>対応メモ</th></tr></thead>
+      <tbody id="tb"></tbody>
+    </table>
+    <div class="empty" id="empty" hidden>表示する行がありません</div>
+    <div class="foot">
+      <button id="addRow">行を追加</button>
+      <button id="copyMd">表を Markdown でコピー</button>
+      <a class="btn" href="{{ url_for('sukaku.markdown_download', doc_id=doc.id) }}">Markdown をダウンロード</a>
+    </div>
+    <p class="hint">順は小数点以下2桁までの数です．小さい順に並びます．手で順を変えた行は，次の取り込みでも順を保ちます．判定の記号：{% for k, v in verdicts.items() %}{{ k }}＝{{ v }}{% if not loop.last %}，{% endif %}{% endfor %}．</p>
+  </section>
+
+  <section class="tab" id="t7">
+    <p class="hint">「要改訂」の印を付けた行から改訂依頼プロンプトを作ります．各行の対応メモが改訂要求になります．⑧ このプロンプトを元の文書と一緒に Claude に渡してください．</p>
+    <div class="row">
+      <label><input type="checkbox" id="inc7" {% if has_text %}checked{% else %}disabled{% endif %}> 本文をプロンプトに含める</label>
+      <button class="pri" id="mk7">プロンプトを作る</button>
+      <button id="cp7" disabled>コピー</button>
+      <span class="hint" id="n7" style="margin:0"></span>
+    </div>
+    <textarea class="big" id="out7" readonly style="min-height:300px;margin-top:10px" placeholder="ここにプロンプトが出ます"></textarea>
+  </section>
+
+  <section class="tab" id="t8">
+    <p class="hint">Claude が返した出力（<code>&lt;&lt;&lt;REVISED&gt;&gt;&gt;</code> から <code>&lt;&lt;&lt;END&gt;&gt;&gt;</code> まで）を貼り付けます．改訂版は次の版として保存され，改訂済みの行は「要改訂」が外れて未確認に戻ります（改訂後の記述を確かめ直すため）．取り込んだら①に戻って次の巡を始めます．</p>
+    <textarea class="big" id="in8" style="min-height:260px" placeholder="&lt;&lt;&lt;REVISED&gt;&gt;&gt; …"></textarea>
+    <div class="row"><button class="pri" id="go8">改訂版を取り込む</button></div>
+    <div class="res" id="res8"></div>
+  </section>
+
+  <section class="tab" id="tv">
+    <h2 style="font-size:16px;margin-top:12px">版</h2>
+    <table class="log">
+      <thead><tr><th>版</th><th>種類</th><th>本文</th><th>日時</th><th></th></tr></thead>
+      <tbody>
+      {% for v in versions %}
+        <tr><td>第{{ v.round_no }}版</td><td>{{ v.label }}</td><td>{{ v.n or 0 }} 字（{{ v.content_type }}）</td><td>{{ v.created_s }}</td>
+            <td>{% if v.n %}<a href="{{ url_for('sukaku.version_download', doc_id=doc.id, rnd=v.round_no) }}">ダウンロード</a>{% endif %}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    <h2 style="font-size:16px;margin-top:16px">版を手で登録する</h2>
+    <p class="hint">Claude の外で直した版を次の版にします．登録すると巡が一つ進みます．</p>
+    <form id="vform">
+      <input type="text" name="label" placeholder="版の説明（例：編集部で直した版）">
+      <textarea class="big" name="text" style="min-height:120px;margin-top:6px" placeholder="本文を貼り付けます"></textarea>
+      <div class="row">
+        <select name="content_type" style="width:auto"><option value="txt">テキスト</option><option value="md">Markdown</option><option value="html">HTML</option></select>
+        <input type="file" name="file" accept=".txt,.md,.markdown,.html,.htm">
+        <button class="pri" type="submit">登録する</button>
+      </div>
+    </form>
+    <h2 style="font-size:16px;margin-top:16px">作業の記録</h2>
+    <table class="log">
+      <thead><tr><th>日時</th><th>巡</th><th>内容</th></tr></thead>
+      <tbody>
+      {% for l in logs %}<tr><td style="white-space:nowrap">{{ l.created_s }}</td><td>{{ l.round_no or '' }}</td><td>{{ l.summary }}</td></tr>{% endfor %}
+      </tbody>
+    </table>
+    <div class="row" style="margin-top:20px"><button class="danger" id="delDoc">この文書を削除する</button><span class="hint" style="margin:0">件・版・記録ごと消えます．</span></div>
+  </section>
+</div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+const DOC = {{ doc.id }};
+const BASE = "{{ url_for('sukaku.index') }}".replace(/\/$/, '');
+const VERDICTS = {{ verdicts | tojson }};
+let items = [], fState = 'all', fVerdict = '', query = '';
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+function toast(msg, err){ const t=$('#toast'); t.textContent=msg; t.className='toast show'+(err?' err':''); clearTimeout(t._h); t._h=setTimeout(()=>t.className='toast',2600); }
+async function api(path, opt={}){
+  const r = await fetch(BASE+path, Object.assign({credentials:'same-origin'}, opt));
+  let j; try{ j = await r.json(); }catch(e){ throw new Error('応答を読めません（'+r.status+'）'); }
+  if(!j.ok) throw new Error(j.error || 'エラー');
+  return j;
+}
+const post = (path, body) => api(path, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body||{})});
+
+/* タブ */
+function showTab(id){
+  document.querySelectorAll('.tabs button').forEach(b=>b.setAttribute('aria-selected', b.dataset.t===id));
+  document.querySelectorAll('.tab').forEach(s=>s.classList.toggle('on', s.id===id));
+  try{ localStorage.setItem('sukaku_tab_'+DOC, id); }catch(e){}
+}
+document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>showTab(b.dataset.t));
+
+/* 題・資料の注意 */
+$('#title').addEventListener('change', e=>post(`/api/doc/${DOC}/meta`, {title:e.target.value}).then(()=>toast('題を保存しました')).catch(e=>toast(e.message,true)));
+$('#sources').addEventListener('change', e=>post(`/api/doc/${DOC}/meta`, {sources_note:e.target.value}).then(()=>toast('資料の注意を保存しました')).catch(e=>toast(e.message,true)));
+
+/* チェック表 */
+async function load(){
+  const j = await api(`/api/doc/${DOC}/items`);
+  items = j.items; render();
+}
+function progress(){
+  const n = items.length, d = items.filter(x=>x.checked).length, r = items.filter(x=>x.needs_revision).length;
+  $('#barI').style.width = n ? (100*d/n)+'%' : '0';
+  $('#pn').textContent = `確認 ${d}／${n} 件　要改訂 ${r} 件`;
+  $('#n7').textContent = `要改訂 ${r} 件`;
+}
+function visible(x){
+  if(fState==='todo' && x.checked) return false;
+  if(fState==='done' && !x.checked) return false;
+  if(fState==='rev' && !x.needs_revision) return false;
+  if(fVerdict && x.verdict!==fVerdict) return false;
+  if(query){ const h=[x.key,x.place,x.value,x.basis,x.method,x.memo,x.claude_note].join('\n').toLowerCase(); if(!h.includes(query)) return false; }
+  return true;
+}
+function rowHtml(x){
+  const vopts = Object.entries(VERDICTS).map(([k,v])=>`<option value="${k}"${k===x.verdict?' selected':''}>${k} ${v}</option>`).join('');
+  return `<td class="ord" data-l="順"><input data-f="sort_order" value="${x.order}" inputmode="decimal"></td>
+  <td class="c" data-l="確認"><input type="checkbox" class="k" data-f="checked"${x.checked?' checked':''} aria-label="確認済み"><span class="when">${esc(x.checked_at)}</span></td>
+  <td class="c" data-l="要改訂"><input type="checkbox" class="r" data-f="needs_revision"${x.needs_revision?' checked':''} aria-label="要改訂"></td>
+  <td class="pl" data-l="箇所"><textarea data-f="place">${esc(x.place)}</textarea><select class="vsel b${esc(x.verdict)}" data-f="verdict">${vopts}</select><span class="key">${esc(x.key)}${x.first_round?'　第'+x.first_round+'巡から':''}</span><br><button class="del">削除</button></td>
+  <td class="val" data-l="数値・記述"><textarea data-f="value_text">${esc(x.value)}</textarea></td>
+  <td data-l="根拠"><textarea data-f="basis">${esc(x.basis)}</textarea>${x.claude_note?`<div class="cn">${esc(x.claude_note)}</div>`:''}</td>
+  <td data-l="検算の仕方"><textarea data-f="method">${esc(x.method)}</textarea></td>
+  <td class="memo" data-l="対応メモ"><textarea data-f="memo" placeholder="確かめた結果・直し方">${esc(x.memo)}</textarea></td>`;
+}
+function render(){
+  const tb = $('#tb'); const focusId = document.activeElement?.closest('tr')?.dataset.id;
+  if(focusId) { progress(); return; }   /* 書き込み中の行を壊さない */
+  const vis = items.filter(visible);
+  tb.innerHTML = vis.map(x=>`<tr data-id="${x.id}" class="${x.needs_revision?'rev':(x.checked?'done':'')}">${rowHtml(x)}</tr>`).join('');
+  $('#empty').hidden = vis.length>0;
+  progress();
+}
+function replaceItem(it){
+  const i = items.findIndex(x=>x.id===it.id); if(i>=0) items[i]=it;
+  const tr = document.querySelector(`tr[data-id="${it.id}"]`);
+  if(tr){ tr.className = it.needs_revision?'rev':(it.checked?'done':''); tr.querySelector('.when').textContent = it.checked_at;
+    tr.querySelector('.vsel').className='vsel b'+it.verdict; }
+  progress();
+}
+const MAP = {sort_order:'order', value_text:'value'};
+$('#tb').addEventListener('change', async e=>{
+  const el = e.target, f = el.dataset.f; if(!f) return;
+  const id = +el.closest('tr').dataset.id;
+  let v = el.type==='checkbox' ? el.checked : el.value;
+  if(f==='sort_order'){ const n=Number(String(v).replace(/[０-９．]/g,c=>c==='．'?'.':String.fromCharCode(c.charCodeAt(0)-0xFEE0))); if(!isFinite(n)){ toast('順は数で入れてください',true); return; } v=Math.round(n*100)/100; el.value=v; }
+  try{
+    const j = await post(`/api/item/${id}`, {[f]: v});
+    replaceItem(j.item);
+    if(f==='sort_order'){ items.sort((a,b)=>a.order-b.order||a.id-b.id); el.blur(); render(); }
+    $('#status').textContent = '保存しました　'+new Date().toLocaleTimeString('ja-JP');
+  }catch(err){ toast(err.message,true); }
+});
+$('#tb').addEventListener('click', async e=>{
+  const b = e.target.closest('.del'); if(!b) return;
+  if(!b.classList.contains('arm')){ b.classList.add('arm'); b.textContent='もう一度で削除'; setTimeout(()=>{b.classList.remove('arm'); b.textContent='削除';},3000); return; }
+  const id = +b.closest('tr').dataset.id;
+  try{ await post(`/api/item/${id}/delete`); items = items.filter(x=>x.id!==id); b.blur(); render(); toast('行を削除しました'); }catch(err){ toast(err.message,true); }
+});
+$('#fs').onclick = e=>{ const b=e.target.closest('button'); if(!b) return; fState=b.dataset.f; $('#fs').querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',x===b)); document.activeElement.blur(); render(); };
+$('#fv').onclick = e=>{ const b=e.target.closest('button'); if(!b) return; fVerdict=b.dataset.v; $('#fv').querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',x===b)); document.activeElement.blur(); render(); };
+$('#q').addEventListener('input', e=>{ query=e.target.value.trim().toLowerCase(); render(); });
+$('#addRow').onclick = async ()=>{ try{ const j=await post(`/api/doc/${DOC}/item_add`); items.push(j.item); document.activeElement.blur(); render(); const tr=document.querySelector(`tr[data-id="${j.item.id}"]`); tr?.scrollIntoView({block:'center'}); tr?.querySelector('[data-f=place]')?.focus(); }catch(err){ toast(err.message,true); } };
+$('#copyMd').onclick = async ()=>{
+  const e = s=>String(s||'').replace(/\|/g,'｜').replace(/\n/g,'<br>');
+  const L = ['| 順 | 確認 | 改訂 | 箇所 | 数値・記述 | 判定 | 根拠 | 検算の仕方 | 対応メモ |','|---:|:---:|:---:|---|---|:---:|---|---|---|'];
+  items.filter(visible).forEach(x=>L.push(`| ${x.order} | ${x.checked?'☑':'☐'} | ${x.needs_revision?'要':''} | ${e(x.place)} | ${e(x.value)} | ${x.verdict} | ${e(x.basis)} | ${e(x.method)} | ${e(x.memo)} |`));
+  try{ await navigator.clipboard.writeText(L.join('\n')); toast('表示中の行を Markdown でコピーしました'); }catch(err){ toast('コピーできませんでした',true); }
+};
+
+/* ① ⑦ プロンプト */
+async function mkPrompt(kind, inc, out, cp){
+  try{
+    const j = await api(`/api/doc/${DOC}/prompt/${kind}?include_text=${$(inc).checked?1:0}`);
+    $(out).value = j.prompt; $(cp).disabled = false; toast('プロンプトを作りました（'+j.prompt.length.toLocaleString()+' 字）');
+  }catch(err){ toast(err.message,true); }
+}
+async function copyOut(out){ try{ await navigator.clipboard.writeText($(out).value); toast('コピーしました'); }catch(e){ $(out).select(); toast('自動でコピーできません．選択したので Ctrl+C でコピーしてください',true); } }
+$('#mk1').onclick = ()=>mkPrompt('checklist','#inc1','#out1','#cp1');
+$('#cp1').onclick = ()=>copyOut('#out1');
+$('#mk7').onclick = ()=>mkPrompt('revision','#inc7','#out7','#cp7');
+$('#cp7').onclick = ()=>copyOut('#out7');
+
+/* ③ 取り込み */
+async function imp(dry){
+  const text = $('#in3').value; if(!text.trim()){ toast('貼り付けてください',true); return; }
+  try{
+    const j = await post(`/api/doc/${DOC}/import`, {text, dry_run:dry});
+    const r = $('#res3'); r.classList.add('on');
+    r.textContent = (dry?'【下見】':'【取り込み済み】')+j.summary + (j.missing.length? '\n出力に無かった key：'+j.missing.join('，'):'');
+    if(!dry){ await load(); toast('取り込みました'); }
+  }catch(err){ toast(err.message,true); }
+}
+$('#dry3').onclick = ()=>imp(true);
+$('#go3').onclick = ()=>imp(false);
+
+/* ⑧ 改訂版 */
+$('#go8').onclick = async ()=>{
+  const text = $('#in8').value; if(!text.trim()){ toast('貼り付けてください',true); return; }
+  try{
+    const j = await post(`/api/doc/${DOC}/revised`, {text});
+    const r = $('#res8'); r.classList.add('on');
+    r.textContent = j.summary + (j.others.length? '\n要求外で揃えた箇所：\n'+j.others.map(o=>'・'+(o.place||'')+'：'+(o.new_value||'')+(o.note?'（'+o.note+'）':'')).join('\n'):'') + '\n\n①に戻って次の巡のプロンプトを作れます．画面を読み直すと版の一覧に反映されます．';
+    $('#roundInfo').textContent = `第${j.round}巡（第${j.round}版）`;
+    await load(); toast('第'+j.round+'版を取り込みました');
+  }catch(err){ toast(err.message,true); }
+};
+
+/* 版の手動登録・文書の削除 */
+$('#vform').onsubmit = async e=>{
+  e.preventDefault();
+  try{
+    const r = await fetch(`${BASE}/api/doc/${DOC}/version`, {method:'POST', body:new FormData(e.target), credentials:'same-origin'});
+    const j = await r.json(); if(!j.ok) throw new Error(j.error||'エラー');
+    toast('第'+j.round+'版を登録しました'); setTimeout(()=>location.reload(), 800);
+  }catch(err){ toast(err.message,true); }
+};
+$('#delDoc').onclick = async e=>{
+  const b = e.target;
+  if(!b.classList.contains('arm')){ b.classList.add('arm'); b.textContent='もう一度押すと削除します'; setTimeout(()=>{b.classList.remove('arm'); b.textContent='この文書を削除する';},4000); return; }
+  try{ await post(`/api/doc/${DOC}/delete`); location.href = BASE + '/'; }catch(err){ toast(err.message,true); }
+};
+
+let firstTab = 't5';
+try{ firstTab = localStorage.getItem('sukaku_tab_'+DOC) || null; }catch(e){ firstTab=null; }
+load().then(()=>{ showTab(firstTab || (items.length ? 't5' : 't1')); }).catch(err=>{ showTab('t1'); toast(err.message,true); });
+</script>
+</body>
+</html>

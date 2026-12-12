@@ -1,0 +1,123 @@
+{#
+  This file is part of FUJIN-P.
+  SPDX-FileCopyrightText: 2024-2026 Toyoaki Nishida
+  SPDX-License-Identifier: AGPL-3.0-or-later
+  Source: https://github.com/nishida-toyoaki/fujin-p
+#}
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>すうかく</title>
+<style>
+:root{--bg:#ffffff;--ink:#14110f;--mute:#5d5a66;--line:#e2e1ea;--u:#1d2bd8;--u2:#7d86e8;--red:#c8372d;--teal:#2f7f76;--soft:#f5f6fc;--done:#f1f7f2;--rev:#fff4f2}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:#eef0f7;color:var(--ink);font:15px/1.65 "Noto Sans JP","Hiragino Kaku Gothic ProN","Yu Gothic",sans-serif}
+.wrap{max-width:1400px;margin:0 auto;padding:0 max(2vw,12px)}
+button,select,input,textarea{font:inherit;color:inherit}
+.btn,button{display:inline-block;min-height:36px;padding:5px 14px;border:1px solid var(--line);border-radius:6px;background:#fff;cursor:pointer;text-decoration:none;color:var(--ink);font-size:14px}
+.btn.pri,button.pri{background:var(--u);border-color:var(--u);color:#fff}
+.btn.fujin{background:#dc2626;border-color:#dc2626;color:#fff;font-weight:700}
+.btn.danger,button.danger{color:var(--red)}
+button:disabled{opacity:.5;cursor:default}
+.hdr{background:#fff;border-bottom:3px solid var(--u);padding:12px 0}
+.hdr .wrap{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center}
+.hdr h1{font-family:"Noto Serif JP",serif;font-size:22px;margin:0;flex:1 1 auto}
+.hdr h1 small{font-size:13px;color:var(--mute);font-family:inherit;margin-left:10px;font-weight:400}
+.hdr .btns{display:flex;gap:8px}
+.panel{background:#fff;border:1px solid var(--line);border-radius:10px;padding:16px 20px;margin:14px 0}
+.panel h2{font-family:"Noto Serif JP",serif;font-size:18px;margin:0 0 8px}
+.hint{font-size:13.5px;color:var(--mute);margin:4px 0 10px}
+input[type=text],textarea.big,select{width:100%;padding:6px 10px;border:1px solid var(--line);border-radius:6px;background:#fff;font-size:15px}
+textarea.big{min-height:180px;font-family:Consolas,Monaco,monospace;font-size:13px;line-height:1.5}
+label.f{display:block;font-weight:700;font-size:13.5px;margin:10px 0 4px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px}
+.toast{position:fixed;top:14px;right:14px;padding:10px 16px;border-radius:8px;color:#fff;background:var(--teal);opacity:0;transition:.3s;z-index:100;pointer-events:none;max-width:60%}
+.toast.show{opacity:1}.toast.err{background:var(--red)}
+.b{display:inline-block;font-size:12px;font-weight:700;padding:0 7px;border-radius:3px;line-height:1.7}
+.bA{background:var(--u);color:#fff}.bB{background:var(--u2);color:#fff}.bR{background:var(--teal);color:#fff}.bC{border:1px solid var(--line);color:var(--mute)}.bX{background:var(--red);color:#fff}
+.docs{width:100%;border-collapse:collapse;font-size:14.5px}
+.docs th{text-align:left;background:var(--soft);padding:7px 8px;border-bottom:2px solid var(--line);white-space:nowrap}
+.docs td{padding:8px;border-bottom:1px solid var(--line);vertical-align:middle}
+.docs a{color:var(--u);font-weight:700;text-decoration:none}
+.bar{height:10px;background:var(--soft);border-radius:5px;overflow:hidden;min-width:120px}
+.bar i{display:block;height:100%;background:var(--teal)}
+.num{white-space:nowrap;font-size:13px;color:var(--mute)}
+.steps{margin:6px 0 0;padding-left:1.4em;font-size:14px}
+.steps li{margin:2px 0}
+.err{background:var(--rev);border:1px solid var(--red);color:var(--red);padding:8px 12px;border-radius:6px;margin-top:12px}
+</style>
+</head>
+<body>
+<div class="hdr"><div class="wrap">
+  <h1>🔢 すうかく<small>文書中の数字の確認</small></h1>
+  <div class="btns">
+    <a class="btn" href="{{ url_for('sukaku.index') }}">トップ</a>
+    <a class="btn fujin" href="{{ url_for('sukaku.return_to_fujin') }}">FUJIN-P</a>
+  </div>
+</div></div>
+<div class="wrap">
+{% if error %}<div class="err">{{ error }}</div>{% endif %}
+
+<div class="panel">
+  <h2>点検中の文書</h2>
+  {% if docs %}
+  <table class="docs">
+    <thead><tr><th>文書</th><th>巡</th><th>確認の進み具合</th><th>要改訂</th><th>更新</th></tr></thead>
+    <tbody>
+    {% for d in docs %}
+      {% set pct = (100 * d.n_checked / d.n_items) | round(0) if d.n_items else 0 %}
+      <tr>
+        <td><a href="{{ url_for('sukaku.doc_page', doc_id=d.id) }}">{{ d.title }}</a></td>
+        <td class="num">第{{ d.current_round }}巡</td>
+        <td><div class="bar"><i style="width:{{ pct }}%"></i></div><span class="num">{{ d.n_checked }}／{{ d.n_items }} 件</span></td>
+        <td class="num">{{ d.n_rev }} 件</td>
+        <td class="num">{{ d.updated_s }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="hint">まだ文書がありません．下で文書を登録すると，点検リスト作成用のプロンプトを作れます．</p>
+  {% endif %}
+</div>
+
+<div class="panel">
+  <h2>文書を登録する</h2>
+  <p class="hint">点検する文書の本文を貼り付けるか，テキストのファイル（.txt／.md／.html）を選びます．PDF などテキストにできない文書は本文を空のまま登録し，プロンプトと一緒に Claude へ直接渡してください．</p>
+  <form method="post" action="{{ url_for('sukaku.doc_new') }}" enctype="multipart/form-data">
+    <label class="f">文書の題</label>
+    <input type="text" name="title" placeholder="例：福知山公立大学のいま（紹介冊子ドラフト，2026年12月6日版）">
+    <label class="f">資料の優先順位と注意（任意．プロンプトに載せます）</label>
+    <textarea class="big" name="sources_note" style="min-height:70px" placeholder="例：記念誌『10年のあゆみ』と公式データ集の記載を優先する．通史作業稿は参考にとどめる．"></textarea>
+    <label class="f">本文（貼り付け）</label>
+    <textarea class="big" name="text" placeholder="本文をここに貼り付けます"></textarea>
+    <div class="row">
+      <select name="content_type" style="width:auto">
+        <option value="txt">テキスト</option><option value="md">Markdown</option><option value="html">HTML</option>
+      </select>
+      <span class="hint" style="margin:0">または ファイル：</span>
+      <input type="file" name="file" accept=".txt,.md,.markdown,.html,.htm">
+      <button class="pri" type="submit">登録する</button>
+    </div>
+  </form>
+</div>
+
+<div class="panel">
+  <h2>進め方</h2>
+  <ol class="steps">
+    <li>文書を登録し，作業画面の「① プロンプト」で点検リスト作成用プロンプトを作ります．</li>
+    <li>そのプロンプトを，元の文書（と根拠資料）と一緒に Claude に渡します．</li>
+    <li>Claude が返したチェックリスト生成データを「③ 取り込み」に貼り付けます．</li>
+    <li>すうかくがチェック表を作ります．</li>
+    <li>1件ずつ根拠資料にあたって確かめ，確認の印を付けます．</li>
+    <li>直す必要のある行に「要改訂」の印を付け，対応メモに直し方を書きます．</li>
+    <li>「⑦ 改訂依頼」で Claude 用の改訂依頼プロンプトを作ります．</li>
+    <li>そのプロンプトを元の文書と一緒に Claude に渡し，返ってきた改訂版を「⑧ 改訂版」に貼り付けます．次の巡は①に戻ります．</li>
+  </ol>
+  <p class="hint">チェック表の件は key で巡をまたいでつながります．何度取り込んでも同じ件は1行のままで，人が書いた確認の印とメモは残ります（数値が変わった件だけ確認が外れます）．</p>
+</div>
+</div>
+</body>
+</html>
