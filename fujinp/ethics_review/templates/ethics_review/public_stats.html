@@ -1,0 +1,566 @@
+{#
+  This file is part of FUJIN-P.
+  SPDX-FileCopyrightText: 2024-2026 Toyoaki Nishida
+  SPDX-License-Identifier: AGPL-3.0-or-later
+  Source: https://github.com/u-fukuchiyama/fujin-p
+#}
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>スタッツ - 研究倫理審査</title>
+    <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Hiragino Sans", sans-serif;
+            background: linear-gradient(135deg, #4a3a7a 0%, #6d5fb8 100%);
+            min-height: 100vh; padding: 15px; color: #1f2937;
+        }
+        .container { max-width: 1200px; margin: 0 auto; }
+        .header {
+            background: white; padding: 16px 24px; border-radius: 10px;
+            margin-bottom: 14px; display: flex; align-items: center;
+            gap: 10px; flex-wrap: wrap; box-shadow: 0 2px 8px rgba(0,0,0,0.15);
+        }
+        .header h1 { flex: 1; font-size: 1.3rem; color: #4a3a7a; min-width: 160px; }
+        .nav-btn {
+            padding: 9px 16px; background: #94a3b8; color: white; border: none;
+            border-radius: 6px; cursor: pointer; text-decoration: none; font-size: 0.88rem;
+        }
+        .nav-btn:hover { opacity: 0.9; }
+        .card {
+            background: white; border-radius: 10px; padding: 20px 24px;
+            box-shadow: 0 1px 4px rgba(0,0,0,0.1); margin-bottom: 14px;
+        }
+        .card h2 {
+            font-size: 1rem; color: #4a3a7a; font-weight: 700;
+            border-bottom: 2px solid #e5e7eb; padding-bottom: 10px; margin-bottom: 12px;
+        }
+        .card .lead { font-size: 0.8rem; color: #6b7280; margin-bottom: 10px; line-height: 1.6; }
+        .ctrl-bar { display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center; font-size: 0.86rem; }
+        .ctrl-bar .grp { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; }
+        .ctrl-bar label { cursor: pointer; white-space: nowrap; }
+        .ctrl-bar .ttl { font-weight: 700; color: #4a3a7a; }
+        .basis { font-size: 0.76rem; color: #6b7280; margin-top: 10px; line-height: 1.6; }
+
+        .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; }
+        .tile { border: 1px solid #e5e7eb; border-radius: 8px; padding: 10px 14px; }
+        .tile .k { font-size: 0.74rem; color: #6b7280; }
+        .tile .v { font-size: 1.5rem; font-weight: 700; color: #1f2937; margin-top: 2px; }
+        .tile .v small { font-size: 0.8rem; font-weight: 600; color: #6b7280; margin-left: 2px; }
+        .tile .s { font-size: 0.72rem; color: #6b7280; margin-top: 2px; }
+
+        .legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 0.76rem; color: #374151; margin-bottom: 8px; }
+        .legend .it { display: inline-flex; align-items: center; gap: 5px; }
+        .legend svg { flex: none; }
+
+        .two { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+        @media (max-width: 820px) { .two { grid-template-columns: 1fr; } }
+        .two .card { margin-bottom: 0; }
+
+        .chart { position: relative; width: 100%; }
+        .chart svg { display: block; }
+        .summary { font-size: 0.78rem; color: #374151; margin-top: 6px; }
+        .empty-msg { text-align: center; color: #9ca3af; padding: 24px; font-size: 0.88rem; }
+
+        #tip {
+            position: fixed; pointer-events: none; z-index: 50; display: none;
+            background: #1f2937; color: #f9fafb; font-size: 0.76rem; line-height: 1.55;
+            padding: 8px 10px; border-radius: 6px; max-width: 300px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.25);
+        }
+        #tip b { color: #fff; }
+
+        details summary { cursor: pointer; font-size: 0.86rem; color: #4a3a7a; font-weight: 700; }
+        table.data { width: 100%; border-collapse: collapse; font-size: 0.8rem; margin-top: 10px; }
+        table.data th, table.data td { padding: 6px 8px; text-align: left; border-bottom: 1px solid #f3f4f6; white-space: nowrap; }
+        table.data th { background: #f8fafc; color: #6b7280; font-weight: 600; font-size: 0.74rem; }
+        table.data td.num { text-align: right; font-variant-numeric: tabular-nums; }
+    </style>
+</head>
+<body>
+<div class="container">
+    <div class="header">
+        <h1>📈 研究倫理審査 — スタッツ</h1>
+        <a href="{{ url_for('ethics_review.public_view') }}" class="nav-btn">← 受付状況</a>
+        <a href="{{ url_for('ethics_review.public_approved') }}" class="nav-btn">承認案件一覧</a>
+    </div>
+
+    <div class="card">
+        <div class="ctrl-bar">
+            <div class="grp"><span class="ttl">対象年度</span><span id="fy-boxes"></span></div>
+            <div class="grp">
+                <label><input type="checkbox" id="chk-prep"> 申請準備の期間（チャンネル開設〜受付）も描く</label>
+            </div>
+        </div>
+        <div class="basis">
+            学内公開ページに出ている情報（年度，受付日，最終日，最終状態，ステータスが切り替わった日）だけから計算しています．
+            受付日は申請者が申請ボタンを押した日です．
+            委員会の判定が申請者へ通知される前の案件は，学内公開ページと同じく「審査結果通知待ち」として扱い，結論には数えません．
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="tiles" id="tiles"></div>
+    </div>
+
+    <div class="card">
+        <h2>年間カレンダー — いつ申請され，どれくらいでどう決着したか</h2>
+        <div class="lead">
+            1本の線が1件の申請です．受付日から始まり，工程ごとに色を変えて伸び，結論の日に記号で終わります．
+            線は受付日の順に上から並べ，重ならないように詰めています．4月から翌年6月までを1年度の帯とし，3月末より右は翌年度にかかった部分です．
+        </div>
+        <div class="legend" id="legend-cal"></div>
+        <div class="chart" id="chart-cal"></div>
+    </div>
+
+    <div class="card">
+        <h2>月別の申請受付件数</h2>
+        <div class="legend" id="legend-month"></div>
+        <div class="chart" id="chart-month"></div>
+    </div>
+
+    <div class="card">
+        <h2>回答時間の分布 — 受付から結論まで</h2>
+        <div class="lead">受付日から最終日（決裁・通知の日）までの日数です．2週間ごとに区切っています．取り下げは受付後に取り下げられたものです．</div>
+        <div class="legend" id="legend-ans"></div>
+        <div class="chart" id="chart-ans"></div>
+        <div class="summary" id="sum-ans"></div>
+    </div>
+
+    <div class="two">
+        <div class="card">
+            <h2>受付から審査開始まで</h2>
+            <div class="lead">受付日から，はじめて「審査中」になった日までの日数（担当委員長・担当委員が決まるまで）．1週間ごとに区切っています．</div>
+            <div class="chart" id="chart-start"></div>
+            <div class="summary" id="sum-start"></div>
+        </div>
+        <div class="card">
+            <h2>申請準備の期間</h2>
+            <div class="lead">チャンネル開設から受付（申請ボタン）までの日数．1週間ごとに区切っています．</div>
+            <div class="chart" id="chart-prep"></div>
+            <div class="summary" id="sum-prep"></div>
+        </div>
+    </div>
+    <div style="height:14px"></div>
+
+    <div class="card">
+        <h2>工程ごとの所要日数（結論が出た案件の平均）</h2>
+        <div class="lead">受付から結論までの日数を，受付・体制づくり／審査中／再提出待ち／結果通知待ちに分けて年度ごとに平均しました．どこで時間がかかっているかを見るためのものです．</div>
+        <div class="legend" id="legend-phase"></div>
+        <div class="chart" id="chart-phase"></div>
+    </div>
+
+    <div class="card">
+        <details>
+            <summary>数値表（グラフのもとになった値）</summary>
+            <div style="overflow-x:auto"><table class="data" id="tbl"></table></div>
+        </details>
+    </div>
+</div>
+<div id="tip"></div>
+
+<script>
+const URL_BASE = '{{ url_for("ethics_review.index") }}';
+const CURRENT_FY = {{ current_fy }};
+let TODAY = '{{ today }}';
+let RECORDS = [];
+
+/* ── 色と記号 ─────────────────────────────── */
+const PHASES = {
+    intake: { label: '受付・体制づくり', color: '#a78bfa' },
+    review: { label: '審査中',           color: '#f59e0b' },
+    ret:    { label: '再提出待ち',       color: '#0ea5e9' },
+    notify: { label: '結果通知待ち',     color: '#f59e0b', stripe: true },
+    prep:   { label: '申請準備',         color: '#cbd5e1', thin: true },
+};
+const PHASE_KEY = { intake: 'intake', review: 'review', 'return': 'ret', notify: 'notify', prep: 'prep' };
+const OUTCOMES = {
+    approved:       { label: '承認',           color: '#16a34a', shape: 'circle' },
+    rejected:       { label: '不承認',         color: '#be185d', shape: 'cross' },
+    not_applicable: { label: '非該当',         color: '#2563eb', shape: 'diamond' },
+    withdrawn:      { label: '取り下げ',       color: '#111827', shape: 'diamond' },
+    terminated:     { label: '打ち切り',       color: '#6b7280', shape: 'square' },
+    pending:        { label: '審査結果通知待ち', color: '#4a3a7a', shape: 'arrow' },
+    active:         { label: '進行中',         color: '#4a3a7a', shape: 'arrow' },
+};
+const DECIDED = ['approved', 'rejected', 'not_applicable'];
+const YEAR_RAMP = ['#4c1d95', '#7c3aed', '#a78bfa', '#c4b5fd', '#ddd6fe', '#ede9fe'];  // 新しい年度ほど濃い
+
+/* ── 日付 ─────────────────────────────────── */
+const DAY = 86400000;
+function d2n(s) { if (!s) return null; const [y, m, d] = s.split('-').map(Number); return Date.UTC(y, m - 1, d) / DAY; }
+function n2d(n) { const t = new Date(n * DAY); return t.toISOString().slice(0, 10); }
+function md(s) { return s ? s.slice(5).replace('-', '/') : '—'; }
+function fyOfDate(s) { const [y, m] = s.split('-').map(Number); return m >= 4 ? y : y - 1; }
+function esc(s) { return String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+function median(a) { if (!a.length) return null; const b = [...a].sort((x, y) => x - y); const m = Math.floor(b.length / 2); return b.length % 2 ? b[m] : (b[m - 1] + b[m]) / 2; }
+function quant(a, q) { if (!a.length) return null; const b = [...a].sort((x, y) => x - y); const p = (b.length - 1) * q; const lo = Math.floor(p), hi = Math.ceil(p); return b[lo] + (b[hi] - b[lo]) * (p - lo); }
+function fmtDays(v) { return v == null ? '—' : (Math.round(v * 10) / 10).toString(); }
+
+/* ── ツールチップ ─────────────────────────── */
+const $tip = $('#tip');
+function showTip(ev, html) {
+    $tip.html(html).show();
+    const w = $tip.outerWidth(), h = $tip.outerHeight();
+    let x = ev.clientX + 14, y = ev.clientY + 14;
+    if (x + w > window.innerWidth - 8) x = ev.clientX - w - 14;
+    if (y + h > window.innerHeight - 8) y = ev.clientY - h - 14;
+    $tip.css({ left: x, top: y });
+}
+function hideTip() { $tip.hide(); }
+function bindTips(root, tips) {
+    $(root).find('[data-tip]').on('mousemove', function (ev) { showTip(ev, tips[this.getAttribute('data-tip')]); })
+                              .on('mouseleave', hideTip);
+}
+
+/* ── 記号 ─────────────────────────────────── */
+function marker(shape, color, x, y, r) {
+    r = r || 4;
+    const ring = 'stroke="#fff" stroke-width="2" paint-order="stroke"';
+    switch (shape) {
+        case 'circle':  return `<circle cx="${x}" cy="${y}" r="${r}" fill="${color}" ${ring}/>`;
+        case 'diamond': return `<path d="M${x} ${y - r - 1}L${x + r + 1} ${y}L${x} ${y + r + 1}L${x - r - 1} ${y}Z" fill="${color}" ${ring}/>`;
+        case 'square':  return `<rect x="${x - r}" y="${y - r}" width="${2 * r}" height="${2 * r}" fill="${color}" ${ring}/>`;
+        case 'ring':    return `<circle cx="${x}" cy="${y}" r="${r - 0.5}" fill="#fff" stroke="${color}" stroke-width="2"/>`;
+        case 'cross':   return `<g stroke="#fff" stroke-width="5" stroke-linecap="round"><path d="M${x - r} ${y - r}L${x + r} ${y + r}M${x + r} ${y - r}L${x - r} ${y + r}"/></g>`
+                             + `<g stroke="${color}" stroke-width="2.4" stroke-linecap="round"><path d="M${x - r} ${y - r}L${x + r} ${y + r}M${x + r} ${y - r}L${x - r} ${y + r}"/></g>`;
+        case 'arrow':   return `<path d="M${x} ${y - r}L${x + r + 1} ${y}L${x} ${y + r}Z" fill="${color}" ${ring}/>`;
+    }
+    return '';
+}
+const DEFS = `<defs><pattern id="stripe" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+    <rect width="5" height="5" fill="#fef3c7"/><rect width="2.4" height="5" fill="#f59e0b"/></pattern></defs>`;
+function swatch(p) {
+    if (p.thin) return `<svg width="22" height="10"><line x1="1" y1="5" x2="21" y2="5" stroke="${p.color}" stroke-width="2"/></svg>`;
+    return `<svg width="22" height="10">${DEFS}<rect x="1" y="2" width="20" height="6" rx="2" fill="${p.stripe ? 'url(#stripe)' : p.color}"/></svg>`;
+}
+function outcomeSwatch(o) { return `<svg width="14" height="14">${marker(o.shape, o.color, 7, 7, 4)}</svg>`; }
+function legendHtml(items) { return items.map(it => `<span class="it">${it.sw}${esc(it.label)}</span>`).join(''); }
+
+/* ── 選択状態 ─────────────────────────────── */
+function selectedYears() { return $('#fy-boxes input:checked').map(function () { return +this.value; }).get().sort(); }
+function yearColor(fy, years) {
+    const sorted = [...years].sort((a, b) => b - a);
+    return YEAR_RAMP[Math.min(sorted.indexOf(fy), YEAR_RAMP.length - 1)];
+}
+function recsOf(years) { return RECORDS.filter(r => years.includes(r.fiscal_year)); }
+function endOf(r) { return r.end || TODAY; }
+
+/* ── 1. タイル ────────────────────────────── */
+function drawTiles(recs) {
+    const rec = recs.filter(r => r.received);
+    const cnt = k => rec.filter(r => r.outcome === k).length;
+    const decided = rec.filter(r => DECIDED.includes(r.outcome));
+    const ans = decided.map(r => d2n(r.end) - d2n(r.received));
+    const st = rec.filter(r => r.review_start).map(r => d2n(r.review_start) - d2n(r.received));
+    const preWd = recs.filter(r => !r.received && r.outcome === 'withdrawn').length;
+    const prepNow = recs.filter(r => !r.received && r.outcome === 'active').length;
+    const active = rec.filter(r => r.outcome === 'active' || r.outcome === 'pending');
+    const tiles = [
+        { k: '申請受付', v: rec.length, u: '件', s: `準備中 ${prepNow}件・申請前の取り下げ ${preWd}件` },
+        { k: '結論が出た案件', v: decided.length, u: '件', s: `承認 ${cnt('approved')}・不承認 ${cnt('rejected')}・非該当 ${cnt('not_applicable')}` },
+        { k: '受付後の取り下げ・打ち切り', v: cnt('withdrawn') + cnt('terminated'), u: '件', s: '' },
+        { k: '進行中', v: active.length, u: '件', s: `うち結果通知待ち ${cnt('pending')}件` },
+        { k: '受付→結論（中央値）', v: fmtDays(median(ans)), u: '日', s: ans.length ? `範囲 ${Math.min(...ans)}〜${Math.max(...ans)}日` : '' },
+        { k: '受付→審査開始（中央値）', v: fmtDays(median(st)), u: '日', s: st.length ? `範囲 ${Math.min(...st)}〜${Math.max(...st)}日` : '' },
+    ];
+    $('#tiles').html(tiles.map(t => `<div class="tile"><div class="k">${t.k}</div><div class="v">${t.v}<small>${t.u}</small></div><div class="s">${t.s}</div></div>`).join(''));
+}
+
+/* ── 2. 年間カレンダー ─────────────────────── */
+const MONTHS = ['4月','5月','6月','7月','8月','9月','10月','11月','12月','1月','2月','3月','4月','5月','6月'];
+function drawCalendar(recs, years) {
+    const el = document.getElementById('chart-cal');
+    const showPrep = $('#chk-prep').is(':checked');
+    $('#legend-cal').html(legendHtml(
+        ['intake', 'review', 'ret', 'notify'].concat(showPrep ? ['prep'] : []).map(k => ({ sw: swatch(PHASES[k]), label: PHASES[k].label }))
+        .concat(['approved', 'rejected', 'not_applicable', 'withdrawn', 'active'].map(k => ({ sw: outcomeSwatch(OUTCOMES[k]), label: k === 'active' ? '進行中（今日まで）' : OUTCOMES[k].label })))
+    ));
+    if (!years.length) { el.innerHTML = '<div class="empty-msg">年度を選んでください</div>'; return; }
+
+    const W = el.clientWidth, LBL = 78, R = 10, PW = W - LBL - R;
+    const LANE = 11, TOP = 22, BAND_PAD = 12;
+    const tips = {}; let tipN = 0;
+    let body = '', y = TOP;
+
+    [...years].sort((a, b) => b - a).forEach(fy => {
+        const s0 = d2n(`${fy}-04-01`), s1 = d2n(`${fy + 1}-07-01`), span = s1 - s0, fyEnd = d2n(`${fy + 1}-04-01`);
+        const X = n => LBL + Math.max(0, Math.min(1, (n - s0) / span)) * PW;
+        // 取り下げ・打ち切りは受付前のものも含めて必ず1件分の場所を与える
+        const rs = recs.filter(r => r.fiscal_year === fy &&
+            (r.received || showPrep || ((r.outcome === 'withdrawn' || r.outcome === 'terminated') && r.end)));
+        // 線を重ならないように詰める（記号の幅も含めて画面上の位置で判定する）
+        const items = rs.map(r => {
+            const start = d2n(showPrep ? (r.opened || r.received || r.end) : (r.received || r.end));
+            return { r, start, end: d2n(endOf(r)) };
+        }).sort((a, b) => a.start - b.start || a.end - b.end);
+        const laneEnd = [];
+        // 取り下げ・打ち切りで短く終わった案件は，前後1か月ずつ空けて1件分の場所を取る
+        const dayPx = PW / span, PAD_DAYS = 30;
+        let prevLane = -1;
+        items.forEach(it => {
+            const shortStop = (it.r.outcome === 'withdrawn' || it.r.outcome === 'terminated') && (it.end - it.start) < PAD_DAYS;
+            const pad = shortStop ? PAD_DAYS * dayPx : 0;
+            const px0 = X(it.start) - 6 - pad, px1 = Math.max(X(it.end), X(it.start)) + 8 + pad;
+            // 左端の時点順に上から並べる：前の案件がすべて終わっていれば1段目から始め，
+            // そうでなければ直前の案件より下の空いている段に置く（上の段へは戻らない）
+            let k;
+            if (laneEnd.length && laneEnd.every(e => e < px0)) k = 0;
+            else {
+                k = laneEnd.findIndex((e, i) => i > prevLane && e < px0);
+                if (k < 0) k = laneEnd.length;
+            }
+            if (k === laneEnd.length) laneEnd.push(0);
+            laneEnd[k] = px1; it.lane = k; prevLane = k;
+        });
+        const nl = Math.max(laneEnd.length, 1), h = Math.max(nl * LANE + BAND_PAD, 48);
+
+        // 帯の背景・月の区切り
+        body += `<rect x="${LBL}" y="${y}" width="${PW}" height="${h}" fill="#fafafa"/>`;
+        body += `<rect x="${X(fyEnd)}" y="${y}" width="${LBL + PW - X(fyEnd)}" height="${h}" fill="#f1f5f9"/>`;
+        for (let m = 0; m <= 15; m++) {
+            const yy = fy + Math.floor((m + 3) / 12), mm = ((m + 3) % 12) + 1;
+            const x = X(d2n(`${yy}-${String(mm).padStart(2, '0')}-01`));
+            body += `<line x1="${x}" y1="${y}" x2="${x}" y2="${y + h}" stroke="${m === 12 ? '#94a3b8' : '#e5e7eb'}" stroke-width="1"/>`;
+        }
+        const nRec = rs.filter(r => r.received).length;
+        const nPre = rs.filter(r => !r.received && (r.outcome === 'withdrawn' || r.outcome === 'terminated')).length;
+        body += `<text x="0" y="${y + 13}" font-size="12" font-weight="700" fill="#4a3a7a">${fy}年度</text>`;
+        body += `<text x="0" y="${y + 28}" font-size="11" fill="#6b7280">受付 ${nRec}件</text>`;
+        if (nPre) body += `<text x="0" y="${y + 42}" font-size="10.5" fill="#6b7280">申請前取下 ${nPre}件</text>`;
+        const tn = d2n(TODAY);
+        if (tn >= s0 && tn < s1) {
+            body += `<line x1="${X(tn)}" y1="${y - 2}" x2="${X(tn)}" y2="${y + h}" stroke="#4a3a7a" stroke-width="1.5" stroke-dasharray="3 2"/>`;
+            body += `<text x="${X(tn) + 3}" y="${y + h - 3}" font-size="10" fill="#4a3a7a">今日</text>`;
+        }
+        if (!items.length) body += `<text x="${LBL + 8}" y="${y + 18}" font-size="11" fill="#9ca3af">該当する申請はありません</text>`;
+
+        // 線
+        items.forEach(it => {
+            const r = it.r, cy = y + BAND_PAD / 2 + it.lane * LANE + LANE / 2;
+            r.segments.forEach(([p, a, b]) => {
+                const key = PHASE_KEY[p]; if (!key) return;
+                if (key === 'prep' && !showPrep) return;
+                const xa = X(d2n(a)), xb = X(d2n(b || TODAY));
+                if (key === 'prep') {
+                    body += `<line x1="${xa}" y1="${cy}" x2="${Math.max(xb, xa + 1)}" y2="${cy}" stroke="${PHASES.prep.color}" stroke-width="2"/>`;
+                } else {
+                    const ph = PHASES[key];
+                    body += `<rect x="${xa}" y="${cy - 3}" width="${Math.max(xb - xa, 1.5)}" height="6" fill="${ph.stripe ? 'url(#stripe)' : ph.color}"/>`;
+                }
+            });
+            const o = OUTCOMES[r.outcome], ex = X(d2n(endOf(r)));
+            const clipped = d2n(endOf(r)) >= s1;
+            body += clipped ? `<text x="${LBL + PW + 1}" y="${cy + 4}" font-size="11" fill="#4a3a7a">›</text>` : marker(o.shape, o.color, ex, cy, 3.5);
+
+            // ツールチップ
+            const lines = [];
+            if (r.opened) lines.push(`チャンネル開設 ${r.opened}`);
+            if (r.received) lines.push(`受付 ${r.received}`);
+            if (r.review_start) lines.push(`審査開始 ${r.review_start}（受付から ${d2n(r.review_start) - d2n(r.received)}日）`);
+            if (r.returns) lines.push(`再提出 ${r.returns}回`);
+            const base = r.received || r.opened;
+            if (!r.received && r.end) lines.push(`<b>${o.label}</b> ${r.end}（申請前）`);
+            else if (r.end) lines.push(`<b>${o.label}</b> ${r.end}（${r.received ? '受付' : '開設'}から ${d2n(r.end) - d2n(base)}日）`);
+            else lines.push(`<b>${o.label}</b>（${r.received ? '受付' : '開設'}から ${d2n(TODAY) - d2n(base)}日経過）`);
+            const segTxt = r.segments.filter(s => PHASE_KEY[s[0]]).map(([p, a, b]) => `${PHASES[PHASE_KEY[p]].label} ${d2n(b || TODAY) - d2n(a)}日`);
+            if (segTxt.length) lines.push(`<span style="color:#cbd5e1">${segTxt.join(' → ')}</span>`);
+            const id = 't' + (tipN++); tips[id] = lines.join('<br>');
+            const hx = X(it.start);
+            body += `<rect data-tip="${id}" x="${hx - 3}" y="${cy - LANE / 2}" width="${Math.max(X(it.end) - hx, 2) + 8}" height="${LANE}" fill="transparent"/>`;
+        });
+        y += h + 14;
+    });
+
+    // 月見出し（上端）
+    let head = '';
+    const r0 = d2n('2001-04-01'), rspan = d2n('2002-07-01') - r0;
+    const X0 = m => { const yy = 2001 + Math.floor((m + 3) / 12), mm = ((m + 3) % 12) + 1; return LBL + (d2n(`${yy}-${String(mm).padStart(2, '0')}-01`) - r0) / rspan * PW; };
+    for (let m = 0; m < 15; m++) head += `<text x="${X0(m) + 3}" y="14" font-size="10.5" fill="${m >= 12 ? '#94a3b8' : '#6b7280'}">${MONTHS[m]}</text>`;
+    el.innerHTML = `<svg width="${W}" height="${y}" role="img" aria-label="年間カレンダー">${DEFS}${head}${body}</svg>`;
+    bindTips(el, tips);
+}
+
+/* ── 3. 月別受付件数 ─────────────────────── */
+function drawMonthly(recs, years) {
+    const el = document.getElementById('chart-month');
+    const ys = [...years].sort();
+    $('#legend-month').html(ys.length > 1 ? legendHtml(ys.map(fy => ({ sw: `<svg width="12" height="12"><rect width="12" height="12" rx="3" fill="${yearColor(fy, ys)}"/></svg>`, label: fy + '年度' }))) : '');
+    if (!ys.length) { el.innerHTML = '<div class="empty-msg">年度を選んでください</div>'; return; }
+    const cnt = {};
+    ys.forEach(fy => cnt[fy] = new Array(12).fill(0));
+    recs.filter(r => r.received).forEach(r => {
+        const fy = fyOfDate(r.received); if (!cnt[fy]) return;
+        const m = +r.received.slice(5, 7); cnt[fy][(m + 8) % 12]++;
+    });
+    const max = Math.max(1, ...ys.flatMap(fy => cnt[fy]));
+    const W = el.clientWidth, L = 30, B = 22, T = 8, H = 170, PW = W - L - 6, PH = H - T - B;
+    const gw = PW / 12, bw = Math.min(22, (gw - 8) / ys.length - 2);
+    const Y = v => T + PH - (v / max) * PH;
+    let s = '';
+    const step = max <= 5 ? 1 : Math.ceil(max / 5);
+    for (let v = 0; v <= max; v += step) s += `<line x1="${L}" x2="${L + PW}" y1="${Y(v)}" y2="${Y(v)}" stroke="#f1f5f9"/><text x="${L - 6}" y="${Y(v) + 3.5}" font-size="10" text-anchor="end" fill="#9ca3af">${v}</text>`;
+    const tips = {};
+    for (let m = 0; m < 12; m++) {
+        const gx = L + m * gw, w0 = ys.length * (bw + 2) - 2, x0 = gx + (gw - w0) / 2;
+        ys.forEach((fy, i) => {
+            const v = cnt[fy][m]; if (!v) return;
+            const x = x0 + i * (bw + 2), yy = Y(v), hh = T + PH - yy;
+            s += `<path d="M${x} ${T + PH}V${yy + 3}Q${x} ${yy} ${x + 3} ${yy}H${x + bw - 3}Q${x + bw} ${yy} ${x + bw} ${yy + 3}V${T + PH}Z" fill="${yearColor(fy, ys)}"/>`;
+        });
+        tips['m' + m] = `<b>${MONTHS[m]}</b><br>` + ys.map(fy => `${fy}年度：${cnt[fy][m]}件`).join('<br>');
+        s += `<rect data-tip="m${m}" x="${gx}" y="${T}" width="${gw}" height="${PH}" fill="transparent"/>`;
+        s += `<text x="${gx + gw / 2}" y="${H - 6}" font-size="10.5" text-anchor="middle" fill="#6b7280">${MONTHS[m]}</text>`;
+    }
+    s += `<line x1="${L}" x2="${L + PW}" y1="${T + PH}" y2="${T + PH}" stroke="#cbd5e1"/>`;
+    el.innerHTML = `<svg width="${W}" height="${H}" role="img" aria-label="月別の申請受付件数">${s}</svg>`;
+    bindTips(el, tips);
+}
+
+/* ── 4. ヒストグラム（共通） ───────────────── */
+function drawHist(elId, items, binW, keys, colorOf, labelOf, unitLabel, sumId) {
+    const el = document.getElementById(elId);
+    if (!items.length) { el.innerHTML = '<div class="empty-msg">まだ該当する案件がありません</div>'; $('#' + sumId).html(''); return; }
+    const maxV = Math.max(...items.map(i => i.v));
+    const nb = Math.max(4, Math.floor(maxV / binW) + 1);
+    const bins = Array.from({ length: nb }, () => Object.fromEntries(keys.map(k => [k, 0])));
+    items.forEach(i => bins[Math.min(nb - 1, Math.floor(i.v / binW))][i.k]++);
+    const maxC = Math.max(1, ...bins.map(b => keys.reduce((a, k) => a + b[k], 0)));
+    const W = el.clientWidth, L = 26, B = 30, T = 22, H = 200, PW = W - L - 8, PH = H - T - B;
+    const bw = PW / nb, Y = v => T + PH - (v / maxC) * PH;
+    let s = '';
+    const step = maxC <= 5 ? 1 : Math.ceil(maxC / 5);
+    for (let v = 0; v <= maxC; v += step) s += `<line x1="${L}" x2="${L + PW}" y1="${Y(v)}" y2="${Y(v)}" stroke="#f1f5f9"/><text x="${L - 6}" y="${Y(v) + 3.5}" font-size="10" text-anchor="end" fill="#9ca3af">${v}</text>`;
+    const tips = {};
+    bins.forEach((b, i) => {
+        const x = L + i * bw + 1.5, w = Math.max(bw - 3, 1);
+        let acc = 0;
+        const parts = keys.filter(k => b[k]);
+        parts.forEach((k, j) => {
+            const y1 = Y(acc), y2 = Y(acc + b[k]); acc += b[k];
+            const top = j === parts.length - 1, gap = j > 0 ? 2 : 0;
+            const yTop = y2, yBot = y1 - gap;
+            if (top) s += `<path d="M${x} ${yBot}V${yTop + 3}Q${x} ${yTop} ${x + 3} ${yTop}H${x + w - 3}Q${x + w} ${yTop} ${x + w} ${yTop + 3}V${yBot}Z" fill="${colorOf(k)}"/>`;
+            else s += `<rect x="${x}" y="${yTop}" width="${w}" height="${Math.max(yBot - yTop, 0.5)}" fill="${colorOf(k)}"/>`;
+        });
+        const lo = i * binW, hi = lo + binW - 1;
+        tips['b' + i] = `<b>${i === nb - 1 && maxV > hi ? lo + '日以上' : lo + '〜' + hi + '日'}</b><br>` + keys.filter(k => b[k]).map(k => `${labelOf(k)}：${b[k]}件`).join('<br>') + (acc ? '' : '該当なし');
+        s += `<rect data-tip="b${i}" x="${L + i * bw}" y="${T}" width="${bw}" height="${PH}" fill="transparent"/>`;
+    });
+    // 目盛り
+    const every = Math.ceil(nb / Math.max(1, Math.floor(PW / 48)));
+    for (let i = 0; i <= nb; i += every) s += `<text x="${L + i * bw}" y="${T + PH + 14}" font-size="10" text-anchor="middle" fill="#6b7280">${i * binW}</text>`;
+    s += `<text x="${L + PW}" y="${H - 2}" font-size="10" text-anchor="end" fill="#6b7280">${unitLabel}</text>`;
+    s += `<line x1="${L}" x2="${L + PW}" y1="${T + PH}" y2="${T + PH}" stroke="#cbd5e1"/>`;
+    // 中央値の線（主たる系列）
+    const main = items.filter(i => i.main !== false).map(i => i.v);
+    const med = median(main);
+    if (med != null) {
+        const x = L + (med / binW) * bw;
+        s += `<line x1="${x}" x2="${x}" y1="${T - 8}" y2="${T + PH}" stroke="#1f2937" stroke-width="1.2" stroke-dasharray="4 3"/>`;
+        s += `<text x="${x + 4}" y="${T - 10}" font-size="10" fill="#1f2937">中央値 ${fmtDays(med)}日</text>`;
+    }
+    el.innerHTML = `<svg width="${W}" height="${H}" role="img">${s}</svg>`;
+    bindTips(el, tips);
+    $('#' + sumId).html(main.length ? `対象 ${main.length}件．中央値 ${fmtDays(med)}日，四分位 ${fmtDays(quant(main, .25))}〜${fmtDays(quant(main, .75))}日，最短 ${Math.min(...main)}日，最長 ${Math.max(...main)}日．` : '');
+}
+
+function drawAnswer(recs) {
+    const keys = ['approved', 'not_applicable', 'rejected', 'withdrawn', 'terminated'];
+    $('#legend-ans').html(legendHtml(keys.map(k => ({ sw: `<svg width="12" height="12"><rect width="12" height="12" rx="3" fill="${OUTCOMES[k].color}"/></svg>`, label: OUTCOMES[k].label + (DECIDED.includes(k) ? '' : '（受付後）') }))));
+    const items = recs.filter(r => r.received && r.end && keys.includes(r.outcome))
+        .map(r => ({ v: d2n(r.end) - d2n(r.received), k: r.outcome, main: DECIDED.includes(r.outcome) }));
+    drawHist('chart-ans', items, 14, keys, k => OUTCOMES[k].color, k => OUTCOMES[k].label, '受付からの日数', 'sum-ans');
+    if (items.length) $('#sum-ans').prepend('中央値・四分位は結論（承認・非該当・不承認）のみ．');
+}
+function drawStart(recs) {
+    const items = recs.filter(r => r.received && r.review_start).map(r => ({ v: d2n(r.review_start) - d2n(r.received), k: 'x' }));
+    drawHist('chart-start', items, 7, ['x'], () => PHASES.intake.color, () => '件数', '受付からの日数', 'sum-start');
+    const waiting = recs.filter(r => r.received && !r.review_start && (r.outcome === 'active')).length;
+    if (waiting) $('#sum-start').append(` ほかに審査開始待ちが ${waiting}件．`);
+}
+function drawPrep(recs) {
+    const items = recs.filter(r => r.received && r.opened && d2n(r.received) >= d2n(r.opened)).map(r => ({ v: d2n(r.received) - d2n(r.opened), k: 'x' }));
+    drawHist('chart-prep', items, 7, ['x'], () => '#94a3b8', () => '件数', '開設からの日数', 'sum-prep');
+}
+
+/* ── 5. 工程別の所要日数 ─────────────────── */
+function drawPhase(recs, years) {
+    const el = document.getElementById('chart-phase');
+    const keys = ['intake', 'review', 'ret', 'notify'];
+    $('#legend-phase').html(legendHtml(keys.map(k => ({ sw: swatch(PHASES[k]), label: PHASES[k].label }))));
+    const ys = [...years].sort((a, b) => b - a);
+    const rows = ys.map(fy => {
+        const rs = recs.filter(r => r.fiscal_year === fy && r.received && DECIDED.includes(r.outcome));
+        const sum = Object.fromEntries(keys.map(k => [k, 0]));
+        rs.forEach(r => r.segments.forEach(([p, a, b]) => { const k = PHASE_KEY[p]; if (k in sum) sum[k] += d2n(b || r.end) - d2n(a); }));
+        const avg = Object.fromEntries(keys.map(k => [k, rs.length ? sum[k] / rs.length : 0]));
+        return { fy, n: rs.length, avg, total: keys.reduce((a, k) => a + avg[k], 0) };
+    });
+    if (!rows.length) { el.innerHTML = '<div class="empty-msg">年度を選んでください</div>'; return; }
+    const max = Math.max(10, ...rows.map(r => r.total));
+    const W = el.clientWidth, L = 110, R = 70, ROW = 26, T = 4, PW = W - L - R;
+    const X = v => L + (v / max) * PW;
+    let s = ''; const tips = {};
+    rows.forEach((r, i) => {
+        const y = T + i * ROW;
+        s += `<text x="0" y="${y + 13}" font-size="11.5" font-weight="700" fill="#4a3a7a">${r.fy}年度</text><text x="56" y="${y + 13}" font-size="10.5" fill="#6b7280">${r.n}件</text>`;
+        if (!r.n) { s += `<text x="${L}" y="${y + 13}" font-size="10.5" fill="#9ca3af">結論の出た案件なし</text>`; return; }
+        let acc = 0;
+        const parts = keys.filter(k => r.avg[k] > 0);
+        parts.forEach((k, j) => {
+            const x1 = X(acc) + (j ? 1 : 0), x2 = X(acc + r.avg[k]) - (j < parts.length - 1 ? 1 : 0); acc += r.avg[k];
+            s += `<rect x="${x1}" y="${y + 4}" width="${Math.max(x2 - x1, 1)}" height="12" rx="${j === 0 || j === parts.length - 1 ? 3 : 0}" fill="${PHASES[k].stripe ? 'url(#stripe)' : PHASES[k].color}"/>`;
+        });
+        s += `<text x="${X(acc) + 6}" y="${y + 14}" font-size="11" fill="#374151">${fmtDays(r.total)}日</text>`;
+        tips['p' + i] = `<b>${r.fy}年度</b>（結論 ${r.n}件の平均）<br>` + keys.map(k => `${PHASES[k].label}：${fmtDays(r.avg[k])}日`).join('<br>') + `<br>合計：${fmtDays(r.total)}日`;
+        s += `<rect data-tip="p${i}" x="0" y="${y}" width="${W}" height="${ROW}" fill="transparent"/>`;
+    });
+    el.innerHTML = `<svg width="${W}" height="${T + rows.length * ROW}" role="img">${DEFS}${s}</svg>`;
+    bindTips(el, tips);
+}
+
+/* ── 6. 数値表 ───────────────────────────── */
+function drawTable(recs) {
+    const head = '<tr><th>年度</th><th>開設</th><th>受付</th><th>審査開始</th><th>最終日</th><th>結論</th><th>再提出</th><th>準備日数</th><th>受付→審査開始</th><th>受付→最終日</th></tr>';
+    const dd = (a, b) => (a && b) ? d2n(b) - d2n(a) : '';
+    const rows = recs.map(r => `<tr><td>${r.fiscal_year}</td><td>${r.opened || ''}</td><td>${r.received || ''}</td><td>${r.review_start || ''}</td><td>${r.end || ''}</td>
+        <td>${OUTCOMES[r.outcome].label}</td><td class="num">${r.returns || ''}</td><td class="num">${dd(r.opened, r.received)}</td><td class="num">${dd(r.received, r.review_start)}</td><td class="num">${dd(r.received, r.end)}</td></tr>`).join('');
+    $('#tbl').html(head + rows);
+}
+
+/* ── 全体 ─────────────────────────────────── */
+function render() {
+    const years = selectedYears();
+    const recs = recsOf(years);
+    drawTiles(recs);
+    drawCalendar(recs, years);
+    drawMonthly(recs, years);
+    drawAnswer(recs);
+    drawStart(recs);
+    drawPrep(recs);
+    drawPhase(recs, years);
+    drawTable(recs);
+}
+
+function load() {
+    $.get(URL_BASE + 'api/public/stats', function (resp) {
+        if (!resp.success) { $('#tiles').html('<div class="empty-msg" style="color:#ef4444">' + esc(resp.error || '読み込み失敗') + '</div>'); return; }
+        RECORDS = resp.records || [];
+        if (resp.today) TODAY = resp.today;
+        const ys = [...new Set(RECORDS.map(r => r.fiscal_year).concat([CURRENT_FY]))].sort((a, b) => b - a);
+        $('#fy-boxes').html(ys.map((fy, i) => `<label><input type="checkbox" value="${fy}" ${i < 3 ? 'checked' : ''}> ${fy}</label>`).join(' '));
+        $('#fy-boxes input').on('change', render);
+        render();
+    }).fail(() => $('#tiles').html('<div class="empty-msg" style="color:#ef4444">通信エラー</div>'));
+}
+
+$('#chk-prep').on('change', render);
+let rsz; $(window).on('resize', () => { clearTimeout(rsz); rsz = setTimeout(() => RECORDS.length && render(), 150); });
+$(document).ready(load);
+</script>
+</body>
+</html>

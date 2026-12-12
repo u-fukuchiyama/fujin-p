@@ -4080,6 +4080,186 @@ def api_public_approved():
 
 
 # ────────────────────────────────────────────
+# 学内公開スタッツ（受付状況ページの公開情報だけから作る集計）
+# ────────────────────────────────────────────
+#   使う情報は学内公開ページ（/public）に出ているものに限る：
+#     ・案件の年度
+#     ・受付日（received_date）・最終日（final_date）・最終状態
+#     ・学内公開ページに出るステータスが「いつ」切り替わったか（日付のみ）
+#   案件番号・研究課題・申請者・担当者・所見は返さない。
+#   最終判定が申請者へ未通知の案件は、学内公開ページと同じく
+#   「審査結果通知待ち」として扱い、判定の中身と最終日は返さない。
+
+# 学内公開ページのステータスを、スタッツ用の工程に読み替える
+#   prep   : 申請準備（チャンネル開設〜申請受付まで）
+#   intake : 受付・体制づくり（申請受付〜審査開始まで）
+#   review : 審査中
+#   return : 申請者の再提出待ち（条件付き承認／審査継続〜再提出まで）
+#   notify : 審査結果通知待ち（委員会判定〜決裁・通知まで）
+def _public_stats_phase(status, submitted_once):
+    if status in ('channel_open', 'documents_uploading'):
+        return 'return' if submitted_once else 'prep'
+    if status in ('submitted', 'reviewer_pending'):
+        return 'intake'
+    if status == 'reviewing':
+        return 'review'
+    if status in ('conditional_approval', 'review_continuation'):
+        return 'return'
+    if status in FINAL_DECISION_STATUSES:
+        return 'notify'
+    return None   # withdrawn / terminated（ここで終わる）
+
+
+def _to_date(v):
+    if not v:
+        return None
+    if isinstance(v, datetime.datetime):
+        return v.date()
+    return v
+
+
+def build_public_stats_record(case, events):
+    """1案件ぶんの匿名化レコードを作る。
+       case   : ethics_cases の行（dict）
+       events : ethics_status_history の行（changed_at 昇順）
+    """
+    status     = case['status']
+    disclosed  = is_result_disclosed(case)
+    opened     = _to_date(case.get('created_at'))
+    received   = _to_date(case.get('received_date'))
+    final_date = _to_date(case.get('final_date')) if disclosed else None
+
+    if status in TERMINAL_STATUSES:
+        outcome = status if disclosed else 'pending'
+    else:
+        outcome = 'active'
+
+    # ステータスが変わった時点（日付）の列。from = to（決裁完了の記録など）は飛ばす
+    seq = []
+    for ev in events:
+        to_s = ev.get('to_status')
+        if not to_s or ev.get('from_status') == to_s:
+            continue
+        d = _to_date(ev.get('changed_at'))
+        if d:
+            seq.append((d, to_s))
+
+    segments = []      # [phase, start, end]（end=None は今日まで続いている）
+    submitted_once = False
+    review_start = None
+    returns = 0
+    end_date = None
+    for d, to_s in seq:
+        if segments and segments[-1][2] is None:
+            segments[-1][2] = d
+        if to_s in ('submitted', 'reviewer_pending', 'reviewing'):
+            submitted_once = True
+        if to_s == 'reviewing' and review_start is None:
+            review_start = d
+        if to_s in ('conditional_approval', 'review_continuation'):
+            returns += 1
+        phase = _public_stats_phase(to_s, submitted_once)
+        if phase is None:
+            end_date = d
+            break
+        segments.append([phase, d, None])
+
+    # 履歴が残っていない案件（移行分など）は受付日〜最終日だけで描く
+    if not segments:
+        start = received or opened
+        if start:
+            segments.append(['review' if received else 'prep', start, None])
+
+    # 終わりの日付を決める
+    if outcome in ('approved', 'rejected', 'not_applicable'):
+        end_date = final_date or end_date
+    elif outcome in ('withdrawn', 'terminated'):
+        end_date = final_date or end_date
+    elif outcome in ('pending', 'active'):
+        end_date = None
+
+    if end_date:
+        # 最終日（決裁日）が委員会判定より前に設定された場合などに備えて切り詰める
+        segments = [s for s in segments if s[1] <= end_date]
+        for s in segments:
+            if s[2] is None or s[2] > end_date:
+                s[2] = end_date
+
+    # 同じ工程が続く区間（準備→回答準備中 など）は1本にまとめる
+    merged = []
+    for s in segments:
+        if merged and merged[-1][0] == s[0] and merged[-1][2] == s[1]:
+            merged[-1][2] = s[2]
+        else:
+            merged.append(list(s))
+    segments = merged
+
+    return {
+        'fiscal_year':  case['fiscal_year'],
+        'opened':       fmt_date(opened) or None,
+        'received':     fmt_date(received) or None,
+        'review_start': fmt_date(review_start) or None,
+        'end':          fmt_date(end_date) or None,
+        'outcome':      outcome,
+        'returns':      returns,
+        'segments':     [[p, fmt_date(s), fmt_date(e) or None]
+                         for p, s, e in segments],
+    }
+
+
+@ethics_review_bp.route('/public/stats')
+@login_required
+def public_stats():
+    """学内公開スタッツ：申請と審査の進み具合を公開情報だけで可視化する"""
+    return render_template(
+        'ethics_review/public_stats.html',
+        current_fy=get_current_fiscal_year(),
+        today=fmt_date(get_jst_today()),
+    )
+
+
+@ethics_review_bp.route('/api/public/stats', methods=['GET'])
+@login_required
+def api_public_stats():
+    """
+    学内公開スタッツ用データ（全年度）。
+    返す項目：年度・チャンネル開設日・受付日・審査開始日・終了日・結論・
+              再提出回数・工程の区間（いずれも日付のみ）。
+    案件番号・課題名・人名は返さない。未通知の最終判定は 'pending' に伏せる。
+    """
+    try:
+        conn   = mysql.connector.connect(**DatabaseConfig.default())
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            "SELECT id, fiscal_year, status, created_at, received_date, "
+            "       final_date, applicant_notified_at "
+            "FROM ethics_cases "
+            "ORDER BY fiscal_year, seq_no")
+        cases = cursor.fetchall()
+        cursor.execute(
+            "SELECT case_id, from_status, to_status, changed_at "
+            "FROM ethics_status_history "
+            "ORDER BY changed_at, id")
+        hist = {}
+        for r in cursor.fetchall():
+            hist.setdefault(r['case_id'], []).append(r)
+
+        today = get_jst_today()
+        items = [build_public_stats_record(c, hist.get(c['id'], []))
+                 for c in cases]
+        items.sort(key=lambda x: (x['fiscal_year'],
+                                  x['received'] or x['opened'] or ''))
+        return jsonify({'success': True, 'today': fmt_date(today),
+                        'records': items})
+    except Exception as e:
+        logging.error("api_public_stats error: %s", e)
+        return jsonify({'success': False, 'error': str(e)}), 500
+    finally:
+        if 'conn' in locals() and conn.is_connected():
+            cursor.close(); conn.close()
+
+
+# ────────────────────────────────────────────
 # API: 年度報告（事務局向け）
 # ────────────────────────────────────────────
 
