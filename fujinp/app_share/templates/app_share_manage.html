@@ -53,6 +53,24 @@ pre.sql{background:#1e293b;color:#e2e8f0;padding:10px;border-radius:6px;font-siz
 .cand{max-height:360px;overflow-y:auto;border:1px solid #e5e7eb;border-radius:6px;padding:8px}
 .cand .c{display:flex;gap:8px;align-items:center;padding:3px 0;border-bottom:1px dashed #eee;font-size:.8rem}
 .dirty{color:#b45309;font-size:.78rem;font-weight:600}
+.gchip{display:inline-block;background:#eef2ff;color:#3730a3;border-radius:4px;padding:2px 7px;margin:0 4px 4px 0;font-size:.76rem}
+.gchip.lost{background:#fee2e2;color:#991b1b}
+dialog#gd{width:min(1180px,94vw);max-width:none;height:88vh;max-height:none;margin:auto;padding:0;border:none;border-radius:12px;box-shadow:0 20px 60px rgba(0,0,0,.35);color:#1f2937}
+dialog#gd::backdrop{background:rgba(15,23,42,.55)}
+#gd .in{height:100%;display:flex;flex-direction:column}
+#gd header{padding:14px 20px 10px;border-bottom:1px solid #e5e7eb}
+#gd header h2{font-size:1.05rem;margin:0 0 9px}
+#gd .bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;font-size:.86rem}
+#gd .bar input[type=text]{flex:1;min-width:200px}
+#gd .scroll{flex:1;min-height:0;overflow:auto;padding:12px 20px}
+#gd-list{columns:320px;column-gap:22px}
+#gd-list label{display:flex;gap:8px;align-items:baseline;break-inside:avoid;padding:5px 7px;border-radius:5px;font-size:.9rem;line-height:1.45;cursor:pointer}
+#gd-list label:hover{background:#f3f4f6}
+#gd-list label.on{background:#e0e7ff;font-weight:600}
+#gd-list .no{flex:0 0 4.8em;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.78rem;color:#64748b;font-weight:400;overflow-wrap:anywhere}
+#gd-list h4{font-size:.8rem;color:#64748b;margin:0;padding:8px 0 3px;break-after:avoid}
+#gd footer{padding:11px 20px;border-top:1px solid #e5e7eb;display:flex;align-items:center;gap:10px}
+#gd footer .hint{flex:1;margin:0}
 code{font-family:Consolas,Monaco,monospace;font-size:.82em;background:#f1f5f9;padding:1px 4px;border-radius:3px}
 .iss{border-left:4px solid #f59e0b;padding:8px 10px;margin-bottom:8px;background:#fffbeb;border-radius:0 6px 6px 0}
 .iss.fixed{border-color:#10b981;background:#ecfdf5}.iss.wontfix{border-color:#9ca3af;background:#f3f4f6}
@@ -121,8 +139,8 @@ code{font-family:Consolas,Monaco,monospace;font-size:.82em;background:#f1f5f9;pa
   <div class="panel" id="p-ln">
     <h2>ランチャ（ダッシュボードのカード）</h2>
     <div class="hint">1アプリが複数のカードを持てます．<b>admin／guest</b> はどのダッシュボードに置くかの配置，<b>使用区分</b> は誰に見せるか（使用コントローラー・減算方式＝表示だけを制御し，アプリ側の認可には関与しない）．
-      admin ダッシュボードでは区分を評価しません．「公開（ログイン不要）」はログイン画面にも並びます．params は url_for の引数（例 doc_id=8）．カードの見出しは「基本」の表示名がそのまま使われます．区画は置き場所の見出しだけです（<a href="{{ url_for('app_share.sections_page') }}">区画の編集</a>）．</div>
-    <table class="g"><thead><tr><th>admin</th><th>guest</th><th>区画</th><th>endpoint</th><th>params</th><th>アイコン</th><th>説明</th><th>順</th><th>使用区分</th><th>グループ</th><th>class</th><th></th></tr></thead><tbody id="ln-rows"></tbody></table>
+      admin ダッシュボードでは区分を評価しません．「公開（ログイン不要）」はログイン画面にも並びます．params は url_for の引数（例 doc_id=8）．カードの見出しと説明は「基本」の表示名と説明がそのまま使われます．区画は置き場所の見出しだけです（<a href="{{ url_for('app_share.sections_page') }}">区画の編集</a>）．</div>
+    <table class="g"><thead><tr><th>admin</th><th>guest</th><th>区画</th><th>endpoint</th><th>params</th><th>アイコン</th><th>順</th><th>使用区分</th><th>グループ</th><th>class</th><th></th></tr></thead><tbody id="ln-rows"></tbody></table>
     <div class="row"><button class="btn sm gray" onclick="lnAdd()">＋ カードを足す</button>
       <button class="btn sm sky" onclick="lnCheck()">🔗 endpoint 確認</button>
       <button class="btn green" onclick="saveLn()">💾 保存</button> <span class="dirty" id="ln-dirty"></span></div>
@@ -213,12 +231,22 @@ code{font-family:Consolas,Monaco,monospace;font-size:.82em;background:#f1f5f9;pa
 </div>
 <div class="toast" id="toast"></div>
 
+<dialog id="gd" aria-labelledby="gd-title"><div class="in">
+  <header><h2 id="gd-title"></h2>
+    <div class="bar"><input type="text" id="gd-q" placeholder="名前か番号でしぼる" aria-label="名前か番号でしぼる">
+      <label><input type="checkbox" id="gd-only"> 選んだものだけ見る</label><b id="gd-n"></b></div></header>
+  <div class="scroll"><div id="gd-list"></div></div>
+  <footer><span class="hint">並びはグループ番号の順です．決定したあと，ランチャの「保存」と「発行」で反映されます．</span>
+    <button type="button" class="btn gray" onclick="document.getElementById('gd').close()">キャンセル</button>
+    <button type="button" class="btn green" onclick="gdOk()">決定</button></footer>
+</div></dialog>
+
 <script>
 const APP = {{ app_name|tojson }};
 const API = '/app_share/api/app/' + encodeURIComponent(APP);
 let D = null;          // サーバから取った app データ
 let SECTIONS = [];
-let GROUPS = [];            // まいぐるのグループ名
+let GROUPS = [];            // グループの一覧 {id,name,no}（グループ番号の順）
 let VIS_KEYS = ['private','public','domestic','group','domestic_group','open'];
 let VIS_LABELS = {private:'非公開（admin のみ）',public:'ゲストにも',domestic:'構成員だけ',group:'グループ',domestic_group:'構成員＋グループ',open:'公開（ログイン不要）'};
 let dirty = {bp:false, ln:false, lib:false, cfg:false};
@@ -312,11 +340,45 @@ async function saveBp(){try{const r=await POST(API+'/blueprints',{blueprints:D.b
 // ---- ランチャ ----
 function secOptions(sel){return SECTIONS.map(s=>`<option value="${esc(s.section_key)}" ${s.section_key===sel?'selected':''}>${esc(s.title)}</option>`).join('')}
 function visOptions(sel){return VIS_KEYS.map(k=>`<option value="${k}" ${k===sel?'selected':''}>${esc(VIS_LABELS[k]||k)}</option>`).join('')}
-function groupOptions(c){
-  const cur=c.groups||[];const all=[...GROUPS.map(g=>g.name)];cur.forEach(n=>{if(!all.includes(n))all.push(n)});
-  if(!all.length)return '<option value="" disabled>（まいぐるにグループがありません）</option>';
-  return all.map(n=>`<option value="${esc(n)}" ${cur.includes(n)?'selected':''}>${esc(n)}</option>`).join('')}
 function needsGroups(v){return v==='group'||v==='domestic_group'}
+// グループは大きな窓でチェックして選ぶ．並びはサーバが返すグループ番号の順（★2026-12-26）
+function groupCell(c,i){
+  if(!needsGroups(c.visibility))return '<span class="hint">使用区分が「グループ」のときに選びます</span>';
+  const have=new Set(GROUPS.map(g=>g.name)),sel=c.groups||[];
+  const names=[...GROUPS.filter(g=>sel.includes(g.name)).map(g=>g.name),...sel.filter(n=>!have.has(n))];
+  return names.map(n=>have.has(n)?`<span class="gchip">${esc(n)}</span>`:`<span class="gchip lost" title="この名前のグループは，いまありません">${esc(n)}（ありません）</span>`).join('')
+    +`<div><button type="button" class="btn sm ${sel.length?'sky':'amber'}" data-gpick="${i}">${sel.length?'選び直す（'+sel.length+'）':'グループを選ぶ'}</button></div>`}
+let gdAt=-1,gdSel=new Set();
+function gdOpen(i){
+  const c=D.launchers[i];gdAt=i;gdSel=new Set(c.groups||[]);
+  document.getElementById('gd-title').textContent=`グループを選ぶ：${i+1}枚目のカード（${c.endpoint}${c.params?' '+c.params:''}）`;
+  document.getElementById('gd-q').value='';document.getElementById('gd-only').checked=false;gdDraw();
+  document.getElementById('gd').showModal();document.getElementById('gd-q').focus();
+}
+function gdDraw(){
+  const nz=s=>String(s).normalize('NFKC').toLowerCase(),q=nz(document.getElementById('gd-q').value).trim(),only=document.getElementById('gd-only').checked;
+  const have=new Set(GROUPS.map(g=>g.name)),lost=(D.launchers[gdAt].groups||[]).filter(n=>!have.has(n));
+  const hit=(n,no)=>(!q||nz(n).includes(q)||nz(no).includes(q))&&(!only||gdSel.has(n));
+  const row=(n,no,mark)=>`<label class="${gdSel.has(n)?'on':''}"><input type="checkbox" value="${esc(n)}" ${gdSel.has(n)?'checked':''}>${no?`<span class="no">${esc(no)}</span>`:''}<span>${esc(n)}${mark||''}</span></label>`;
+  const sec=(t,a,f)=>a.length?(t?`<h4>${t}</h4>`:'')+a.map(f).join(''):'';
+  const g=GROUPS.filter(x=>hit(x.name,x.no||'')),yes=g.filter(x=>x.no),non=g.filter(x=>!x.no);
+  document.getElementById('gd-list').innerHTML=
+    sec('いまは無いグループ（外すと，もう選べません）',lost.filter(n=>hit(n,'')),n=>row(n,'',' <span class="badge b-bad">ありません</span>'))
+    +sec('',yes,x=>row(x.name,x.no))+sec(yes.length||GROUPS.some(x=>x.no)?'番号なし':'',non,x=>row(x.name,''))
+    ||'<div class="hint">'+(GROUPS.length?'当てはまるグループがありません．':'グループを読み込めません．「ユーザとグループ」を確かめてください．')+'</div>';
+  gdCount();
+}
+function gdCount(){document.getElementById('gd-n').textContent=gdSel.size+' 個を選択中'}
+function gdOk(){
+  const c=D.launchers[gdAt],names=[...GROUPS.map(g=>g.name)];
+  const next=[...names.filter(n=>gdSel.has(n)),...[...gdSel].filter(n=>!names.includes(n))];
+  const changed=[...next].sort().join('\n')!==[...(c.groups||[])].sort().join('\n');
+  document.getElementById('gd').close();
+  if(changed){c.groups=next;setDirty('ln',true);renderLn()}
+}
+document.getElementById('gd-list').addEventListener('change',e=>{const n=e.target.value;e.target.checked?gdSel.add(n):gdSel.delete(n);e.target.closest('label').classList.toggle('on',e.target.checked);gdCount()});
+document.getElementById('gd-q').addEventListener('input',gdDraw);document.getElementById('gd-only').addEventListener('change',gdDraw);
+document.getElementById('ln-rows').addEventListener('click',e=>{const b=e.target.closest('[data-gpick]');if(b)gdOpen(+b.dataset.gpick)});
 function renderLn(){
   const tb=document.getElementById('ln-rows');tb.innerHTML='';
   D.launchers.forEach((c,i)=>{
@@ -328,17 +390,15 @@ function renderLn(){
     <td><input type="text" data-k="endpoint" data-i="${i}" value="${esc(c.endpoint)}"></td>
     <td style="width:90px"><input type="text" data-k="params" data-i="${i}" value="${esc(c.params)}" placeholder="k=v"></td>
     <td style="width:60px"><input type="text" data-k="icon" data-i="${i}" value="${esc(c.icon)}"></td>
-    <td><input type="text" data-k="description" data-i="${i}" value="${esc(c.description)}"></td>
     <td style="width:60px"><input type="number" data-k="sort_order" data-i="${i}" value="${esc(c.sort_order)}"></td>
     <td><select data-k="visibility" data-i="${i}">${visOptions(c.visibility)}</select></td>
-    <td><select multiple size="3" data-k="groups" data-i="${i}" ${needsGroups(c.visibility)?'':'disabled'} title="Ctrl／⌘ を押しながら複数選択">${groupOptions(c)}</select></td>
+    <td style="min-width:190px" data-gcell="${i}">${groupCell(c,i)}</td>
     <td style="width:80px"><input type="text" data-k="extra_class" data-i="${i}" value="${esc(c.extra_class||'')}"></td>
     <td class="n"><button class="btn sm red" onclick="lnDel(${i})">✕</button></td></tr>`)});
   tb.querySelectorAll('input,select').forEach(el=>el.addEventListener('input',()=>{
     const c=D.launchers[+el.dataset.i],k=el.dataset.k;
     if(k==='admin'||k==='guest'){c.dashboards=c.dashboards.filter(x=>x!==k);if(el.checked)c.dashboards.push(k)}
-    else if(k==='groups')c.groups=[...el.selectedOptions].map(o=>o.value).filter(Boolean);
-    else if(k==='visibility'){c.visibility=el.value;const g=el.closest('tr').querySelector('select[data-k=groups]');g.disabled=!needsGroups(c.visibility)}
+    else if(k==='visibility'){c.visibility=el.value;el.closest('tr').querySelector('[data-gcell]').innerHTML=groupCell(c,+el.dataset.i)}
     else c[k]=el.value;setDirty('ln',true)}));
   document.getElementById('c-ln').textContent=D.launchers.length;
 }

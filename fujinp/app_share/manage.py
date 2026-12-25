@@ -38,7 +38,7 @@ API（すべて admin．routes.py の before_request が既定で admin 必須�
   GET  /app_share/api/app/<app_name>/blueprints/detect   ツリーから Blueprint 定義を検出
   POST /app_share/api/app/<app_name>/launchers           ランチャの保存
   GET  /app_share/api/app/<app_name>/launchers/check     endpoint の解決確認
-  GET  /app_share/api/user_groups                        まいぐるのグループ名一覧（使用区分の選択肢）★2026-08-27
+  GET  /app_share/api/user_groups                        グループの一覧（使用区分の選択肢．グループ番号の順）★2026-08-27／12-26
   GET  /app_share/api/app/<app_name>/tables/candidates   DB のテーブル一覧（帰属つき）
   POST /app_share/api/app/<app_name>/tables/add          台帳へ追加（DDL を実物から取込）
   POST /app_share/api/app/<app_name>/tables/remove       台帳から外す
@@ -69,6 +69,7 @@ import os
 import re
 import sys
 import json
+import logging
 import hashlib
 import datetime
 import importlib
@@ -507,24 +508,29 @@ def api_bp_save(app_name):
 
 def _sync_launcher_labels(cur, app_name=None):
     """★2026-10-01 カードの見出し（launchers[].label）を基本の表示名にそろえる．
-    ランチャのラベル欄は廃止し，見出しは常に app_share_registry.display_name から作る．
+    ★2026-12-21 カードの説明（launchers[].description）も基本の説明にそろえる．
+    ランチャのラベル欄・説明欄は廃止し，見出しと説明は常に app_share_registry の
+    display_name・description から作る．
     app_name を省くと全アプリが対象．書き換えた行数を返す．"""
     if app_name:
-        cur.execute("SELECT app_name, display_name, launchers FROM app_share_registry WHERE app_name=%s",
+        cur.execute("SELECT app_name, display_name, description, launchers FROM app_share_registry WHERE app_name=%s",
                     (app_name,))
     else:
-        cur.execute("SELECT app_name, display_name, launchers FROM app_share_registry")
+        cur.execute("SELECT app_name, display_name, description, launchers FROM app_share_registry")
     changed = 0
     for row in cur.fetchall():
         name = (row.get('display_name') or row['app_name']).strip()
+        desc = (row.get('description') or '').strip()
         cards = _jload(row.get('launchers'), [])
         if not isinstance(cards, list) or not cards:
             continue
-        if all(isinstance(c, dict) and c.get('label') == name for c in cards):
+        if all(isinstance(c, dict) and c.get('label') == name and c.get('description') == desc
+               for c in cards):
             continue
         for c in cards:
             if isinstance(c, dict):
                 c['label'] = name
+                c['description'] = desc
         cur.execute("UPDATE app_share_registry SET launchers=%s WHERE app_name=%s",
                     (_jdump(cards), row['app_name']))
         changed += 1
@@ -545,9 +551,10 @@ def api_launchers_save(app_name):
         return _err('アプリ名が不正です')
     d = request.get_json(silent=True) or {}
     with _db() as (cur, conn):
-        cur.execute("SELECT display_name FROM app_share_registry WHERE app_name=%s", (app_name,))
+        cur.execute("SELECT display_name, description FROM app_share_registry WHERE app_name=%s", (app_name,))
         r = cur.fetchone()
     card_label = ((r or {}).get('display_name') or app_name).strip()
+    card_desc = ((r or {}).get('description') or '').strip()
     items = []
     for i, c in enumerate(d.get('launchers') or []):
         ep = (c.get('endpoint') or '').strip()
@@ -582,7 +589,7 @@ def api_launchers_save(app_name):
             'params': params,
             'label': card_label,  # ★2026-10-01 見出しは基本の表示名（ラベル欄は廃止）
             'icon': (c.get('icon') or '').strip(),
-            'description': (c.get('description') or '').strip(),
+            'description': card_desc,  # ★2026-12-21 説明は基本の説明（説明欄は廃止）
             'sort_order': so,
             'visibility': vis,
             'groups': groups,
@@ -599,14 +606,22 @@ def api_launchers_save(app_name):
 @app_share_bp.route('/api/user_groups')
 @login_required
 def api_user_groups():
-    """まいぐるのグループ名一覧（使用区分 group / domestic_group の選択肢）"""
+    """グループの一覧（使用区分 group / domestic_group の選択肢）．★2026-12-26 グループ番号の順．
+    番号の付け方と並べ方は「ユーザとグループ」のもの（stewards.py）に従う．番号の無いグループは後ろに名前順"""
     try:
         with _db() as (cur, conn):
             cur.execute("SELECT id, name FROM user_groups ORDER BY name")
             rows = cur.fetchall()
+            nos = {}
+            try:
+                from fujinp.user_groups.stewards import group_no_key, group_no_map
+                nos = group_no_map(cur)
+                rows.sort(key=lambda r: group_no_key(nos.get(r['id'])))
+            except Exception as e:   # 番号の仕組みが入っていないサイトでは名前順のまま出す
+                logging.info('グループ番号を使えません: %s', e)
     except Exception as e:
         return _ok(groups=[], note=f'user_groups を読めません: {e}')
-    return _ok(groups=[{'id': r['id'], 'name': r['name']} for r in rows],
+    return _ok(groups=[{'id': r['id'], 'name': r['name'], 'no': nos.get(r['id']) or ''} for r in rows],
                visibility_keys=list(_reg.VISIBILITY_KEYS),
                visibility_labels=_reg.VISIBILITY_LABELS)
 
