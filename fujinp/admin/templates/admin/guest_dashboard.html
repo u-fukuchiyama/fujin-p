@@ -118,6 +118,10 @@
         /* 区画の色（2026-09-23）：カードの背景は区画の色（style 属性），文字色は --card-fg */
         .app-card.sec-colored h3, .app-card.sec-colored p { color: var(--card-fg, #ffffff) !important; text-shadow: 0 1px 2px rgba(0,0,0,0.2); }
         .app-card.sec-colored:hover { box-shadow: 0 4px 12px rgba(0,0,0,0.3); }
+        /* ★2026-12-21 カードの行数をそろえる：アプリ名1行・説明2行（あふれは末尾を「…」に．スクリプトで処理） */
+        .app-card .clamp { overflow: hidden; overflow-wrap: anywhere; }
+        .app-card h3.clamp { flex: 0 1 auto; min-width: 0; line-height: 1.3; height: 1.3em; }
+        .app-card p.clamp { line-height: 1.3; height: 2.6em; }
     </style>
 </head>
 <body{% if dashboard_bg %} style="background: {{ dashboard_bg }};"{% endif %}>
@@ -157,12 +161,40 @@
         <div class="apps-grid">
             {% for c in sec.cards %}
             <a href="{{ c.href }}" class="app-card {{ sec.css_class }}{% if sec.card_style %} sec-colored{% endif %}{% if c.extra_class %} {{ c.extra_class }}{% endif %}"{% if sec.card_style %} style="{{ sec.card_style }}"{% endif %}>
-                <div class="app-title"><span class="app-icon">{{ c.icon }}</span><h3>{{ c.label }}</h3></div>
-                <p>{{ c.description }}</p>
+                <div class="app-title"><span class="app-icon">{{ c.icon }}</span><h3 class="clamp">{{ c.label }}</h3></div>
+                <p class="clamp">{{ c.description }}</p>
             </a>
             {% endfor %}
         </div>
         {% endfor %}
     </div>
+    <script>
+    /* ★2026-12-21 ランチャのカード：アプリ名1行・説明2行（admin は公開区分1行も）．
+       枠からあふれる文は，末尾を削って「…」を付けた形で収める（全文はマウスを乗せると出る）． */
+    (function () {
+        function fits(el) { return el.scrollHeight <= el.clientHeight + 1; }
+        function fit(el) {
+            var full = el.getAttribute('data-full');
+            if (full === null) { full = el.textContent.trim(); el.setAttribute('data-full', full); }
+            el.textContent = full;
+            var hint = el.getAttribute('data-title');  // 切り詰めないときの元の注記
+            if (hint) el.title = hint; else el.removeAttribute('title');
+            if (!full || fits(el)) return;
+            var chars = Array.from(full), lo = 0, hi = chars.length - 1;
+            while (lo < hi) {  // 「先頭 n 文字＋…」が収まる最大の n を二分探索で求める
+                var mid = (lo + hi + 1) >> 1;
+                el.textContent = chars.slice(0, mid).join('') + '…';
+                if (fits(el)) lo = mid; else hi = mid - 1;
+            }
+            el.textContent = chars.slice(0, lo).join('').replace(/\s+$/, '') + '…';
+            el.title = full;
+        }
+        function fitAll() { document.querySelectorAll('.app-card .clamp').forEach(fit); }
+        var timer = null;
+        window.addEventListener('resize', function () { clearTimeout(timer); timer = setTimeout(fitAll, 150); });
+        if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitAll);
+        if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', fitAll); else fitAll();
+    })();
+    </script>
 </body>
 </html>
