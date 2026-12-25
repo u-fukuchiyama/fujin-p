@@ -26,7 +26,7 @@ slack_minutes - Slack チャンネル議事録取得アプリ
 議事録として閲覧できるようにするアプリケーション．
 
 依存：
-  - Config.SLACK_BOT_TOKEN（notifiers.py と共用）
+  - Slack_port（fujinp/slack_port）★v2.6．Slack とのやりとりはすべて Slack_port に頼む（Bot は FujinpBot）
   - 追加Slackスコープ：channels:read / channels:history /
                        groups:read / groups:history / users:read /
                        files:read（★v2.0 添付ファイル取得用）
@@ -38,6 +38,9 @@ v2.1（2026-08-27）：閲覧の開放．admin 以外には公開アーカイブ
 チャンネルごとの公開範囲（slack_minutes_channels.visibility）で閲覧を制御する．
 v2.2（2026-08-27）：公開範囲をマイノート／コレポと同じ5区分（非公開・ゲストにも・
 構成員だけ・グループ・構成員＋グループ）にし，まいぐるのグループを指定できるようにした．
+v2.4（2026-12-18）：ピンの読み出し口（pinapi.py）を足した．既存のルート・表は変えていない．
+v2.5（2026-12-20）：情報を集める Bot を FujinpBot（config.py の SLACK_BOTS）にした．
+v2.6（2026-12-20）：Slack とのやりとりを Slack_port に一元化した（登録して port.call・port.fetch_file を使う）．
 """
 from flask import Blueprint
 
@@ -49,3 +52,6 @@ slack_minutes_bp = Blueprint(
 )
 
 from . import routes
+from . import pinapi   # ★v2.4 ピンの読み出し口（読み取り専用）
+from .routes import register_to_slack_port   # ★v2.6 Slack_port に名乗る
+register_to_slack_port()

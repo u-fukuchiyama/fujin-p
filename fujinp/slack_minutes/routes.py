@@ -20,7 +20,17 @@
 # Source: https://github.com/u-fukuchiyama/fujin-p
 
 """
-slack_minutes - ルート定義（v2.3）
+slack_minutes - ルート定義（v2.6）
+
+【v2.6 変更点（2026-12-20）】
+  - Slack とのやりとりを Slack_port に一元化した．すらくみは Slack_port に 'slack_minutes' として
+    登録し，読み取りは port.call（チャンネル一覧・情報・履歴・返信・ユーザ名），添付は port.fetch_file．
+    トークンは持たない．どの Bot で読むかは SLACK_BOT_KEY（FujinpBot）．
+
+【v2.5 変更点（2026-12-20）】
+  - Slack から情報を集める Bot を FujinpBot にした（config.py の SLACK_BOTS の鍵 'FujinpBot'）．
+    研究倫理審査・キターレオンライン審議と同じ Bot．SLACK_BOT_TOKEN・SLACK_BOT_NAME は読まない．
+    FujinpBot に下の6スコープが付き，取り込むチャンネルに FujinpBot が参加している必要がある．
 
 【エンドポイント一覧】
   GET  /                          admin：メイン画面（取得＋履歴＋アーカイブ一覧）
@@ -105,8 +115,6 @@ import logging
 import os
 import re
 import time
-import urllib.error
-import urllib.request
 
 from pytz import timezone
 
@@ -116,8 +124,7 @@ from werkzeug.exceptions import HTTPException
 import mysql.connector
 
 try:
-    from slack_sdk import WebClient
-    from slack_sdk.errors import SlackApiError
+    from slack_sdk.errors import SlackApiError    # ★v2.6 呼び出しは Slack_port．例外の形だけ使う
     _SLACK_SDK_OK = True
 except ImportError:
     _SLACK_SDK_OK = False
@@ -315,11 +322,88 @@ def _check_channel_access(cur, channel_id, conn=None):   # conn は互換のた�
 
 # ── Slack クライアント ──────────────────────────────────────
 
+# ★v2.6（2026-12-20）Slack とのやりとりはすべて Slack_port に頼む．
+#   すらくみは Slack_port に 'slack_minutes' として登録し（register），読み取りは port.call，
+#   添付の取得は port.fetch_file で行う．トークンは Slack_port の内側にあり，すらくみは持たない．
+#   Bot は FujinpBot（config.py の SLACK_BOTS の鍵．研究倫理審査・キターレオンライン審議と同じ）．
+#   どのアプリがいつ Slack を読んだかは Slack_port の「アプリ」の枠と記録の画面で分かる．
+#   _PortClient は WebClient と同じ呼び方（client.conversations_history(...)）を Slack_port へ中継し，
+#   失敗は SlackApiError（e.response.get('error')・e.response.headers）の形に戻すので，
+#   以下の取得エンジンはそのまま動く．
+SLACK_PORT_APP = 'slack_minutes'
+SLACK_PORT_DISPLAY = 'すらくみ（Slack議事録）'
+SLACK_BOT_KEY = 'FujinpBot'
+NO_PORT = 'Slack_port が導入されていません（すらくみは Slack_port を通して Slack を読みます）'
+
+
+def _port():
+    """Slack_port の api．無ければ None"""
+    try:
+        from ..slack_port import api
+        return api
+    except Exception:
+        try:
+            from fujinp.slack_port import api
+            return api
+        except Exception:
+            return None
+
+
+def register_to_slack_port():
+    """Slack_port にすらくみを登録する（__init__.py の読み込み時に呼ぶ）．例外は投げない"""
+    port = _port()
+    if port is None:
+        logging.warning("slack_minutes: %s", NO_PORT)
+        return {'ok': False, 'error': NO_PORT}
+    try:
+        return port.register(SLACK_PORT_APP, SLACK_PORT_DISPLAY, bot=SLACK_BOT_KEY)
+    except Exception as e:
+        logging.warning("slack_minutes: Slack_port への登録に失敗: %s", e)
+        return {'ok': False, 'error': str(e)}
+
+
+class _PortResp(dict):
+    """SlackApiError.response の代わり（.get と .headers を持つ）"""
+    def __init__(self, d, retry_after=None):
+        super().__init__(d)
+        self.headers = {'Retry-After': str(retry_after)} if retry_after else {}
+
+
+class _PortClient:
+    """WebClient と同じ呼び方で Slack_port の読み取りの口を使う"""
+    def __init__(self, port):
+        self._port = port
+
+    def __getattr__(self, method):
+        def _f(**kw):
+            r = self._port.call(SLACK_PORT_APP, method, **kw)
+            if r.get('ok'):
+                return r.get('data') or {}
+            code = r.get('code') or 'port_error'
+            resp = _PortResp({'ok': False, 'error': code, 'needed': r.get('needed'),
+                              'message': r.get('error')}, r.get('retry_after'))
+            if code == 'port_error':
+                raise RuntimeError(r.get('error') or 'Slack_port の呼び出しに失敗しました')
+            e = SlackApiError(r.get('error') or code, resp)
+            e.response = resp
+            raise e
+        return _f
+
+
 def _slack_client():
-    token = getattr(Config, 'SLACK_BOT_TOKEN', None)
-    if not token:
-        raise RuntimeError('SLACK_BOT_TOKEN が config.py に設定されていません')
-    return WebClient(token=token)
+    port = _port()
+    if port is None:
+        raise RuntimeError(NO_PORT)
+    if not getattr(port, 'call', None):
+        raise RuntimeError('Slack_port が古い版です（読み取りの口 call がありません）．Slack_port を更新してください')
+    # このプロセスで登録が済んでいなければ（読み込み順などで）ここで済ませる
+    try:
+        from fujinp.slack_port import notify as _pn
+        if SLACK_PORT_APP not in _pn._REGISTRY:
+            register_to_slack_port()
+    except Exception:
+        register_to_slack_port()
+    return _PortClient(port)
 
 
 class RateLimited(Exception):
@@ -353,22 +437,21 @@ def _workspace_info() -> dict:
     names = getattr(Config, 'SLACK_WORKSPACE_NAMES', None)
     if isinstance(names, str):
         names = [names]
-    bot_name = getattr(Config, 'SLACK_BOT_NAME', None)
-
-    if not names or not bot_name:
+    bot_name = None
+    port = _port()
+    if port is not None:
         try:
-            resp = _slack_client().auth_test()
-            if not names:
-                names = [resp.get('team', '')]
-            if not bot_name:
-                bot_name = resp.get('user', '')
+            info = port.bot_info(SLACK_BOT_KEY)      # Slack_port の Bot 情報（auth.test，10分キャッシュ）
+            if info.get('ok'):
+                bot_name = info.get('name') or None
+                if not names and info.get('team'):
+                    names = [info['team']]
         except Exception as e:
             logging.warning("slack_minutes._workspace_info: %s", e)
-            names = names or []
-            bot_name = bot_name or ''
+    names = names or []
 
     _workspace_cache['workspaces'] = [n for n in names if n]
-    _workspace_cache['bot_name'] = bot_name or ''
+    _workspace_cache['bot_name'] = bot_name or SLACK_BOT_KEY
     return _workspace_cache
 
 
@@ -675,6 +758,10 @@ def _register_files(cur, channel_id, msg, now):
                 'access_denied', 'file_not_found', 'check_file_info'):
             status = 'expired'
         url = f.get('url_private_download') or f.get('url_private') or ''
+        # ★v2.6 外部のファイル（Google ドライブなどを Slack に共有したもの）は実体が Slack の外にあるので
+        #   取りに行かず，元のリンクとして残す
+        if status == 'pending' and (mode == 'external' or f.get('is_external') or _is_external_url(url)):
+            status = 'external'
         cur.execute("""
             INSERT INTO slack_minutes_files
                 (file_id, channel_id, slack_ts, name, title, mimetype,
@@ -693,6 +780,18 @@ def _register_files(cur, channel_id, msg, now):
               f.get('size'), url, status, now))
 
 
+_SLACK_FILE_HOSTS = ('files.slack.com', 'slack-files.com')
+
+
+def _is_external_url(url):
+    """Slack のファイルのホストではない URL か（空は False）"""
+    if not url:
+        return False
+    from urllib.parse import urlparse
+    host = (urlparse(url).hostname or '').lower()
+    return not any(host == h or host.endswith('.' + h) for h in _SLACK_FILE_HOSTS)
+
+
 _SAFE_NAME_RE = re.compile(r'[\\/:*?"<>|\x00-\x1f]')
 
 
@@ -701,44 +800,46 @@ def _local_path_for(channel_id, file_id, name):
     return os.path.join(channel_id, f'{file_id}_{safe}')
 
 
-def _download_file(token, row) -> tuple:
+def _download_file(row) -> tuple:
     """
-    url_private_download から実体を取得して保存する．
+    url_private_download から実体を取得して保存する（★v2.6 Slack_port の fetch_file 経由）．
     戻り値: (status, local_path or None, error or None)
+    HTTP 429（回数制限）は RateLimited を投げる（行は pending のまま．_archive_step が待ち時間を返す）
     """
     url = row.get('url_private') or ''
     if not url:
         return ('expired', None, 'URLなし')
+    if _is_external_url(url):
+        return ('external', None, None)      # ★v2.6 外部のファイルは取りに行かない
     if row.get('size') and int(row['size']) > FILE_SIZE_LIMIT:
         return ('error', None, f'サイズ上限超過（{format_size(row["size"])}）')
+    port = _port()
+    if port is None or not getattr(port, 'fetch_file', None):
+        return ('error', None, NO_PORT)
+    r = port.fetch_file(SLACK_PORT_APP, url, max_bytes=FILE_SIZE_LIMIT)
+    if not r.get('ok') and r.get('status') == 429:
+        # ★v2.6 回数制限：失敗にせず pending のまま残し，待ってから取り直す
+        raise RateLimited(int(r.get('retry_after') or 30))
+    if not r.get('ok'):
+        if r.get('status') in (403, 404):
+            return ('expired', None, r.get('error'))
+        return ('error', None, (r.get('error') or '取得失敗')[:500])
+    data, ctype = r['data'], r.get('content_type') or ''
+    # 認証失敗時は HTML のログインページが返ることがある
+    if 'text/html' in ctype and not (row.get('mimetype') or '').startswith('text/html'):
+        head = data[:300].lower()
+        if b'<html' in head or b'<!doctype' in head:
+            return ('error', None,
+                    'Slack が HTML を返しました（files:read スコープ未付与の可能性）')
     rel = _local_path_for(row['channel_id'], row['file_id'], row['name'])
     abs_path = os.path.join(FILES_DIR, rel)
-    os.makedirs(os.path.dirname(abs_path), exist_ok=True)
-    req = urllib.request.Request(url, headers={
-        'Authorization': f'Bearer {token}',
-        'User-Agent': 'FUJIN-P slack_minutes/2.0',
-    })
     try:
-        with urllib.request.urlopen(req, timeout=60) as resp:
-            ctype = resp.headers.get('Content-Type', '')
-            data = resp.read(FILE_SIZE_LIMIT + 1)
-        if len(data) > FILE_SIZE_LIMIT:
-            return ('error', None, 'サイズ上限超過')
-        # 認証失敗時は HTML のログインページが返ることがある
-        if 'text/html' in ctype and not (row.get('mimetype') or '').startswith('text/html'):
-            head = data[:300].lower()
-            if b'<html' in head or b'<!doctype' in head:
-                return ('error', None,
-                        'Slack が HTML を返しました（files:read スコープ未付与の可能性）')
+        os.makedirs(os.path.dirname(abs_path), exist_ok=True)
         with open(abs_path, 'wb') as fp:
             fp.write(data)
-        return ('done', rel, None)
-    except urllib.error.HTTPError as e:
-        if e.code in (403, 404):
-            return ('expired', None, f'HTTP {e.code}')
-        return ('error', None, f'HTTP {e.code}')
     except Exception as e:
         return ('error', None, str(e)[:500])
+    return ('done', rel, None)
 
 
 def _sync_channel_info(conn, client, channel_id, channel_name):
@@ -822,7 +923,6 @@ def _progress(state) -> dict:
 def _archive_step(sid: int) -> dict:
     """完全アーカイブ取得を 1 区切り進める（時間・件数で上限）"""
     client = _slack_client()
-    token = getattr(Config, 'SLACK_BOT_TOKEN', '')
     conn = _db()
     cur = conn.cursor(dictionary=True)
     started = time.time()
@@ -948,7 +1048,7 @@ def _archive_step(sid: int) -> dict:
                     frow = cur.fetchone()
                     if not frow:
                         break
-                    status, rel, err = _download_file(token, frow)
+                    status, rel, err = _download_file(frow)
                     cur.execute("""
                         UPDATE slack_minutes_files
                         SET status=%s, local_path=%s, error=%s,
@@ -1014,7 +1114,7 @@ def _files_for_channel(cur, channel_id) -> dict:
     """{slack_ts: [file行, …]}"""
     cur.execute("""
         SELECT id, file_id, slack_ts, name, title, mimetype, size,
-               local_path, status
+               local_path, status, url_private
         FROM slack_minutes_files WHERE channel_id=%s ORDER BY id
     """, (channel_id,))
     out = {}
@@ -1038,9 +1138,12 @@ def _files_md(files, absolute=False) -> str:
             # ★v2.3 画像も埋め込み（![]()）にせずリンクにする．添付はチャンネルの
             #   閲覧権で配信され，画像表示は公開領域に置いたものだけ，という規則に揃える
             lines.append(f'📎 [{name}]({url}){"（" + size + "）" if size else ""}')
+        elif f.get('status') == 'external' and f.get('url_private'):
+            # ★v2.6 外部のファイル：元のリンク（開けるかどうかは先方の共有設定による）
+            lines.append(f'📎 [{name}]({f["url_private"]})（外部のファイル）')
         else:
             note = {'expired': '期限切れ・取得不可', 'error': '取得失敗',
-                    'pending': '未取得'}.get(f.get('status'), '')
+                    'pending': '未取得', 'external': '外部のファイル'}.get(f.get('status'), '')
             lines.append(f'📎 {name}{"（" + size + "）" if size else ""} ※{note}')
     return '\n'.join(lines)
 
@@ -1590,7 +1693,7 @@ def api_thread(channel_id, ts):
             return jsonify({'success': False, 'error': 'メッセージがありません'}), 404
         cur.execute("""
             SELECT id, file_id, slack_ts, name, title, mimetype, size,
-                   local_path, status
+                   local_path, status, url_private
             FROM slack_minutes_files
             WHERE channel_id=%s AND (slack_ts=%s OR slack_ts IN (
                 SELECT slack_ts FROM slack_minutes_messages
