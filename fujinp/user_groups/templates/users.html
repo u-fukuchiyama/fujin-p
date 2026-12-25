@@ -88,6 +88,21 @@
   .ov.inline > .md { width:auto !important; max-width:none; max-height:none; box-shadow:none; border:1px solid var(--line); margin:12px 16px; border-radius:6px; }
   .ov.inline > .md > .foot { display:none; }
   .ov.inline h2 { font-size:15px; }
+  .btn.grp { min-width:64px; }
+  .mg-top { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin:10px 0 6px; }
+  .mg-top input, .mg-top select { padding:5px 8px; border:1px solid var(--line); border-radius:4px; font-size:13px; width:auto !important; }
+  .mg-list { border:1px solid var(--line); border-radius:6px; height:38vh; min-height:180px; overflow:auto; }
+  .md .mg-list label { display:flex; align-items:baseline; gap:8px; margin:0; padding:6px 10px; font-size:14px; color:var(--ink); cursor:pointer; border-bottom:1px solid #eef1f5; }
+  .mg-list label:hover { background:#f3f6fa; }
+  .mg-list label.on { background:#e8f0fb; }
+  .mg-list label.add { background:#e6f6ec; } .mg-list label.del { background:#fdecec; }
+  .mg-list label.del .nm { text-decoration:line-through; }
+  .mg-list .nm { flex:1; min-width:0; } .mg-list small { color:var(--sub); white-space:nowrap; }
+  .mg-list .mark { font-weight:600; } .mg-list .add .mark { color:#276749; } .mg-list .del .mark { color:var(--bad); }
+  .md .gno { color:var(--acc); font-variant-numeric:tabular-nums; }
+  .mg-der { max-height:16vh; overflow:auto; font-size:13px; line-height:1.7; }
+  .mg-der small { color:var(--sub); }
+  .md h3 { font-size:13px; margin:14px 0 4px; }
   .card2 { background:#fff; border:1px solid var(--line); border-radius:6px; padding:12px 16px; margin:12px 16px; }
   .card2 h2 { font-size:15px; margin:0 0 8px; }
   .card2 p { font-size:12px; color:var(--sub); margin:0 0 8px; }
@@ -103,7 +118,7 @@
 </div>
 <div class="ov inline" id="ovRoster"><div class="md" style="width:960px">
   <h2>アカウント名簿（人 → ログインできる人）</h2>
-  <p style="font-size:12px;color:var(--sub);margin:0 0 8px">台帳が正です．ここで人を足す・直す・消すと，users に直ちに反映されます（自分自身と最後の admin は降格・削除しません）．メール未記入の人は先頭に出ます（右端の「編集」で直せます）．「発行」を押すと，有効期間内でまだ users にいない人を approved_users に写し，期限切れの人を approved_users から外します．approved_users にある人は初回ログインでアカウントが作られます．「users まで作る」を付けると，ログインを待たずに users を直接作ります（実験段階向け）．既にある users は触りません（退職者の停止はユーザ管理で）．発行後は名寄せを自動で掛け直します．Google を使わない人には 🔑 でパスワード設定メールを送れます（本人が「パスワードを忘れた方」から自分で設定することもできます）．</p>
+  <p style="font-size:12px;color:var(--sub);margin:0 0 8px">台帳が正です．ここで人を足す・直す・消すと，users に直ちに反映されます（自分自身と最後の admin は降格・削除しません）．メール未記入の人は先頭に出ます（右端の「編集」で直せます）．「グループ」を押すと，その人が入るグループをまとめて決められます（数字はいまのグループ数）．「発行」を押すと，有効期間内でまだ users にいない人を approved_users に写し，期限切れの人を approved_users から外します．approved_users にある人は初回ログインでアカウントが作られます．「users まで作る」を付けると，ログインを待たずに users を直接作ります（実験段階向け）．既にある users は触りません（退職者の停止はユーザ管理で）．発行後は名寄せを自動で掛け直します．Google を使わない人には 🔑 でパスワード設定メールを送れます（本人が「パスワードを忘れた方」から自分で設定することもできます）．</p>
   <div style="display:flex;gap:8px;align-items:center;margin-bottom:8px">
     <span id="rosterSummary" style="font-size:13px"></span>
     <input type="search" id="rosterFilter" placeholder="絞り込み" style="padding:4px 8px;border:1px solid var(--line);border-radius:4px">
@@ -158,11 +173,32 @@
   <div class="foot"><button class="btn" onclick="hide('ovPerson')">閉じる</button><button class="btn pri" id="pSave">保存（users にも反映）</button></div>
 </div></div>
 
+<div class="ov" id="ovGroups"><div class="md" style="width:680px">
+  <h2 id="mgTitle">所属グループ</h2>
+  <div style="font-size:12px;color:var(--sub)" id="mgWho"></div>
+  <div class="mg-top">
+    <input type="search" id="mgFilter" placeholder="番号・グループ名で絞り込む" aria-label="番号・グループ名で絞り込む">
+    <span id="mgCount" style="font-size:13px"></span>
+    <span style="flex:1"></span>
+    <select id="mgLike" aria-label="ほかの人と同じ所属にする" style="max-width:230px"></select>
+  </div>
+  <div class="mg-list" id="mgList"></div>
+  <div class="mg-top" id="mgPeriod" style="display:none">
+    <span style="font-size:13px">新しく入れるグループの期間</span>
+    <input type="date" id="mgFrom" aria-label="開始日"> 〜 <input type="date" id="mgUntil" aria-label="終了日">
+    <small style="color:var(--sub)">開始が空なら今日から，終了が空なら期限なし．終了日はその日の0時に切れます</small>
+  </div>
+  <h3>組織・会議体から決まる所属</h3>
+  <div class="mg-der" id="mgDerived"></div>
+  <div class="foot"><button class="btn left" id="mgReset">変更を取り消す</button><button class="btn" id="mgClose">閉じる</button><button class="btn pri" id="mgSave" disabled>保存</button></div>
+</div></div>
+
 <div class="toast" id="toast"></div>
 
 <script>
 const IS_ADMIN = {{ 'true' if is_admin else 'false' }};
 const API = '{{ url_for("user_groups.ledger_tree") }}'.replace(/\/tree$/, '');
+const MAPI = '{{ url_for("user_groups.membership_summary") }}'.replace(/\/summary$/, '');
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -226,6 +262,9 @@ let namesUsers = [];
 
   // 名簿
   let rosterItems = [], rosterUnreg = [];
+  let rosterGroups = {};      // users.id → いま入っているシステム用グループの名前
+  const grpBtn = uid => { if (!uid) return ''; const g = rosterGroups[uid] || [];
+    return `<button class="btn grp" data-pgroups="${uid}" title="${g.length ? esc(g.join('，')) : 'グループに入っていません'}">グループ ${g.length}</button> `; };
   let rosterSort = {key:'default', dir:1};
   function renderRoster(){
     const q = $('rosterFilter').value.trim().toLowerCase();
@@ -245,9 +284,9 @@ let namesUsers = [];
     const uq = rosterUnreg.filter(u => !q || (u.full_name+' '+u.email+' '+u.affiliation).toLowerCase().includes(q));
     const unregHtml = uq.length ? `<div style="border:1px solid var(--warn);background:#fff7ed;border-radius:6px;padding:8px 10px;margin-bottom:10px">
       <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px"><b style="color:var(--warn)">台帳未登録のアカウント ${uq.length} 件</b><span style="font-size:12px;color:var(--sub)">users にあって名簿に無い人です．台帳が正なので，台帳登録してください（users の氏名・メール・区分・所属をそのまま名簿に写します．users は変わりません）．</span><span style="flex:1"></span>${uq.length > 1 ? `<button class="btn pri" data-padoptall="1">すべて台帳登録</button>` : ''}</div>
-      <table class="nm-table">${uq.map(u => `<tr><td><b>${esc(u.full_name)}</b></td><td>${esc(u.email) || '<span style="color:var(--bad)">メール空（登録不可）</span>'}</td><td>${esc(u.category)}</td><td>${esc(u.affiliation)}</td><td><span style="color:var(--acc)">users #${u.user_id}</span>${u.inactive ? '<small style="color:var(--bad)">（停止中）</small>' : ''}</td><td style="white-space:nowrap">${u.email ? `<button class="btn pri" data-padopt="${u.user_id}">台帳登録</button>` : ''}</td></tr>`).join('')}</table></div>` : '';
+      <table class="nm-table">${uq.map(u => `<tr><td><b>${esc(u.full_name)}</b></td><td>${esc(u.email) || '<span style="color:var(--bad)">メール空（登録不可）</span>'}</td><td>${esc(u.category)}</td><td>${esc(u.affiliation)}</td><td><span style="color:var(--acc)">users #${u.user_id}</span>${u.inactive ? '<small style="color:var(--bad)">（停止中）</small>' : ''}</td><td style="white-space:nowrap">${grpBtn(u.user_id)}${u.email ? `<button class="btn pri" data-padopt="${u.user_id}">台帳登録</button>` : ''}</td></tr>`).join('')}</table></div>` : '';
     $('rosterList').innerHTML = unregHtml + (rows.length ? `<table class="nm-table"><tr>${th('name','氏名')}${th('email','メール')}<th>区分</th><th>所属</th><th>期間</th>${th('user','状態（users ID）')}<th>備考</th><th></th></tr>` +
-      rows.map(i => `<tr><td><b>${esc(i.full_name)}</b></td><td>${esc(i.email)}</td><td>${esc(i.category)}</td><td>${esc(i.affiliation)}</td><td>${esc(i.from)}〜${esc(i.until)}</td><td>${st(i)}</td><td>${esc(i.note)}</td><td style="white-space:nowrap"><button class="btn" data-pedit="${i.id}" title="この行を編集（氏名・メール・区分・所属・期間・備考）">編集</button> ${i.user_id && !i.user_inactive ? `<button class="btn" data-pmail="${i.id}" title="パスワード設定メールを送る">🔑</button> ` : ''}<button class="btn" data-pdel="${i.id}">削除</button></td></tr>`).join('') + '</table>'
+      rows.map(i => `<tr><td><b>${esc(i.full_name)}</b></td><td>${esc(i.email)}</td><td>${esc(i.category)}</td><td>${esc(i.affiliation)}</td><td>${esc(i.from)}〜${esc(i.until)}</td><td>${st(i)}</td><td>${esc(i.note)}</td><td style="white-space:nowrap"><button class="btn" data-pedit="${i.id}" title="この行を編集（氏名・メール・区分・所属・期間・備考）">編集</button> ${grpBtn(i.user_id)}${i.user_id && !i.user_inactive ? `<button class="btn" data-pmail="${i.id}" title="パスワード設定メールを送る">🔑</button> ` : ''}<button class="btn" data-pdel="${i.id}">削除</button></td></tr>`).join('') + '</table>'
       : '<div class="empty">名簿が空です．「＋人」で登録するか，管理タブのサイト移行用の取り込みで入れてください．</div>');
     $('rosterList').querySelectorAll('th[data-sort]').forEach(h => h.onclick = () => {
       const k = h.dataset.sort;
@@ -257,7 +296,7 @@ let namesUsers = [];
   }
   async function loadRoster(){
     $('rosterList').innerHTML = '読み込み中…';
-    try{ const r = await api(`${API}/roster`); rosterItems = r.items; rosterUnreg = r.unregistered || []; const c = r.counts;
+    try{ const r = await api(`${API}/roster`); rosterGroups = (await api(`${MAPI}/summary`)).items; rosterItems = r.items; rosterUnreg = r.unregistered || []; const c = r.counts;
       $('rosterSummary').textContent = `名簿 ${c.total} 人（有効 ${c.active}）｜users あり ${c.users}・発行済 ${c.approved}・未発行 ${c.pending}・メール未記入 ${c.no_email}` + (c.unregistered ? `｜台帳未登録 ${c.unregistered}` : ''); renderRoster();
     }catch(e){ $('rosterList').innerHTML = '失敗：' + esc(e.message) + '<br><small>ug_persons が未作成なら，先に作成してください．</small>'; }
   }
@@ -274,6 +313,7 @@ let namesUsers = [];
       if (!confirm(`${who} を台帳（名簿）に登録します．よろしいですか`)) return;
       try{ const r = await api(`${API}/roster/adopt`, 'POST', {user_ids: ids}); toast(`台帳登録 ${r.adopted.length} 件` + (r.skipped.length ? `・見送り ${r.skipped.length} 件` : '') + (r.linked ? `｜名寄せ ${r.linked}件` : ''), 5000); loadRoster(); load(); }catch(e){ toast('失敗：'+e.message, 5000); }
       return; }
+    if (t.dataset.pgroups !== undefined){ openGroups(+t.dataset.pgroups); return; }
     if (t.dataset.pedit !== undefined){ openPerson(rosterItems.find(x => x.id == t.dataset.pedit)); return; }
     if (t.dataset.pmail !== undefined){ const i = rosterItems.find(x => x.id == t.dataset.pmail); if (!confirm(`${i.full_name}（${i.email}）にパスワード設定メールを送りますか`)) return; try{ await api(`${API}/roster/${t.dataset.pmail}/password_mail`, 'POST', {}); toast('送信しました'); }catch(e){ toast('失敗：'+e.message, 5000); } return; }
     if (t.dataset.pdel !== undefined){ const i = rosterItems.find(x => x.id == t.dataset.pdel);
@@ -311,6 +351,56 @@ let namesUsers = [];
   $('blAdd').onclick = async () => { const em = prompt('ブラックリストに載せるメールアドレス'); if (!em) return; const note = prompt('理由（任意）') || ''; try{ await api(`${API}/requests/blacklist`, 'POST', {email: em, note}); toast('登録しました'); loadReq(); }catch(e){ toast('失敗：'+e.message, 5000); } };
   async function loadRosterSilently(){ try{ const r = await api(`${API}/requests`); const n = r.counts.pending || 0; $('reqBadge').style.display = n ? '' : 'none'; $('reqBadge').textContent = n; }catch(e){} }
   loadRosterSilently();
+
+  // 所属グループ（人の側から）
+  let mg = null;               // {user, groups, want:Set(ノードid)}
+  const mgDiff = () => ({add: mg.groups.filter(g => mg.want.has(g.unit_id) && !g.member), remove: mg.groups.filter(g => !mg.want.has(g.unit_id) && g.member)});
+  async function openGroups(uid){
+    try{ const r = await api(`${MAPI}/${uid}`);
+      mg = {user:r.user, groups:r.groups, want:new Set(r.groups.filter(g => g.member).map(g => g.unit_id))};
+      $('mgTitle').textContent = `${r.user.full_name} の所属グループ`;
+      $('mgWho').textContent = [`users #${r.user.id}`, r.user.email, r.user.category, r.user.affiliation, r.user.inactive ? '停止中' : ''].filter(Boolean).join('・');
+      $('mgFilter').value = $('mgFrom').value = $('mgUntil').value = '';
+      const people = new Map();
+      rosterItems.forEach(i => { if (i.user_id && i.user_id !== uid) people.set(i.user_id, i); });
+      rosterUnreg.forEach(i => { if (i.user_id !== uid) people.set(i.user_id, i); });
+      $('mgLike').innerHTML = '<option value="">ほかの人と同じにする…</option>' + [...people].sort((a,b) => a[1].full_name.localeCompare(b[1].full_name,'ja')).map(([id,i]) => `<option value="${id}">${esc(i.full_name)}${i.affiliation ? `（${esc(i.affiliation)}）` : ''} #${id}</option>`).join('');
+      $('mgDerived').innerHTML = r.derived.length ? r.derived.map(d => `<div>${d.no ? `<small class="gno">${esc(d.no)}</small> ` : ''}${esc(d.name)} <small>← ${esc(d.where.join('，') || '根拠不明')}</small></div>`).join('') + '<small>立場つきのメンバーシップから自動で決まります．変えるときは「組織情報管理」で直します．</small>' : '<small>ありません</small>';
+      renderGroups(); show('ovGroups');
+    }catch(e){ toast('失敗：'+e.message, 5000); }
+  }
+  function renderGroups(){
+    const q = $('mgFilter').value.trim().toLowerCase(), top = $('mgList').scrollTop;
+    const rows = mg.groups.filter(g => !q || g.name.toLowerCase().includes(q) || g.no.toLowerCase().startsWith(q));
+    $('mgList').innerHTML = rows.length ? rows.map(g => {
+      const on = mg.want.has(g.unit_id), cls = on ? (g.member ? 'on' : 'add') : (g.member ? 'del' : '');
+      const info = [cls === 'add' ? '<span class="mark">入れる</span>' : cls === 'del' ? '<span class="mark">外す</span>' : '',
+        g.manager ? '管理者' : '', g.member ? `${esc(g.from)}〜${esc(g.until)}` : '', g.future ? `予定 ${esc(g.future)}〜` : '',
+        g.other ? '以前の直接登録で構成員' : ''].filter(Boolean).join('・');
+      return `<label class="${cls}" title="${esc(g.note)}"><input type="checkbox" value="${g.unit_id}" ${on ? 'checked' : ''}><span class="nm">${g.no ? `<small class="gno">${esc(g.no)}</small> ` : ''}${esc(g.name)}</span><small>${info}</small></label>`; }).join('')
+      : '<div class="empty">該当するグループがありません</div>';
+    $('mgList').scrollTop = top;
+    const d = mgDiff(), n = d.add.length + d.remove.length;
+    $('mgCount').textContent = `${mg.want.size} / ${mg.groups.length} グループ` + (n ? `（入れる ${d.add.length}・外す ${d.remove.length}）` : '');
+    $('mgPeriod').style.display = d.add.length ? '' : 'none';
+    $('mgSave').disabled = $('mgReset').disabled = !n;
+  }
+  $('mgList').addEventListener('change', ev => { const id = +ev.target.value; ev.target.checked ? mg.want.add(id) : mg.want.delete(id); renderGroups();
+    const box = $('mgList').querySelector(`input[value="${id}"]`); if (box) box.focus({preventScroll:true}); });
+  $('mgFilter').oninput = renderGroups;
+  $('mgReset').onclick = () => { mg.want = new Set(mg.groups.filter(g => g.member).map(g => g.unit_id)); renderGroups(); };
+  $('mgLike').onchange = async ev => { const sel = ev.target, id = sel.value; if (!id) return;
+    const name = sel.selectedOptions[0].textContent;
+    try{ const r = await api(`${MAPI}/${id}`); mg.want = new Set(r.groups.filter(g => g.member).map(g => g.unit_id)); renderGroups(); toast(`${name} のメンバーとしての所属を写しました．保存するまで反映されません`, 4000); }catch(e){ toast('失敗：'+e.message, 5000); }
+    sel.value = ''; };
+  $('mgClose').onclick = () => { const d = mgDiff(); if (d.add.length + d.remove.length && !confirm('保存していない変更があります．閉じますか')) return; hide('ovGroups'); };
+  $('mgSave').onclick = async () => { const d = mgDiff(), names = a => a.map(g => '・' + g.name).join('\n');
+    if (!confirm(`${mg.user.full_name} の所属を変えます．\n` + (d.add.length ? `\n入れる\n${names(d.add)}\n` : '') + (d.remove.length ? `\n外す（いま退出．記録は残ります）\n${names(d.remove)}\n` : ''))) return;
+    $('mgSave').disabled = true;
+    try{ const r = await api(`${MAPI}/${mg.user.id}`, 'POST', {add:d.add.map(g => g.unit_id), remove:d.remove.map(g => g.unit_id), valid_from:$('mgFrom').value, valid_until:$('mgUntil').value});
+      toast(`保存しました：入れた ${r.added.length}・外した ${r.removed.length}`, 4000);
+      await openGroups(mg.user.id); rosterGroups = (await api(`${MAPI}/summary`)).items; renderRoster();
+    }catch(e){ toast('失敗：'+e.message, 5000); $('mgSave').disabled = false; } };
 
   let curPerson = null;
   function openPerson(i){

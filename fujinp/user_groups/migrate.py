@@ -475,6 +475,10 @@ class _Importer:
     def groups(self):
         pids = self.src_pids('group')
         for g in self.rows('user_groups'):
+            # グループ番号は一意．このサイトで既に使われている番号は移さない（番号なしで入れる）
+            if g.get('group_no') and 'group_no' in self.cols('user_groups') \
+                    and self.find('user_groups', {'group_no': g['group_no']}):
+                g = dict(g, group_no=None)
             pid = pids.get(g['id'])
             local = self.local_pid('group', pid)
             if local:

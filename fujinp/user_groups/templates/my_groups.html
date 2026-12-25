@@ -85,9 +85,21 @@
 <style>
   .layout { display:flex; gap:0; min-height:calc(100vh - 100px); }
   .side { width:280px; flex:0 0 280px; border-right:1px solid var(--line); background:#fff; padding:8px 10px; overflow:auto; max-height:calc(100vh - 100px); position:sticky; top:96px; }
-  .side label { display:flex; gap:6px; align-items:flex-start; padding:3px 0; font-size:13px; cursor:pointer; }
-  .side label small { color:var(--sub); }
+  .side .gr { display:flex; gap:4px; align-items:flex-start; font-size:13px; border-radius:4px; }
+  .side .gr.on { background:#e8f0fb; }
+  .side .gr input { margin:6px 2px 0 4px; cursor:pointer; }
+  .side .gr button { flex:1; min-width:0; border:0; background:none; padding:4px; font:inherit; color:var(--ink); text-align:left; cursor:pointer; border-radius:4px; overflow-wrap:anywhere; }
+  .side .gr button:hover { background:#dbe8f8; }
+  .side .gr small { color:var(--sub); }
+  .side .hint { font-size:11px; color:var(--sub); margin:6px 0 0; }
   .side .grp-h { font-size:11px; color:var(--sub); margin:8px 0 2px; }
+  .side .no { color:var(--acc); font-variant-numeric:tabular-nums; margin-right:4px; }
+  .card h3 .no { border:1px solid var(--line); background:#f3f6fa; color:var(--acc); border-radius:4px; padding:2px 8px; font:inherit; font-size:13px; font-variant-numeric:tabular-nums; white-space:nowrap; }
+  .card h3 button.no { cursor:pointer; } .card h3 button.no:hover { border-color:var(--acc); }
+  .card h3 .no.none { color:var(--sub); font-weight:normal; background:#fff; border-style:dashed; }
+  .card h3 .no.def { font-weight:normal; background:#fff; }
+  .card h3 .noed { display:inline-flex; gap:4px; align-items:center; }
+  .card h3 .noed input { width:130px; padding:3px 6px; border:1px solid var(--acc); border-radius:4px; font:inherit; font-size:13px; }
   .main { flex:1; padding:10px 16px; min-width:0; }
   .card { background:#fff; border:1px solid var(--line); border-radius:6px; padding:10px 12px; margin-bottom:12px; }
   .card h3 { margin:0 0 6px; font-size:15px; display:flex; align-items:center; gap:8px; }
@@ -127,7 +139,6 @@
   </select></label>
   <label><input type="checkbox" id="showClosed"> 廃止したグループも一覧に出す</label>
   {% if me.can_steward %}<button class="btn pri" id="btnNew" title="システム用グループを作ります（グループ管理統括）">＋グループ</button>{% endif %}
-  {% if me.admin %}<label class="btn" title="グループの表示順を決めます（admin）"><input type="checkbox" id="orderMode"> 表示順を編集</label>{% endif %}
   <input type="search" id="filter" placeholder="表示中のメンバーを絞り込み（氏名）" style="width:240px;margin-left:12px">
   <span class="sp"></span>
   <span id="count" style="color:var(--sub);font-size:12px"></span>
@@ -140,7 +151,8 @@
       {% if me.managed %}<button class="btn mini" id="selMine">自分の管理</button>{% endif %}
       <button class="btn mini" id="selNone">なし</button>
     </div>
-    <input type="search" id="sideFilter" placeholder="グループ名・氏名で絞り込み" style="width:100%;padding:4px 6px;border:1px solid var(--line);border-radius:4px">
+    <input type="search" id="sideFilter" placeholder="番号・グループ名・氏名で絞り込み" style="width:100%;padding:4px 6px;border:1px solid var(--line);border-radius:4px">
+    <div class="hint">名前を押すと，そのグループだけを開きます．印を付けると並べて表示します．並びはグループ番号順です．</div>
     <div id="side">読み込み中…</div>
   </div>
   <div class="main" id="main"></div>
@@ -236,7 +248,7 @@ function allKeys(){ return [...items.map(keyU), ...derived.map(keyG)]; }
 async function load(first=false){
   try{
     const r = await api(`${SAPI}/my?closed=${$('showClosed').checked ? 1 : 0}`);
-    items = r.items; derived = r.derived;
+    items = r.items; derived = r.derived; hasNo = r.has_no;
     if (first){
       const all = new Set(allKeys());
       if (FOCUS) sel = new Set(['u' + FOCUS]);
@@ -247,52 +259,40 @@ async function load(first=false){
     renderSide(); renderMain();
   }catch(e){ $('main').innerHTML = '失敗：' + esc(e.message); }
 }
-function hitSide(g, q, names){ return !q || g.name.includes(q) || names.some(n => n.includes(q)); }
-let orderList = null;        // 表示順の編集中：グループの並び（{k, gid, name}）
-function orderMode(){ return !!($('orderMode') && $('orderMode').checked); }
-function startOrder(){
-  const all = [...items.map(g => ({k: keyU(g), gid: g.group_id, name: g.name, order: g.order, sys: true})),
-               ...derived.map(g => ({k: keyG(g), gid: g.group_id, name: g.name, order: g.order, sys: false}))];
-  orderList = all.map((x, i) => ({...x, i})).sort((a, b) => ((a.order ?? 1e9) - (b.order ?? 1e9)) || (a.i - b.i));
+function hitSide(g, q, names){ return !q || g.name.includes(q) || g.no.toLowerCase().startsWith(q.toLowerCase()) || names.some(n => n.includes(q)); }
+// 左の検索に合うグループ．左の一覧と右のカードの両方がこれを使う（検索中に左右が食い違わないように）
+function visItems(){ const q = $('sideFilter').value.trim(); return items.filter(g => hitSide(g, q, g.members.filter(m => m.now).map(m => m.name).concat(g.managers.map(m => m.name)))); }
+function visDerived(){ const q = $('sideFilter').value.trim(); return derived.filter(g => hitSide(g, q, g.member_names)); }
+// 名前を押したとき：そのグループだけを右に開く
+function openOnly(k){
+  sel = new Set([k]); saveSel();
+  $('side').querySelectorAll('.gr').forEach(el => { const on = el.dataset.row === k; el.classList.toggle('on', on); el.querySelector('input').checked = on; });
+  renderMain();
+  if (matchMedia('(max-width:760px)').matches) $('main').scrollIntoView(); else window.scrollTo(0, 0);
 }
 function renderSide(){
-  if (orderMode()){
-    if (!orderList) startOrder();
-    $('side').innerHTML = `<div class="grp-h">表示順（上から順に表示）</div>
-      <div style="display:flex;gap:6px;margin:4px 0 8px"><button class="btn mini pri" id="ordSave">表示順を保存</button><button class="btn mini" id="ordCancel">やめる</button></div>` +
-      orderList.map((x, n) => `<div style="display:flex;align-items:center;gap:4px;padding:2px 0;font-size:13px">
-        <span style="width:24px;text-align:right;color:var(--sub)">${n + 1}</span>
-        <button class="btn mini" data-oup="${n}">↑</button><button class="btn mini" data-odn="${n}">↓</button>
-        <span>${esc(x.name)}${x.sys ? '' : ' <small style="color:var(--sub)">（導出）</small>'}${x.gid ? '' : ' <small style="color:var(--bad)">未作成</small>'}</span></div>`).join('');
-    return;
-  }
-  const q = $('sideFilter').value.trim();
-  const row = (k, name, n, extra='') => `<label><input type="checkbox" data-k="${k}" ${sel.has(k)?'checked':''}><span>${esc(name)}${extra} <small>${n}名</small></span></label>`;
-  const vis = items.filter(g => hitSide(g, q, g.members.filter(m => m.now).map(m => m.name).concat(g.managers.map(m => m.name))));
-  const mine = vis.filter(g => g.mine), other = vis.filter(g => !g.mine);
-  const der = derived.filter(g => hitSide(g, q, g.member_names));
+  const row = (k, g, extra='') => `<div class="gr ${sel.has(k)?'on':''}" data-row="${k}"><input type="checkbox" data-k="${k}" ${sel.has(k)?'checked':''} title="並べて表示する" aria-label="${esc(g.name)}を並べて表示"><button type="button" data-only="${k}" title="このグループだけを開く">${g.no ? `<span class="no">${esc(g.no)}</span>` : ''}${esc(g.name)}${extra} <small>${g.member_count}名</small></button></div>`;
+  // 番号の付いたグループは区分を問わず一つの並びにし，まだ番号の無いものを区分ごとに下へ置く
+  const rowI = g => row(keyU(g), g, g.closed ? '（廃止）' : ''), rowD = g => row(keyG(g), g, g.system ? '（システム）' : '（導出）');
+  const vis = visItems(), der = visDerived();
+  const numbered = [...vis.map(g => [g, rowI]), ...der.map(g => [g, rowD])].filter(([g]) => g.no).sort((a, b) => a[0].seq - b[0].seq);
+  const rest = vis.filter(g => !g.no), mine = rest.filter(g => g.mine), other = rest.filter(g => !g.mine), derRest = der.filter(g => !g.no);
   const sec = (title, arr) => arr.length ? `<div class="grp-h">${title}（${arr.length}）</div>` + arr.join('') : '';
-  $('side').innerHTML = (sec('管理しているグループ', mine.map(g => row(keyU(g), g.name, g.member_count, g.closed ? '（廃止）' : ''))) +
-    sec(mine.length ? 'そのほかのシステム用グループ' : 'システム用グループ', other.map(g => row(keyU(g), g.name, g.member_count, g.closed ? '（廃止）' : ''))) +
-    sec('組織・会議体から導かれたグループ', der.map(g => row(keyG(g), g.name, g.member_count, g.system ? '（システム）' : '')))) ||
+  const none = numbered.length ? '番号なし：' : '';
+  $('side').innerHTML = (sec('グループ番号順', numbered.map(([g, r]) => r(g))) +
+    sec(none + '管理しているグループ', mine.map(rowI)) +
+    sec(none + (mine.length ? 'そのほかのシステム用グループ' : 'システム用グループ'), other.map(rowI)) +
+    sec(none + '組織・会議体から導かれたグループ', derRest.map(rowD))) ||
     '<div style="color:var(--sub);font-size:12px;margin-top:8px">該当するグループがありません</div>';
 }
 $('side').addEventListener('click', async ev => {
-  const t = ev.target.closest('button'); if (!t || !orderList) return;
-  if (t.id === 'ordCancel'){ orderList = null; $('orderMode').checked = false; renderSide(); return; }
-  if (t.id === 'ordSave'){
-    try{ await api(`${SAPI}/group_order`, 'POST', {ids: orderList.filter(x => x.gid).map(x => x.gid)}); toast('表示順を保存しました'); orderList = null; $('orderMode').checked = false; load(); }
-    catch(e){ toast('失敗：'+e.message, 5000); }
-    return;
-  }
-  const n = Number(t.dataset.oup ?? t.dataset.odn), k = t.dataset.oup !== undefined ? n - 1 : n + 1;
-  if (Number.isNaN(n) || k < 0 || k >= orderList.length) return;
-  [orderList[n], orderList[k]] = [orderList[k], orderList[n]]; renderSide();
+  const t = ev.target.closest('button'); if (!t) return;
+  if (t.dataset.only){ openOnly(t.dataset.only); return; }
 });
-if ($('orderMode')) $('orderMode').onchange = () => { orderList = null; renderSide(); };
-$('side').addEventListener('change', ev => { const k = ev.target.dataset.k; if (!k) return; ev.target.checked ? sel.add(k) : sel.delete(k); saveSel(); renderMain(); });
-$('sideFilter').oninput = renderSide;
-$('selAll').onclick = () => { allKeys().forEach(k => sel.add(k)); saveSel(); renderSide(); renderMain(); };
+$('side').addEventListener('change', ev => { const k = ev.target.dataset.k; if (!k) return; ev.target.checked ? sel.add(k) : sel.delete(k); ev.target.closest('.gr').classList.toggle('on', ev.target.checked); saveSel(); renderMain(); });
+$('sideFilter').oninput = () => { renderSide(); renderMain(); };
+$('selAll').onclick = () => { sel = new Set([...visItems().map(keyU), ...visDerived().map(keyG)]); saveSel();   // 検索中は，見えているものだけ
+  renderSide(); renderMain(); };
 if ($('selMine')) $('selMine').onclick = () => { sel = new Set(items.filter(g => g.mine).map(keyU)); saveSel(); renderSide(); renderMain(); };
 $('selNone').onclick = () => { sel.clear(); saveSel(); renderSide(); renderMain(); };
 
@@ -311,6 +311,29 @@ function memberRows(g){
   if (pending[g.unit_id]){ const pos = new Map(pending[g.unit_id].map((id, i) => [id, i])); mem = mem.slice().sort((a, b) => (pos.get(a.id) ?? 1e9) - (pos.get(b.id) ?? 1e9)); }
   return mem;
 }
+// グループ番号の表示と編集（直せるのは統括・admin）
+let hasNo = false, noEdit = null, noText = '';
+function noTag(g){
+  if (!hasNo || !g.group_id) return '';
+  if (CAN_STEWARD && noEdit === g.group_id)
+    return `<span class="noed"><input id="noInput" value="${esc(noText)}" maxlength="64" placeholder="${esc(g.no_default || '例 1_32_91')}" aria-label="${esc(g.name)}のグループ番号" autocomplete="off"><button class="btn mini pri" data-nosave="${g.group_id}">保存</button><button class="btn mini" data-nocancel="1">やめる</button></span>`;
+  if (CAN_STEWARD) return `<button type="button" class="no ${!g.no ? 'none' : g.no_fixed ? '' : 'def'}" data-noedit="${g.group_id}" title="${!g.no ? 'グループ番号を付ける' : g.no_fixed ? `グループ番号を変える（空にすると${g.no_default ? '既定の ' + g.no_default + ' に戻ります' : '番号が外れます'}）` : '組織情報管理の並びから付いた既定の番号です．押すと変えられます'}">${g.no ? esc(g.no) : '番号を付ける'}</button>`;
+  return g.no ? `<span class="no" title="グループ番号">${esc(g.no)}</span>` : '';
+}
+async function saveNo(gid){
+  const g = [...items, ...derived].find(x => x.group_id === gid);
+  try{ const r = await api(`${SAPI}/group_no/${gid}`, 'PUT', {group_no: $('noInput').value});
+    noEdit = null; await load();
+    toast(r.group_no ? `「${g.name}」のグループ番号を ${r.fixed ? '' : '既定の '}${r.group_no} にしました` : `「${g.name}」のグループ番号を外しました`);
+    const k = g.unit_id ? keyU(g) : keyG(g), el = $('side').querySelector(`[data-row="${k}"]`); if (el) el.scrollIntoView({block:'nearest'});
+  }catch(e){ toast('失敗：'+e.message, 5000); if ($('noInput')) $('noInput').focus(); }
+}
+$('main').addEventListener('input', ev => { if (ev.target.id === 'noInput') noText = ev.target.value; });
+$('main').addEventListener('keydown', ev => {
+  if (ev.target.id !== 'noInput' || ev.isComposing) return;
+  if (ev.key === 'Enter'){ ev.preventDefault(); saveNo(noEdit); }
+  else if (ev.key === 'Escape'){ noEdit = null; renderMain(); }
+});
 function groupCard(g){
   const mem = memberRows(g), ed = g.can_edit, dirty = !!pending[g.unit_id];
   const rows = mem.map((m, i) => `<tr class="${m.now ? '' : (m.future ? 'fut' : 'past')}" data-row="${m.id}">
@@ -322,7 +345,7 @@ function groupCard(g){
       ${ed ? `<td class="ops"><button class="btn mini" data-up="${m.id}" title="一つ上へ">↑</button><button class="btn mini" data-down="${m.id}" title="一つ下へ">↓</button> <button class="btn mini" data-m="${m.id}">編集</button>${(m.now || m.future) ? ` <button class="btn mini" data-end="${m.id}">退出</button>` : ''}</td>` : ''}
     </tr>`).join('');
   return `<div class="card ${ed ? '' : 'ro'}" data-g="${g.unit_id}">
-    <h3>${esc(g.name)}${g.closed ? '<small style="color:var(--bad)">（廃止）</small>' : ''}<span class="sp"></span>
+    <h3>${esc(g.name)}${noTag(g)}${g.closed ? '<small style="color:var(--bad)">（廃止）</small>' : ''}<span class="sp"></span>
       <small style="color:var(--sub);font-weight:normal">いま ${g.member_count} 名</small>
       ${ed ? `<button class="btn mini pri" data-add="${g.unit_id}">＋メンバー</button>` : ''}
       ${CAN_STEWARD ? `<button class="btn mini" data-gedit="${g.unit_id}" title="改名・管理者の任命・廃止">グループ編集</button>` : ''}</h3>
@@ -337,7 +360,7 @@ function derivedCard(g){
   const q = $('filter').value.trim();
   const mem = g.members.filter(m => !q || m.name.includes(q));
   return `<div class="card ro">
-    <h3>${esc(g.name)}${g.system ? '<small style="color:var(--sub)">（システム）</small>' : ''}<span class="sp"></span>
+    <h3>${esc(g.name)}${noTag(g)}${g.system ? '<small style="color:var(--sub)">（システム）</small>' : ''}<span class="sp"></span>
       <small style="color:var(--sub);font-weight:normal">いま ${g.member_count} 名</small></h3>
     ${g.description ? `<div class="mg">${esc(g.description)}</div>` : ''}
     <div class="mg">組織・会議体から導かれたグループです．構成員は台帳の発令で決まり，ここでは変えられません（定義は組織情報管理の「グループとの対応表」）．${g.rules.length ? '<br>導出：' + g.rules.map(esc).join('，') : '<br><span style="color:var(--bad)">導出の定義がありません（旧来のグループ）</span>'}</div>
@@ -347,9 +370,10 @@ function derivedCard(g){
 }
 function renderMain(){
   let total = 0, ng = 0;
-  const cards = items.filter(g => sel.has(keyU(g))).map(g => { ng++; total += g.member_count; return groupCard(g); });
-  derived.filter(g => sel.has(keyG(g))).forEach(g => { ng++; total += g.member_count; cards.push(derivedCard(g)); });
-  $('main').innerHTML = cards.join('') || '<div class="empty">左の一覧から表示するグループを選んでください</div>';
+  const on = [...visItems().filter(g => sel.has(keyU(g))).map(g => [g, groupCard]), ...visDerived().filter(g => sel.has(keyG(g))).map(g => [g, derivedCard])];
+  on.sort((a, b) => (a[0].seq ?? 1e9) - (b[0].seq ?? 1e9));      // 左の一覧と同じ並び
+  const cards = on.map(([g, card]) => { ng++; total += g.member_count; return card(g); });
+  $('main').innerHTML = cards.join('') || '<div class="empty">左の一覧でグループの名前を押すと，ここにメンバーが出ます</div>';
   $('count').textContent = `表示中 ${ng} グループ／いまの構成員 延べ ${total} 名`;
 }
 function curOrder(g){ return pending[g.unit_id] ? pending[g.unit_id].slice() : memberRows(g).map(m => m.id); }
@@ -370,6 +394,9 @@ $('main').addEventListener('change', ev => {
 $('main').addEventListener('click', async ev => {
   const t = ev.target.closest('button'); if (!t) return;
   const card = t.closest('[data-g]'); const g = card ? items.find(x => x.unit_id === Number(card.dataset.g)) : null;
+  if (t.dataset.noedit){ noEdit = Number(t.dataset.noedit); noText = [...items, ...derived].find(x => x.group_id === noEdit).no; renderMain(); $('noInput').focus(); $('noInput').select(); return; }
+  if (t.dataset.nocancel){ noEdit = null; renderMain(); return; }
+  if (t.dataset.nosave){ saveNo(Number(t.dataset.nosave)); return; }
   if (t.dataset.add){ openAdd(Number(t.dataset.add)); return; }
   if (t.dataset.gedit){ openEdit(Number(t.dataset.gedit)); return; }
   if (t.dataset.m){ openMem(g.unit_id, Number(t.dataset.m)); return; }

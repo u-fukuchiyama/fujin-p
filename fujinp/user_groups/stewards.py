@@ -46,6 +46,8 @@ user_groups/stewards.py — グループの分散管理（2026-10-20）
   グループ管理者   … すべてのグループ単位の管理者
 """
 import logging
+import re
+import unicodedata
 from datetime import datetime, timedelta, timezone
 
 from flask import render_template, jsonify, request, session, url_for
@@ -141,6 +143,110 @@ def group_order_map(cursor):
         return {}
     cursor.execute("SELECT id, sort_order FROM user_groups WHERE sort_order IS NOT NULL")
     return {r['id']: r['sort_order'] for r in cursor.fetchall()}
+
+
+# ── グループ番号（2026-12-25）──
+# 整理のための文字列（例 1_32_91）．権限の判定には使わない．
+#   既定の番号 … 組織情報管理のツリーでの位置（トップの順位_子の順位_…）．保存せず，その都度ツリーから求める
+#   付けた番号 … user_groups.group_no．既定より優先する
+# 並びは「_」で区切った部分ごとに，前から順に比べる．数は数の大小で比べ，空の部分がいちばん前，英字は数の後ろ．
+#   _1234567 < 12_345_67 < 123_45_67 < 1234567
+# SQL の ORDER BY ではこの順にならないので，並べるときは group_no_key を使う
+
+GROUP_NO_MAX = 64
+_GROUP_NO_RE = re.compile(r'^(?=.*[0-9A-Za-z])[0-9A-Za-z_]+$')
+_GROUP_NO_COL = {}
+
+
+def has_group_no(cursor):
+    """user_groups.group_no があるか（列はアプリの取り込みで tables[] の DDL から足される）"""
+    if not _GROUP_NO_COL.get('ok'):
+        cursor.execute("SHOW COLUMNS FROM user_groups LIKE 'group_no'")
+        _GROUP_NO_COL['ok'] = bool(cursor.fetchall())
+    return _GROUP_NO_COL['ok']
+
+
+def group_no_key(no):
+    """並べ替えと同一判定の鍵．番号の無いものは後ろ．1_02 と 1_2 は同じ番号とみなす"""
+    if not no:
+        return (1, ())
+    return (0, tuple((0, 0, '') if p == '' else (1, int(p), '') if p.isdigit() else (2, 0, p.upper())
+                     for p in no.split('_')))
+
+
+def tree_group_nos(cursor):
+    """
+    既定の番号：user_groups.id → 組織情報管理のツリーでの位置（今日の時点．画面に出る順位と同じ数え方）．
+    複数の親に共有されたノードは，浅いところにある位置を使う（同じ深さなら前にある方）
+    """
+    at = _now().replace(hour=0, minute=0, second=0, microsecond=0)
+    try:
+        cursor.execute("SELECT id, valid_from, valid_until FROM ug_units WHERE kind IN ('org','body') ORDER BY sort_order, id")
+        nodes = [r['id'] for r in cursor.fetchall() if _valid_at(r['valid_from'], r['valid_until'], at)]
+        cursor.execute("SELECT parent_id, child_id, valid_from, valid_until FROM ug_unit_links ORDER BY sort_order, id")
+        links = cursor.fetchall()
+    except Exception as e:
+        logging.warning("group numbers from tree unavailable: %s", e)
+        return {}
+    valid, kids, has_parent = set(nodes), {}, set()
+    cursor.execute("SELECT id FROM ug_units WHERE kind IN ('org','body')")
+    known = {r['id'] for r in cursor.fetchall()}
+    for l in links:
+        if l['parent_id'] in known and l['child_id'] in valid and _valid_at(l['valid_from'], l['valid_until'], at):
+            kids.setdefault(l['parent_id'], []).append(l['child_id'])
+            has_parent.add(l['child_id'])
+    level = [(n, str(i)) for i, n in enumerate((n for n in nodes if n not in has_parent), start=1)]
+    pos = {}
+    while level:                                   # 浅い段から順に．同じノードは最初に着いた位置だけ
+        nxt = []
+        for n, no in level:
+            if n in pos:
+                continue
+            pos[n] = no
+            nxt += [(c, f'{no}_{i}') for i, c in enumerate(kids.get(n, []), start=1)]
+        level = nxt
+    cursor.execute("SELECT group_id, unit_id FROM ug_group_rules WHERE role_id IS NULL AND mode='include' ORDER BY id")
+    out = {}
+    for r in cursor.fetchall():
+        no = pos.get(r['unit_id'])
+        if no and len(no) <= GROUP_NO_MAX:
+            old = out.get(r['group_id'])
+            if old is None or (no.count('_'), group_no_key(no)) < (old.count('_'), group_no_key(old)):
+                out[r['group_id']] = no
+    return out
+
+
+def group_numbers(cursor):
+    """
+    user_groups.id → {'no': 番号, 'default': 既定の番号（無ければ ''）, 'fixed': 付けた番号か}．
+    付けた番号と同じになる既定の番号は使わない（番号を一意に保つ）
+    """
+    tree = tree_group_nos(cursor)
+    fixed = {}
+    if has_group_no(cursor):
+        cursor.execute("SELECT id, group_no FROM user_groups WHERE group_no IS NOT NULL")
+        fixed = {r['id']: r['group_no'] for r in cursor.fetchall()}
+    used = {group_no_key(n) for n in fixed.values()}
+    out = {g: {'no': n, 'default': tree.get(g, ''), 'fixed': True} for g, n in fixed.items()}
+    for g, n in tree.items():
+        if g not in fixed and group_no_key(n) not in used:
+            out[g] = {'no': n, 'default': n, 'fixed': False}
+    return out
+
+
+def group_no_map(cursor):
+    """user_groups.id → グループ番号（既定の番号を含む）"""
+    return {g: v['no'] for g, v in group_numbers(cursor).items()}
+
+
+def clean_group_no(text):
+    """入力を番号の形にそろえる．全角は半角に直す．空なら None（付けた番号を外す）"""
+    no = unicodedata.normalize('NFKC', _s(text)).strip()
+    if not no:
+        return None
+    if len(no) > GROUP_NO_MAX or not _GROUP_NO_RE.match(no):
+        raise ValueError(f'グループ番号は，数字か英字を「_」で区切った形（例 1_32_91）で，{GROUP_NO_MAX}文字までにしてください')
+    return no
 
 
 def nav_context(active):
@@ -742,10 +848,18 @@ def steward_my_groups():
         derived = _derived_groups(cursor, {g['group_id'] for g in items} | _group_unit_gids(cursor))
         for g in derived:
             g['order'] = order.get(g['group_id'])
+        nos = group_numbers(cursor)
+        for g in items + derived:
+            n = nos.get(g['group_id']) or {}
+            g['no'], g['no_default'], g['no_fixed'] = n.get('no', ''), n.get('default', ''), n.get('fixed', False)
         key = lambda g: (g['order'] is None, g['order'] or 0)
         items.sort(key=key)          # 同じ順位なら元の並び（台帳の序列）を保つ
         derived.sort(key=lambda g: (g['order'] is None, g['order'] or 0, g['name']))
+        # グループ番号の辞書順での位置（番号の無いものは None．その並びは上で決めたとおり）
+        for i, g in enumerate(sorted((g for g in items + derived if g['no']), key=lambda g: group_no_key(g['no']))):
+            g['seq'] = i
         return jsonify({'success': True, 'items': _hide_emails(items, w), 'derived': derived,
+                        'has_no': has_group_no(cursor),
                         'admin': w['admin'], 'supervisor': w['supervisor'], 'managed': sorted(w['managed'])})
     return _api(run, 'view')
 
@@ -853,6 +967,34 @@ def steward_group_order():
             cursor.execute("UPDATE user_groups SET sort_order=%s WHERE id=%s", (n, gid))
         return jsonify({'success': True, 'count': len(ids)})
     return _api(run, 'admin')
+
+
+@user_groups_bp.route('/api/steward/group_no/<int:group_id>', methods=['PUT'])
+@login_required
+def steward_group_no(group_id):
+    """グループ番号を付ける・変える（統括・admin）．空か，既定と同じ番号なら，付けた番号を外して既定に戻す"""
+    data = request.get_json(silent=True) or {}
+
+    def run(cursor, uid, w):
+        if not has_group_no(cursor):
+            raise ValueError('グループ番号の列（user_groups.group_no）がありません．アプシャでこのアプリのテーブルを更新してください')
+        no = clean_group_no(data.get('group_no'))
+        cursor.execute("SELECT id FROM user_groups WHERE id=%s FOR UPDATE", (group_id,))
+        if not cursor.fetchone():
+            raise ValueError('そのグループは見つかりません')
+        nos = group_numbers(cursor)
+        default = tree_group_nos(cursor).get(group_id, '')
+        if no:
+            other = next((g for g, v in nos.items() if g != group_id and group_no_key(v['no']) == group_no_key(no)), None)
+            if other:
+                cursor.execute("SELECT name FROM user_groups WHERE id=%s", (other,))
+                raise ValueError(f"番号 {nos[other]['no']} は「{cursor.fetchone()['name']}」に付いています")
+            if default and group_no_key(no) == group_no_key(default):
+                no = None
+        cursor.execute("UPDATE user_groups SET group_no=%s WHERE id=%s", (no, group_id))
+        now = group_numbers(cursor).get(group_id) or {}
+        return jsonify({'success': True, 'group_no': now.get('no', ''), 'fixed': now.get('fixed', False)})
+    return _api(run, 'steward')
 
 
 def _appt_for_edit(cursor, w, appt_id):
