@@ -26,6 +26,9 @@ Slack_port の管理画面（admin だけ）
   GET  /api/status              Bot の一覧，チャンネルの一覧と参加状況
   POST /api/channels/save       チャンネルの追加・更新
   POST /api/channels/<id>/delete
+  GET  /api/slack_channels      Slack のチャンネル一覧と登録の有無（2026-12-20．opt in 用）
+  POST /api/channels/optin      一覧から登録（番号は空いている次の番号）
+  POST /api/channels/optout     登録を外す
   POST /api/try_post            試し投稿（Bot と番号を選んで）
   GET  /api/peek                最近のメッセージを読む（Bot と番号を選んで）
   GET  /channel/<ch_no>         チャンネルの内容を読み取ってダウンロードする画面
@@ -36,7 +39,7 @@ Slack_port の管理画面（admin だけ）
   GET  /text/<ch_no>/thread/<ts>  Claude 用のスレッド1本
   GET  /api/apps                登録されたアプリの一覧（2026-10-18）
   POST /api/apps/<app>/log      ログの ON/OFF（JSON {on}）
-  GET  /apps/<app>              そのアプリの投稿記録（チャンネルと DM を別の枠で）
+  GET  /apps/<app>              そのアプリの投稿記録（チャンネルと DM を別の枠で）と読み取りの記録（2026-12-20）
   GET  /return_to_fujin
 """
 import datetime
@@ -167,6 +170,81 @@ def api_channel_delete(cid):
         return jsonify(ok=True)
     finally:
         conn.close()
+
+
+# ── Slack の一覧から登録する（2026-12-20）──
+#   既定はどのチャンネルも未登録（opt out）．設定者がチェックを入れたものだけ登録（opt in）する．
+#   番号は空いている次の番号を振り，表示名は Slack のチャンネル名にする（あとで「編集」で直せる）．
+
+@slack_port_bp.route('/api/slack_channels')
+@admin_required
+def api_slack_channels():
+    bot = request.args.get('bot') or ''
+    res = api.workspace_channels(bot)
+    conn = _db()
+    try:
+        cur = conn.cursor(dictionary=True)
+        cur.execute("SELECT ch_no, label, channel_id FROM slack_port_channels")
+        reg = {r['channel_id']: {'ch_no': r['ch_no'], 'label': r['label']} for r in cur.fetchall()}
+        cur.close()
+    finally:
+        conn.close()
+    seen = set()
+    for c in res['channels']:
+        c['reg'] = reg.get(c['id'])
+        seen.add(c['id'])
+    # 登録済みなのにこの Bot の一覧に出ないもの（非公開で未招待，アーカイブ済み，別ワークスペースなど）
+    res['missing'] = [{'id': cid, **v} for cid, v in reg.items() if cid not in seen]
+    return jsonify(res)
+
+
+@slack_port_bp.route('/api/channels/optin', methods=['POST'])
+@admin_required
+def api_channel_optin():
+    _xhr()
+    d = request.get_json(silent=True) or {}
+    channel_id = (d.get('channel_id') or '').strip()
+    label = (d.get('label') or '').strip()[:100] or channel_id
+    if not re.fullmatch(r'[CG][A-Z0-9]{6,}', channel_id):
+        return jsonify(ok=False, error='チャンネル ID が正しくありません')
+    conn = _db()
+    try:
+        cur = conn.cursor(dictionary=True)
+        cur.execute("SELECT ch_no FROM slack_port_channels WHERE channel_id=%s", (channel_id,))
+        hit = cur.fetchone()
+        if hit:
+            return jsonify(ok=True, ch_no=hit['ch_no'], already=True)
+        cur.execute("SELECT COALESCE(MAX(ch_no), 0) + 1 AS n FROM slack_port_channels")
+        ch_no = cur.fetchone()['n']
+        now = _now()
+        cur.execute("INSERT INTO slack_port_channels (ch_no, label, channel_id, note, created_at, updated_at) "
+                    "VALUES (%s,%s,%s,%s,%s,%s)", (ch_no, label, channel_id, None, now, now))
+        conn.commit()
+        cur.close()
+        return jsonify(ok=True, ch_no=ch_no)
+    except mysql.connector.Error as e:
+        conn.rollback()
+        return jsonify(ok=False, error=f'登録できません: {e.msg}')
+    finally:
+        conn.close()
+
+
+@slack_port_bp.route('/api/channels/optout', methods=['POST'])
+@admin_required
+def api_channel_optout():
+    _xhr()
+    d = request.get_json(silent=True) or {}
+    channel_id = (d.get('channel_id') or '').strip()
+    conn = _db()
+    try:
+        cur = conn.cursor()
+        cur.execute("DELETE FROM slack_port_channels WHERE channel_id=%s", (channel_id,))
+        n = cur.rowcount
+        conn.commit()
+        cur.close()
+    finally:
+        conn.close()
+    return jsonify(ok=bool(n), error=None if n else 'そのチャンネルは登録されていません')
 
 
 @slack_port_bp.route('/api/try_post', methods=['POST'])
@@ -365,7 +443,7 @@ def api_apps():
         return jsonify(ok=False, error=f'アプリの表を読めません: {e}', apps=[])
     out = [{'app_name': r['app_name'], 'display_name': r['display_name'] or r['app_name'],
             'default_bot': r['default_bot'] or '', 'log_on': bool(r['log_on']), 'loaded': r['loaded'],
-            'n_log': r['n_log'], 'n_dm': r['n_dm'],
+            'n_log': r['n_log'], 'n_dm': r['n_dm'], 'n_read': int(r.get('n_read') or 0),
             'registered_at': _fmt(r['registered_at']), 'seen_at': _fmt(r['seen_at']),
             'last_used_at': _fmt(r['last_used_at'])} for r in rows]
     return jsonify(ok=True, apps=out, error=None)
@@ -378,6 +456,8 @@ def api_app_log(app_name):
     d = request.get_json(silent=True) or {}
     try:
         n = api.notify_set_log(app_name, bool(d.get('on')))
+        from . import access as _a
+        _a._logflag.pop(app_name, None)      # このプロセスではすぐに効かせる
     except Exception as e:
         return jsonify(ok=False, error=f'切り替えられません: {e}')
     if not n:
@@ -399,8 +479,14 @@ def app_log_page(app_name):
     per = 100
     ch_rows, ch_total = _n.log_rows(app_name, 'channel', per, page * per)
     dm_rows, dm_total = _n.log_rows(app_name, 'dm', per, page * per)
+    from . import access as _a
+    try:
+        rd_rows, rd_total = _a.read_rows(app_name)
+    except Exception:
+        rd_rows, rd_total = [], 0
     return render_template('slack_port/app_log.html', a=row, ch_rows=ch_rows, ch_total=ch_total,
-                           dm_rows=dm_rows, dm_total=dm_total, page=page, per=per)
+                           dm_rows=dm_rows, dm_total=dm_total, rd_rows=rd_rows, rd_total=rd_total,
+                           page=page, per=per)
 
 
 def _fmt(t):

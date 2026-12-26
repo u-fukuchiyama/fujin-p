@@ -37,6 +37,7 @@ FUJIN-P の Slack 通知を Slack_port に1本化するための口．notifiers.
       ログの ON/OFF は変えない．
 記録：アプリのログが ON（既定は OFF．管理画面で切り替える）のときだけ，投稿1回ごとに1行を残す．
       チャンネルは slack_port_log，DM は slack_port_dm_log．失敗した投稿も理由つきで残す．
+      読み取りの口（access.py．2026-12-20）の記録は slack_port_reads に日ごとの回数で残す．
 どの関数も例外を投げず，{'ok': bool, ...} を返す．記録の失敗は投稿の結果に影響しない．
 DM には Bot に users:read.email と im:write のスコープが要る．
 """
@@ -100,6 +101,17 @@ DDL = [
     "`post_at` datetime DEFAULT NULL, "
     "`sender` varchar(200) COLLATE utf8mb4_unicode_ci DEFAULT NULL, "
     "PRIMARY KEY (`id`), KEY `idx_slack_port_dm_log_app` (`app_name`,`at`)"
+    ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+    # 2026-12-20 読み取りの記録（access.py．日 × メソッド × Bot ごとの回数）
+    "CREATE TABLE IF NOT EXISTS `slack_port_reads` ("
+    "`app_name` varchar(64) COLLATE utf8mb4_unicode_ci NOT NULL, "
+    "`day` date NOT NULL COMMENT '読んだ日（JST）', "
+    "`method` varchar(64) COLLATE utf8mb4_unicode_ci NOT NULL COMMENT 'Slack のメソッド（添付の取得は files）', "
+    "`bot` varchar(64) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '', "
+    "`n` int NOT NULL DEFAULT 0 COMMENT '呼んだ回数', "
+    "`n_err` int NOT NULL DEFAULT 0 COMMENT 'うち失敗した回数', "
+    "`last_at` datetime DEFAULT NULL COMMENT '最後に呼んだ日時', "
+    "PRIMARY KEY (`app_name`,`day`,`method`,`bot`)"
     ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
 ]
 
@@ -369,7 +381,8 @@ def notify_dm(app, email, text, bot=None, send_at=None, sender=None):
 def apps():
     """登録されたアプリの一覧（記録の件数つき）"""
     rows = _q("SELECT a.*, (SELECT COUNT(*) FROM slack_port_log l WHERE l.app_name=a.app_name) AS n_log, "
-              "(SELECT COUNT(*) FROM slack_port_dm_log d WHERE d.app_name=a.app_name) AS n_dm "
+              "(SELECT COUNT(*) FROM slack_port_dm_log d WHERE d.app_name=a.app_name) AS n_dm, "
+              "(SELECT COALESCE(SUM(r.n),0) FROM slack_port_reads r WHERE r.app_name=a.app_name) AS n_read "
               "FROM slack_port_apps a ORDER BY a.app_name", fetch='all')
     for r in rows:
         r['loaded'] = r['app_name'] in _REGISTRY

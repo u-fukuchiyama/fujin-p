@@ -34,6 +34,10 @@ slack_port.api — 他のアプリが Slack_port を使うための口
     port.replies('practice_a', 1, thread_ts)          # スレッドの返信
     port.period_messages('practice_a', 1, oldest, latest)  # 期間を全部（サーバ側でページ送り）
 
+読み取りの口（2026-12-20．access.py）：register したアプリは，チャンネル ID を指定して読み取りのメソッドを中継させる．
+    port.call('slack_minutes', 'conversations_history', channel='C…', limit=200)
+    port.fetch_file('slack_minutes', url_private_download)
+
 通知（2026-10-18．notify.py）：アプリは register で名乗ってから notify・notify_dm を使う．
     port.register('my_app', 'マイアプリ', bot='practice_a')
     port.notify('my_app', 1, '審査が終わりました')             # チャンネル番号へ（send_at で予約）
@@ -423,6 +427,37 @@ def replies(bot, ch_no, thread_ts, cursor=None, limit=200):
     return {'ok': True, 'messages': out, 'next_cursor': nxt, 'error': None}
 
 
+def workspace_channels(bot, budget=40):
+    """Bot から見えるワークスペースのチャンネルの一覧（2026-12-20．管理画面の opt in 用）．
+       公開チャンネルは参加していなくても出る．非公開チャンネルは招待されたものだけが出る．
+       戻り値 {'ok', 'channels': [{'id', 'name', 'is_private', 'is_member', 'num_members'}]（名前順）, 'error'}"""
+    client, err = _client(bot)
+    if client is None:
+        return {'ok': False, 'channels': [], 'error': err}
+    out, cursor, t0 = [], None, time.time()
+    while True:
+        kw = {'types': 'public_channel,private_channel', 'exclude_archived': True, 'limit': 200}
+        if cursor:
+            kw['cursor'] = cursor
+        try:
+            r = _call(client, 'conversations_list', **kw)
+        except RateLimited as e:
+            if time.time() - t0 + e.retry_after < budget:
+                time.sleep(e.retry_after)
+                continue
+            return {'ok': bool(out), 'channels': out, 'error': _fail(e, '')['error']}
+        except Exception as e:
+            return {'ok': False, 'channels': out, 'error': _fail(e, '一覧の取得')['error']}
+        for c in r.get('channels') or []:
+            out.append({'id': c.get('id'), 'name': c.get('name', ''), 'is_private': bool(c.get('is_private')),
+                        'is_member': bool(c.get('is_member')), 'num_members': c.get('num_members', 0)})
+        cursor = (r.get('response_metadata') or {}).get('next_cursor')
+        if not cursor:
+            break
+    out.sort(key=lambda c: c['name'])
+    return {'ok': True, 'channels': out, 'error': None}
+
+
 def membership(bot, ch_no):
     """Bot がチャンネルに参加しているか（管理画面の確認用）．
        戻り値 {'ok', 'is_member', 'name', 'error'}"""
@@ -602,3 +637,6 @@ def thread_messages(bot, ch_no, thread_ts, budget=60):
 # 通知の口（2026-10-18）．他のアプリは api から呼ぶ
 from .notify import register, notify, notify_dm  # noqa: E402,F401
 from .notify import apps as notify_apps, set_log as notify_set_log  # noqa: E402,F401  管理画面用
+
+# 読み取りの口（2026-12-20．access.py）．登録したアプリが，番号で預かるチャンネルの外も読むときに使う
+from .access import call, fetch_file, READ_METHODS  # noqa: E402,F401

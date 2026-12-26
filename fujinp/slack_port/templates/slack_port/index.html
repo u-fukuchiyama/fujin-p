@@ -73,6 +73,15 @@
       <button class="btn btn-primary" onclick="saveCh()">追加・更新</button>
       <button class="btn" onclick="clearCh()">クリア</button>
     </div>
+    <h3 style="font-size:.92rem;margin:16px 0 6px">Slack の一覧から登録する <span class="muted">（既定はどれも未登録．チェックを入れたチャンネルだけを登録します）</span></h3>
+    <div class="row">
+      <select id="w-bot"></select>
+      <button class="btn btn-sm" onclick="loadWs()">一覧を読み込む</button>
+      <input id="w-q" placeholder="名前で絞る" oninput="drawWs()" style="width:180px">
+      <label class="muted"><input type="checkbox" id="w-member" onchange="drawWs()"> Bot が参加しているものだけ</label>
+      <span class="muted" id="w-count"></span>
+    </div>
+    <div id="ws" style="max-height:420px;overflow:auto;margin-top:6px"></div>
     <div class="row"><button class="btn btn-sm" onclick="load(false, true)">Bot の参加を確かめる</button>
       <span class="muted">チャンネル ID は，Slack でチャンネル名を右クリック →「リンクをコピー」の末尾の英数字です．</span></div>
   </div>
@@ -81,7 +90,7 @@
     <h2>アプリ <span class="muted">（Slack_port で通知するアプリ．各アプリがプログラムの中で register して名乗ります）</span></h2>
     <table><thead><tr><th>アプリ</th><th>既定の Bot</th><th>最終利用</th><th>記録</th><th>ログ</th><th></th></tr></thead>
       <tbody id="apps"><tr><td colspan="6" class="muted">読み込み中…</td></tr></tbody></table>
-    <div class="row"><span class="muted">ログを ON にしたアプリだけ，いつ・どのチャンネルや宛先に・何を投稿したかを記録します（既定は OFF）．</span></div>
+    <div class="row"><span class="muted">ログを ON にしたアプリだけ，いつ・どのチャンネルや宛先に・何を投稿したかと，読み取りの口を何回使ったか（日ごと）を記録します（既定は OFF）．</span></div>
   </div>
 
   <div class="card">
@@ -128,6 +137,9 @@ async function load(refresh, check) {
       <td style="white-space:nowrap"><button class="btn btn-sm" onclick="editCh(${c.id})">編集</button>
       <button class="btn btn-sm" onclick="delCh(${c.id})">削除</button></td></tr>`;
   }).join('') || '<tr><td colspan="6" class="muted">まだありません</td></tr>';
+  const wb = document.getElementById('w-bot'), keep = wb.value;
+  wb.innerHTML = j.bots.filter(b => b.ok).map(b => `<option value="${esc(b.key)}">${esc(b.key)}${b.name ? '（' + esc(b.name) + '）' : ''}</option>`).join('');
+  if (keep) wb.value = keep;
   document.getElementById('t-bot').innerHTML = j.bots.map(b => `<option value="${esc(b.key)}">${esc(b.key)}${b.name ? '（' + esc(b.name) + '）' : ''}</option>`).join('');
   document.getElementById('t-ch').innerHTML = j.channels.map(c => `<option value="${c.ch_no}">${c.ch_no} 番：${esc(c.label)}</option>`).join('');
 }
@@ -141,7 +153,7 @@ async function loadApps() {
       ${a.loaded ? '' : '<div class="muted">このサーバの処理ではまだ読み込まれていません</div>'}</td>
     <td>${esc(a.default_bot) || '<span class="muted">なし（投稿ごとに指定）</span>'}</td>
     <td class="muted">${esc(a.last_used_at) || '—'}</td>
-    <td class="muted">チャンネル ${a.n_log} 件<br>DM ${a.n_dm} 件</td>
+    <td class="muted">チャンネル ${a.n_log} 件<br>DM ${a.n_dm} 件${a.n_read ? '<br>読み取り ' + a.n_read + ' 回' : ''}</td>
     <td><button class="btn btn-sm" style="${a.log_on ? 'background:#dcfce7;border-color:#86efac;color:#166534;font-weight:700' : ''}"
       onclick="toggleLog('${esc(a.app_name)}', ${!a.log_on})">${a.log_on ? '✓ ON' : 'OFF'}</button></td>
     <td><a class="btn btn-sm" href="${BASE}apps/${encodeURIComponent(a.app_name)}">記録を見る</a></td></tr>`).join('')
@@ -181,6 +193,51 @@ async function peek() {
   if (!j.ok) { flash(j.error, true); document.getElementById('peek').innerHTML = ''; return; }
   document.getElementById('peek').innerHTML = j.messages.map(m => `<div class="msg"><span class="who">${esc(m.name)}${m.is_bot ? ' 🤖' : ''}</span>
     <span class="t">${esc(m.time)}</span><div class="body">${m.html}</div></div>`).join('') || '<p class="muted">メッセージはありません</p>';
+}
+// ── Slack の一覧から登録する（2026-12-20．opt in）──
+let WS = null;
+async function loadWs() {
+  const bot = document.getElementById('w-bot').value;
+  if (!bot) { alert('接続できる Bot がありません'); return; }
+  document.getElementById('ws').innerHTML = '<p class="muted">読み込み中…</p>';
+  try { WS = await (await fetch(BASE + 'api/slack_channels?' + new URLSearchParams({bot}))).json(); }
+  catch (e) { WS = {ok: false, error: '通信エラー', channels: []}; }
+  drawWs();
+}
+function drawWs() {
+  const el = document.getElementById('ws');
+  if (!WS) return;
+  if (!WS.ok && !WS.channels.length) { el.innerHTML = '<p class="err">' + esc(WS.error) + '</p>'; return; }
+  const q = document.getElementById('w-q').value.trim().toLowerCase();
+  const onlyMem = document.getElementById('w-member').checked;
+  const rows = WS.channels.filter(c => (!q || c.name.toLowerCase().includes(q)) && (!onlyMem || c.is_member));
+  document.getElementById('w-count').textContent = rows.length + ' / ' + WS.channels.length + ' 件（登録済み ' + WS.channels.filter(c => c.reg).length + '）';
+  let h = '<table><thead><tr><th style="width:70px">登録</th><th>チャンネル</th><th>チャンネル ID</th><th>Bot</th><th>人数</th></tr></thead><tbody>';
+  h += rows.map(c => `<tr><td><label><input type="checkbox" ${c.reg ? 'checked' : ''} onchange="optWs('${esc(c.id)}', this)"> ${c.reg ? c.reg.ch_no + ' 番' : ''}</label></td>
+    <td>${c.is_private ? '🔒' : '#'}${esc(c.name)}${c.reg && c.reg.label !== c.name ? ' <span class="muted">（' + esc(c.reg.label) + '）</span>' : ''}</td>
+    <td class="muted">${esc(c.id)}</td>
+    <td>${c.is_member ? '<span class="pill in">参加</span>' : '<span class="pill out">未参加</span>'}</td>
+    <td class="muted">${c.num_members}</td></tr>`).join('');
+  h += '</tbody></table>';
+  if (WS.missing && WS.missing.length) h += '<p class="muted" style="margin-top:6px">登録済みでこの Bot の一覧に出ないもの：' +
+    WS.missing.map(m => m.ch_no + ' 番 ' + esc(m.label)).join('，') + '（非公開で未招待，アーカイブ済みなど）</p>';
+  if (WS.error) h += '<p class="err">' + esc(WS.error) + '</p>';
+  el.innerHTML = h;
+}
+async function optWs(cid, box) {
+  const c = WS.channels.find(x => x.id === cid);
+  if (box.checked) {
+    if (!c.is_member && !confirm('#' + c.name + ' には，この Bot がまだ参加していません．登録はできますが，投稿や読み取りには Slack で /invite が要ります．登録しますか．')) { box.checked = false; return; }
+    const j = await post('api/channels/optin', {channel_id: cid, label: c.name});
+    if (!j.ok) { alert(j.error); box.checked = false; return; }
+    c.reg = {ch_no: j.ch_no, label: c.name};
+  } else {
+    if (!confirm((c.reg ? c.reg.ch_no + ' 番 ' : '') + '#' + c.name + ' の登録を外します．この番号を投稿先にしているアプリは，投稿先を見失います．外しますか．')) { box.checked = true; return; }
+    const j = await post('api/channels/optout', {channel_id: cid});
+    if (!j.ok) { alert(j.error); box.checked = true; return; }
+    c.reg = null;
+  }
+  drawWs(); load();
 }
 load();
 loadApps();

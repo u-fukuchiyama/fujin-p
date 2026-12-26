@@ -33,6 +33,11 @@ slack_port（Slack_port）— FUJIN-P の Slack 窓口（最初の版）
   - チャンネル：slack_port_channels（番号，表示名，チャンネル ID）
   - 機能：post（投稿）と read（最近のメッセージを読む）
   - 管理画面（admin）：Bot の接続確認，チャンネルの登録，参加状況の確認，試し投稿
+
+その後の追加：
+  - 2026-10-18 通知の口（notify.py：register・notify・notify_dm）と投稿の記録，読み取り画面と Claude 用ページ
+  - 2026-12-20 読み取りの口（access.py：call・fetch_file）．登録したアプリが番号の外のチャンネルも読む
+    （すらくみが使う）．使った回数を slack_port_reads に日ごとに残す
 """
 from flask import Blueprint
 

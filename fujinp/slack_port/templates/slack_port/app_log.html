@@ -5,6 +5,7 @@
   Source: https://github.com/u-fukuchiyama/fujin-p
 
   登録されたアプリの投稿記録（2026-10-18）．チャンネルと DM を別の枠で，新しい順に並べる．
+  読み取りの記録（2026-12-20）は日・メソッド・Bot ごとの回数で並べる．
 #}
 <!DOCTYPE html>
 <html lang="ja">
@@ -69,6 +70,20 @@
     {% endif %}
   </div>
   {% endfor %}
+  <div class="card">
+    <h2>読み取り <span class="muted">（読み取りの口を使った回数．日・メソッド・Bot ごと．全 {{ rd_total }} 回）</span></h2>
+    {% if rd_rows %}
+    <table><thead><tr><th>日</th><th>メソッド</th><th>Bot</th><th>回数</th><th>うち失敗</th><th>最後</th></tr></thead><tbody>
+    {% for r in rd_rows %}
+      <tr><td style="white-space:nowrap">{{ r.day }}</td><td>{{ r.method }}</td><td>{{ r.bot }}</td>
+        <td>{{ r.n }}</td><td>{% if r.n_err %}<span class="err">{{ r.n_err }}</span>{% else %}0{% endif %}</td>
+        <td class="muted" style="white-space:nowrap">{{ r.last_at.strftime('%H:%M:%S') if r.last_at else '' }}</td></tr>
+    {% endfor %}
+    </tbody></table>
+    {% else %}
+    <p class="muted">記録はありません．</p>
+    {% endif %}
+  </div>
   {% if page > 0 or (page + 1) * per < [ch_total, dm_total]|max %}
   <div class="pager">
     {% if page > 0 %}<a class="btn" href="{{ url_for('slack_port.app_log_page', app_name=a.app_name, page=page - 1) }}">← 新しい方へ</a>{% endif %}
