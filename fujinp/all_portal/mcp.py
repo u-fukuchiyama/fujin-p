@@ -26,10 +26,19 @@ Claude のカスタムコネクタから POST /all_portal/mcp で呼ばれ，JSO
 Web 画面と同じ判定なので，AI に見えるのはその人が画面で見られるものと同じである．
 アクト（AI からの登録）は，持ち主がアクトの段を持ち，かつそのポータルで「AI のアクトを許す」が
 入っているときだけ許す．道具の呼び出しはすべて all_log に via='mcp' で記録する．
+
+ほかのアプリの道具（2026-12-22）：アプシャ台帳に登録されたアプリが mcpapi.py に MCP_TOOLS（道具の定義の並び）と
+mcp_call(name, args, uid) を持っていれば，その道具をこの窓口の道具に足す（ぎじー・キターレ_管理運営など）．
+道具の名前はアプリ名の短い前置き（giji_，kitare_ など）で区別し，オールの道具と重なるものは使わない．
+MCP_INSTRUCTIONS があれば窓口の説明に足す．アプリの道具の可否はアプリ側が判定する（PermissionError／ValueError を投げる）．
+窓口そのものは従来どおり admin だけを通す．
 """
 
+import importlib
 import json
 import logging
+import re
+import time
 
 from flask import Response, request
 
@@ -427,6 +436,63 @@ HANDLERS = {'list_portals': t_list_portals, 'list_items': t_list_items, 'read_it
             'search_items': t_search_items, 'submit_request': t_submit_request, 'add_item': t_add_item}
 
 
+# ── ほかのアプリの道具（mcpapi.py）──
+
+_plugins = {'at': 0.0, 'tools': [], 'calls': {}, 'notes': []}
+PLUGIN_TTL = 60          # 秒．アプシャで発行し直したアプリを，Reload なしでもしばらくで拾う
+
+
+def plugins():
+    """{'tools': [道具の定義], 'calls': {道具名: (アプリ名, mcp_call)}, 'notes': [説明]}"""
+    if time.time() - _plugins['at'] < PLUGIN_TTL:
+        return _plugins
+    tools, calls, notes = [], {}, []
+    try:
+        from ..registry import load_registry
+        names = [a.get('app_name') for a in load_registry().get('apps', [])
+                 if a.get('enabled', True) and a.get('app_name')]
+    except Exception as e:
+        logger.warning('all_portal mcp plugins: registry: %s', e)
+        names = []
+    own = {t['name'] for t in TOOLS}
+    for n in names:
+        if n == 'all_portal' or not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*', n):
+            continue
+        try:
+            mod = importlib.import_module(f'..{n}.mcpapi', __package__)
+        except ModuleNotFoundError as e:
+            if e.name != f'{__package__.rsplit(".", 1)[0]}.{n}.mcpapi':
+                logger.warning('all_portal mcp plugins: %s.mcpapi: %s', n, e)
+            continue
+        except Exception:
+            logger.exception('all_portal mcp plugins: %s.mcpapi', n)
+            continue
+        fn = getattr(mod, 'mcp_call', None)
+        defs = getattr(mod, 'MCP_TOOLS', None)
+        if not callable(fn) or not isinstance(defs, list):
+            continue
+        for t in defs:
+            name = t.get('name') if isinstance(t, dict) else None
+            if not name or name in own or name in calls:
+                logger.warning('all_portal mcp plugins: %s の道具 %r は使えない名前なので飛ばす', n, name)
+                continue
+            tools.append(t)
+            calls[name] = (n, fn)
+        if getattr(mod, 'MCP_INSTRUCTIONS', None):
+            notes.append(str(mod.MCP_INSTRUCTIONS))
+    _plugins.update(at=time.time(), tools=tools, calls=calls, notes=notes)
+    return _plugins
+
+
+def all_tools():
+    return TOOLS + plugins()['tools']
+
+
+def all_instructions():
+    notes = plugins()['notes']
+    return INSTRUCTIONS + ('\n\nこの窓口には，ほかの FUJIN-P アプリの道具もつないであります．\n' + '\n'.join(notes) if notes else '')
+
+
 # ── JSON-RPC ──
 
 def rpc_result(msg_id, result):
@@ -453,23 +519,30 @@ def handle(msg, grant):
             'protocolVersion': asked if asked in PROTOCOL_VERSIONS else PROTOCOL_VERSIONS[0],
             'capabilities': {'tools': {'listChanged': False}},
             'serverInfo': {'name': SERVER_NAME, 'title': 'オール（FUJIN-P）', 'version': SERVER_VERSION},
-            'instructions': INSTRUCTIONS,
+            'instructions': all_instructions(),
         })
     if method == 'ping':
         return rpc_result(msg_id, {})
     if method == 'tools/list':
-        return rpc_result(msg_id, {'tools': TOOLS})
+        return rpc_result(msg_id, {'tools': all_tools()})
     if method == 'tools/call':
         name = params.get('name')
         fn = HANDLERS.get(name)
-        if not fn:
+        ext = None if fn else plugins()['calls'].get(name)
+        if not fn and not ext:
             return rpc_error(msg_id, -32602, f'Unknown tool: {name}')
         args = params.get('arguments') if isinstance(params.get('arguments'), dict) else {}
         who = mcp_who(grant['user_id'])
         try:
             if not user_active(who.uid):
                 raise ToolError('この利用者は FUJIN-P で使えない状態です．')
-            out = fn(who, args)
+            if fn:
+                out = fn(who, args)
+            else:
+                try:
+                    out = ext[1](name, args, who.uid)
+                except (PermissionError, ValueError) as e:
+                    raise ToolError(str(e))
             write_log(who, 'MCP:' + name, args.get('portal_id'), args.get('id'),
                       {k: v for k, v in args.items() if k not in ('body', 'text')})
             return rpc_result(msg_id, text_result(
