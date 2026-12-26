@@ -1,0 +1,1079 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>まいかれ - my_calendar - FUJIN-P</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        :root {
+            --primary:      #6366f1;
+            --primary-dark: #4f46e5;
+            --bg:           #f4f6f8;
+            --surface:      #ffffff;
+            --text:         #1f2937;
+            --text-mute:    #6b7280;
+            --border:       #e0e0e0;
+            --sun:          #c0392b;
+            --sat:          #2471a3;
+            --today:        #eaf6ff;
+            --hover:        #f8fbff;
+            --success:      #10b981;
+            --warning:      #f59e0b;
+            --danger:       #ef4444;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
+                         "Hiragino Sans", "Yu Gothic", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.5;
+        }
+
+        /* ===== ヘッダー ===== */
+        .header {
+            background: linear-gradient(135deg, var(--primary) 0%, #8b5cf6 100%);
+            color: white;
+            padding: 14px 22px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.1);
+        }
+        .header h1 { font-size: 1.3rem; font-weight: 600; }
+        .header .user { font-size: 0.85rem; opacity: 0.85; }
+        .header .back-btn {
+            background: rgba(255,255,255,0.18);
+            color: white;
+            text-decoration: none;
+            padding: 6px 14px;
+            border-radius: 5px;
+            font-size: 0.9rem;
+        }
+        .header .back-btn:hover { background: rgba(255,255,255,0.3); }
+        .header-right { display: flex; align-items: center; gap: 12px; }
+
+        /* ===== ツールバー（ビュー切替・ナビ） ===== */
+        .toolbar {
+            background: var(--surface);
+            border-bottom: 1px solid var(--border);
+            padding: 10px 22px;
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            flex-wrap: wrap;
+        }
+        .view-tabs { display: flex; gap: 4px; }
+        .view-tab {
+            background: var(--bg);
+            border: 1px solid var(--border);
+            padding: 6px 14px;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 0.9rem;
+            color: var(--text-mute);
+        }
+        .view-tab.active {
+            background: var(--primary);
+            border-color: var(--primary);
+            color: white;
+            font-weight: 600;
+        }
+        .view-tab:hover:not(.active) { background: #eef0f3; }
+
+        .nav-group { display: flex; align-items: center; gap: 6px; }
+        .nav-btn {
+            background: white;
+            border: 1px solid var(--border);
+            border-radius: 4px;
+            padding: 4px 12px;
+            cursor: pointer;
+            font-size: 1rem;
+        }
+        .nav-btn:hover { background: #eee; }
+        #range-title {
+            font-size: 1rem;
+            font-weight: 600;
+            min-width: 150px;
+            text-align: center;
+        }
+        .today-btn {
+            background: var(--primary);
+            color: white;
+            border: none;
+            border-radius: 4px;
+            padding: 5px 14px;
+            cursor: pointer;
+            font-size: 0.85rem;
+        }
+        .today-btn:hover { background: var(--primary-dark); }
+
+        .spacer { flex: 1; }
+
+        .legend {
+            display: flex;
+            gap: 10px;
+            font-size: 0.75rem;
+            color: var(--text-mute);
+            align-items: center;
+        }
+        .legend-item {
+            display: flex;
+            align-items: center;
+            gap: 3px;
+        }
+        .legend-dot {
+            display: inline-block;
+            width: 10px;
+            height: 10px;
+            border-radius: 2px;
+        }
+
+        .add-btn {
+            background: var(--success);
+            color: white;
+            border: none;
+            border-radius: 5px;
+            padding: 7px 16px;
+            cursor: pointer;
+            font-size: 0.9rem;
+            font-weight: 600;
+        }
+        .add-btn:hover { background: #0e9b6e; }
+
+        /* ===== メイン領域 ===== */
+        .main {
+            padding: 16px 22px;
+            min-height: calc(100vh - 110px);
+        }
+
+        /* =========================================================
+           セルビュー（月カレンダー）
+           ========================================================= */
+        #cell-view { display: block; }
+
+        #cal-grid {
+            width: 100%;
+            border-collapse: collapse;
+            background: white;
+            border-radius: 6px;
+            overflow: hidden;
+            box-shadow: 0 1px 4px rgba(0,0,0,0.08);
+        }
+        #cal-grid th {
+            background: #2c3e50;
+            color: white;
+            padding: 8px 4px;
+            text-align: center;
+            font-size: 0.85rem;
+            font-weight: normal;
+        }
+        #cal-grid th.cal-sun { background: var(--sun); }
+        #cal-grid th.cal-sat { background: var(--sat); }
+
+        #cal-grid td {
+            border: 1px solid var(--border);
+            vertical-align: top;
+            width: 14.28%;
+            height: 110px;
+            padding: 4px;
+            cursor: pointer;
+            transition: background 0.1s;
+            position: relative;
+        }
+        #cal-grid td:hover { background: var(--hover); }
+        #cal-grid td.cal-today { background: var(--today); }
+        #cal-grid td.cal-other-month { background: #fafafa; opacity: 0.55; }
+        #cal-grid td.cal-sun .cal-date-num { color: var(--sun); }
+        #cal-grid td.cal-sat .cal-date-num { color: var(--sat); }
+
+        .cal-date-num {
+            font-size: 0.85rem;
+            font-weight: bold;
+            margin-bottom: 3px;
+            user-select: none;
+        }
+
+        .cal-chip {
+            display: flex;
+            align-items: center;
+            gap: 4px;
+            margin: 2px 0;
+            padding: 2px 5px;
+            border-radius: 3px;
+            font-size: 0.72rem;
+            cursor: pointer;
+            overflow: hidden;
+            white-space: nowrap;
+            text-overflow: ellipsis;
+            border-left: 3px solid #ccc;
+            background: #f0f4f8;
+            transition: filter 0.1s;
+            user-select: none;
+        }
+        .cal-chip:hover { filter: brightness(0.93); }
+        .cal-chip.type-meeting   { border-left-color: #e74c3c; }
+        .cal-chip.type-task      { border-left-color: #3498db; }
+        .cal-chip.type-milestone { border-left-color: #e67e22; }
+        .cal-chip.type-note      { border-left-color: #95a5a6; }
+        /* 外部ソース（ふうこ等） */
+        .cal-chip.src-external {
+            background: #fff8e1;
+            border-left-width: 4px;
+        }
+        .cal-chip.src-external .cal-chip-src-icon {
+            font-size: 0.7rem;
+            flex-shrink: 0;
+        }
+        .cal-chip-time {
+            color: #666;
+            font-size: 0.66rem;
+            flex-shrink: 0;
+        }
+        .cal-chip-label {
+            overflow: hidden;
+            text-overflow: ellipsis;
+            flex: 1;
+        }
+        .cal-more {
+            font-size: 0.7rem;
+            color: var(--primary);
+            margin-top: 2px;
+            cursor: pointer;
+        }
+
+        /* =========================================================
+           フロービュー（縦ストリップ）
+           ========================================================= */
+        #flow-view { display: none; }
+
+        .flow-container {
+            background: white;
+            border-radius: 6px;
+            box-shadow: 0 1px 4px rgba(0,0,0,0.08);
+            padding: 18px 24px;
+            max-width: 900px;
+            margin: 0 auto;
+        }
+
+        .flow-day {
+            display: flex;
+            gap: 16px;
+            padding: 10px 0;
+            border-bottom: 1px solid var(--border);
+        }
+        .flow-day:last-child { border-bottom: none; }
+        .flow-day.is-today { background: var(--today); border-radius: 4px; }
+        .flow-day.is-past  { opacity: 0.55; }
+
+        .flow-date {
+            flex: 0 0 90px;
+            text-align: right;
+            padding-right: 8px;
+            padding-top: 4px;
+            border-right: 2px solid var(--border);
+        }
+        .flow-date .d-num {
+            font-size: 1.4rem;
+            font-weight: bold;
+            line-height: 1;
+        }
+        .flow-date .d-mon {
+            font-size: 0.75rem;
+            color: var(--text-mute);
+        }
+        .flow-date .d-dow { font-size: 0.8rem; color: var(--text-mute); }
+        .flow-date.is-sun .d-num,
+        .flow-date.is-sun .d-dow { color: var(--sun); }
+        .flow-date.is-sat .d-num,
+        .flow-date.is-sat .d-dow { color: var(--sat); }
+
+        .flow-events { flex: 1; padding-left: 6px; }
+        .flow-empty {
+            color: var(--text-mute);
+            font-size: 0.85rem;
+            font-style: italic;
+            padding: 4px 0;
+        }
+        .flow-event {
+            background: #f8fafc;
+            border-left: 4px solid #ccc;
+            padding: 8px 12px;
+            border-radius: 4px;
+            margin-bottom: 6px;
+            cursor: pointer;
+            transition: background 0.1s;
+        }
+        .flow-event:hover { background: #eef2f6; }
+        .flow-event.type-meeting   { border-left-color: #e74c3c; }
+        .flow-event.type-task      { border-left-color: #3498db; }
+        .flow-event.type-milestone { border-left-color: #e67e22; }
+        .flow-event.type-note      { border-left-color: #95a5a6; }
+        /* 外部ソース */
+        .flow-event.src-external {
+            background: #fff8e1;
+        }
+        .flow-event .ev-source-badge {
+            display: inline-block;
+            font-size: 0.7rem;
+            padding: 1px 6px;
+            border-radius: 3px;
+            background: #fef3c7;
+            color: #92400e;
+            margin-left: 6px;
+            vertical-align: middle;
+        }
+        .flow-event .ev-time {
+            font-size: 0.78rem;
+            color: var(--text-mute);
+            margin-right: 8px;
+        }
+        .flow-event .ev-title {
+            font-weight: 600;
+            font-size: 0.95rem;
+        }
+        .flow-event .ev-loc {
+            font-size: 0.75rem;
+            color: var(--text-mute);
+            margin-top: 2px;
+        }
+
+        /* =========================================================
+           モーダル（編集）
+           ========================================================= */
+        .modal-overlay {
+            display: none;
+            position: fixed;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background: rgba(0,0,0,0.5);
+            z-index: 2000;
+            align-items: center;
+            justify-content: center;
+        }
+        .modal-overlay.show { display: flex; }
+        .modal {
+            background: white;
+            border-radius: 8px;
+            min-width: 380px;
+            max-width: 560px;
+            width: 92%;
+            max-height: 90vh;
+            overflow-y: auto;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.25);
+        }
+        .modal-header {
+            padding: 14px 20px;
+            border-bottom: 1px solid var(--border);
+            font-weight: 600;
+            font-size: 1.05rem;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .modal-close {
+            border: none;
+            background: transparent;
+            font-size: 1.4rem;
+            cursor: pointer;
+            color: var(--text-mute);
+        }
+        .modal-body { padding: 18px 20px; }
+        .modal-footer {
+            padding: 12px 20px;
+            border-top: 1px solid var(--border);
+            display: flex;
+            justify-content: flex-end;
+            gap: 8px;
+        }
+
+        .form-row { margin-bottom: 14px; }
+        .form-row label {
+            display: block;
+            font-size: 0.85rem;
+            font-weight: 600;
+            color: var(--text-mute);
+            margin-bottom: 4px;
+        }
+        .form-row input[type="text"],
+        .form-row input[type="datetime-local"],
+        .form-row input[type="date"],
+        .form-row select,
+        .form-row textarea {
+            width: 100%;
+            padding: 8px 10px;
+            border: 1px solid #d1d5db;
+            border-radius: 4px;
+            font-size: 0.92rem;
+            font-family: inherit;
+        }
+        .form-row textarea {
+            min-height: 70px;
+            resize: vertical;
+        }
+        .form-row-inline { display: flex; gap: 10px; }
+        .form-row-inline > div { flex: 1; }
+
+        .checkbox-row {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            font-size: 0.9rem;
+        }
+
+        .btn {
+            padding: 7px 16px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 0.9rem;
+            font-weight: 600;
+        }
+        .btn-primary { background: var(--primary); color: white; }
+        .btn-primary:hover { background: var(--primary-dark); }
+        .btn-secondary { background: #e5e7eb; color: var(--text); }
+        .btn-secondary:hover { background: #d1d5db; }
+        .btn-danger { background: var(--danger); color: white; }
+        .btn-danger:hover { background: #d62b2b; }
+
+        /* ===== トースト ===== */
+        #toast {
+            position: fixed;
+            bottom: 24px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: var(--text);
+            color: white;
+            padding: 10px 22px;
+            border-radius: 6px;
+            font-size: 0.9rem;
+            opacity: 0;
+            transition: opacity 0.3s;
+            z-index: 3000;
+            pointer-events: none;
+        }
+        #toast.show { opacity: 0.95; }
+        #toast.error { background: var(--danger); }
+    </style>
+</head>
+<body>
+
+    <!-- ===== ヘッダー ===== -->
+    <div class="header">
+        <h1>📅 まいかれ <span style="font-size:0.75rem;opacity:0.7;">my_calendar</span></h1>
+        <div class="header-right">
+            {% if user_name %}<span class="user">{{ user_name }} さん</span>{% endif %}
+            <a href="{{ url_for('guest.dashboard') }}" class="back-btn">← 戻る</a>
+        </div>
+    </div>
+
+    <!-- ===== ツールバー ===== -->
+    <div class="toolbar">
+        <div class="view-tabs">
+            <button class="view-tab active" data-view="cell">🗓 セル</button>
+            <button class="view-tab" data-view="flow">📜 フロー</button>
+        </div>
+
+        <div class="nav-group">
+            <button class="nav-btn" onclick="navPrev()">‹</button>
+            <span id="range-title">----年--月</span>
+            <button class="nav-btn" onclick="navNext()">›</button>
+            <button class="today-btn" onclick="navToday()">今日</button>
+        </div>
+
+        <div class="spacer"></div>
+
+        <div class="legend">
+            <span class="legend-item"><span class="legend-dot" style="background:#3498db;"></span>自分の予定</span>
+            <span class="legend-item">📋 依頼期日</span>
+            <span class="legend-item">🔔 リマインダ</span>
+        </div>
+
+        <button class="add-btn" onclick="openNewEventModal()">＋ 新規イベント</button>
+    </div>
+
+    <!-- ===== メイン領域 ===== -->
+    <div class="main">
+
+        <!-- セルビュー -->
+        <div id="cell-view">
+            <table id="cal-grid">
+                <thead>
+                    <tr>
+                        <th class="cal-sun">日</th>
+                        <th>月</th><th>火</th><th>水</th><th>木</th><th>金</th>
+                        <th class="cal-sat">土</th>
+                    </tr>
+                </thead>
+                <tbody id="cal-body"></tbody>
+            </table>
+        </div>
+
+        <!-- フロービュー -->
+        <div id="flow-view">
+            <div class="flow-container" id="flow-body"></div>
+        </div>
+
+    </div>
+
+    <!-- ===== 編集モーダル ===== -->
+    <div class="modal-overlay" id="edit-modal">
+        <div class="modal">
+            <div class="modal-header">
+                <span id="edit-modal-title">新規イベント</span>
+                <button class="modal-close" onclick="closeEditModal()">×</button>
+            </div>
+            <div class="modal-body">
+                <input type="hidden" id="f-id" value="">
+
+                <div class="form-row">
+                    <label>タイトル <span style="color:var(--danger);">*</span></label>
+                    <input type="text" id="f-title" placeholder="例: 教授会議">
+                </div>
+
+                <div class="form-row checkbox-row">
+                    <input type="checkbox" id="f-all-day">
+                    <label for="f-all-day" style="margin:0;">終日</label>
+                </div>
+
+                <div class="form-row-inline">
+                    <div>
+                        <label>開始</label>
+                        <input type="datetime-local" id="f-start">
+                    </div>
+                    <div>
+                        <label>終了（任意）</label>
+                        <input type="datetime-local" id="f-end">
+                    </div>
+                </div>
+
+                <div class="form-row-inline">
+                    <div>
+                        <label>種別</label>
+                        <select id="f-type">
+                            <option value="note">📝 メモ</option>
+                            <option value="meeting">👥 会議</option>
+                            <option value="task">✅ タスク</option>
+                            <option value="milestone">🚩 マイルストーン</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label>場所</label>
+                        <input type="text" id="f-location" placeholder="例: 1号館301">
+                    </div>
+                </div>
+
+                <div class="form-row">
+                    <label>内容・メモ</label>
+                    <textarea id="f-content"></textarea>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-danger"   id="btn-delete" onclick="deleteEvent()" style="display:none;">削除</button>
+                <button class="btn btn-secondary" onclick="closeEditModal()">キャンセル</button>
+                <button class="btn btn-primary"  onclick="saveEvent()">保存</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===== トースト ===== -->
+    <div id="toast"></div>
+
+<script>
+// =============================================================
+// 状態
+// =============================================================
+const state = {
+    view:  'cell',                 // 'cell' | 'flow'
+    year:  new Date().getFullYear(),
+    month: new Date().getMonth() + 1,  // 1-12
+    flowStart: null,               // フロービュー: 開始日 (Date)
+    flowDays:  30,                 // フロービュー: 表示日数
+    events: [],
+};
+
+// =============================================================
+// 起動
+// =============================================================
+document.addEventListener('DOMContentLoaded', () => {
+    // ビュー切替タブ
+    document.querySelectorAll('.view-tab').forEach(tab => {
+        tab.addEventListener('click', () => setView(tab.dataset.view));
+    });
+
+    // フロービューの初期開始日 = 今日
+    const t = new Date();
+    state.flowStart = new Date(t.getFullYear(), t.getMonth(), t.getDate());
+
+    // モーダル: 背景クリックで閉じる
+    document.getElementById('edit-modal').addEventListener('click', (e) => {
+        if (e.target.id === 'edit-modal') closeEditModal();
+    });
+
+    render();
+});
+
+// =============================================================
+// ビュー切替
+// =============================================================
+function setView(v) {
+    state.view = v;
+    document.querySelectorAll('.view-tab').forEach(t => {
+        t.classList.toggle('active', t.dataset.view === v);
+    });
+    document.getElementById('cell-view').style.display = (v === 'cell') ? 'block' : 'none';
+    document.getElementById('flow-view').style.display = (v === 'flow') ? 'block' : 'none';
+    render();
+}
+
+// =============================================================
+// ナビゲーション
+// =============================================================
+function navPrev() {
+    if (state.view === 'cell') {
+        let m = state.month - 1, y = state.year;
+        if (m < 1) { m = 12; y--; }
+        state.month = m; state.year = y;
+    } else {
+        state.flowStart = addDays(state.flowStart, -state.flowDays);
+    }
+    render();
+}
+function navNext() {
+    if (state.view === 'cell') {
+        let m = state.month + 1, y = state.year;
+        if (m > 12) { m = 1; y++; }
+        state.month = m; state.year = y;
+    } else {
+        state.flowStart = addDays(state.flowStart, state.flowDays);
+    }
+    render();
+}
+function navToday() {
+    const t = new Date();
+    state.year  = t.getFullYear();
+    state.month = t.getMonth() + 1;
+    state.flowStart = new Date(t.getFullYear(), t.getMonth(), t.getDate());
+    render();
+}
+
+// =============================================================
+// レンダラ
+// =============================================================
+async function render() {
+    if (state.view === 'cell') {
+        await loadMonth();
+        renderCell();
+    } else {
+        await loadRange();
+        renderFlow();
+    }
+}
+
+async function loadMonth() {
+    try {
+        const res = await fetch(`/my_calendar/api/events/month?year=${state.year}&month=${state.month}`);
+        const data = await res.json();
+        state.events = data.success ? data.events : [];
+    } catch (e) {
+        console.error('loadMonth error:', e);
+        state.events = [];
+    }
+}
+
+async function loadRange() {
+    const s = state.flowStart;
+    const e = addDays(s, state.flowDays - 1);
+    const sStr = fmtDate(s);
+    const eStr = fmtDate(e);
+    try {
+        const res = await fetch(`/my_calendar/api/events/range?start=${sStr}&end=${eStr}`);
+        const data = await res.json();
+        state.events = data.success ? data.events : [];
+    } catch (err) {
+        console.error('loadRange error:', err);
+        state.events = [];
+    }
+}
+
+// -------------------- セルビュー描画 --------------------
+function renderCell() {
+    document.getElementById('range-title').textContent =
+        `${state.year}年${state.month}月`;
+
+    const body  = document.getElementById('cal-body');
+    body.innerHTML = '';
+
+    const year   = state.year;
+    const month  = state.month;
+    const today  = new Date();
+    const todayStr = fmtDate(today);
+
+    const firstDay = new Date(year, month - 1, 1).getDay();   // 0=日
+    const lastDate = new Date(year, month, 0).getDate();
+    const prevLast = new Date(year, month - 1, 0).getDate();
+
+    // dateStr → events のマップ
+    const map = {};
+    state.events.forEach(ev => {
+        const d = ev.date_str;
+        if (!d) return;
+        (map[d] = map[d] || []).push(ev);
+    });
+
+    // セル配列を組み立て
+    const cells = [];
+    for (let i = 0; i < firstDay; i++) {
+        cells.push({ dateStr: null, day: prevLast - firstDay + 1 + i, other: true });
+    }
+    for (let d = 1; d <= lastDate; d++) {
+        const ds = `${year}-${pad(month)}-${pad(d)}`;
+        cells.push({ dateStr: ds, day: d, other: false });
+    }
+    let nx = 1;
+    while (cells.length % 7 !== 0 || cells.length < 35) {
+        cells.push({ dateStr: null, day: nx++, other: true });
+    }
+
+    // 描画
+    const MAX_PER_CELL = 3;
+    for (let r = 0; r < cells.length / 7; r++) {
+        const tr = document.createElement('tr');
+        for (let c = 0; c < 7; c++) {
+            const cell = cells[r * 7 + c];
+            const td   = document.createElement('td');
+
+            if (c === 0) td.classList.add('cal-sun');
+            if (c === 6) td.classList.add('cal-sat');
+            if (cell.other) td.classList.add('cal-other-month');
+            if (cell.dateStr === todayStr) td.classList.add('cal-today');
+
+            const numDiv = document.createElement('div');
+            numDiv.className = 'cal-date-num';
+            numDiv.textContent = cell.day;
+            td.appendChild(numDiv);
+
+            if (cell.dateStr) {
+                const dayEvents = map[cell.dateStr] || [];
+                dayEvents.slice(0, MAX_PER_CELL).forEach(ev => {
+                    td.appendChild(makeChip(ev));
+                });
+                if (dayEvents.length > MAX_PER_CELL) {
+                    const more = document.createElement('div');
+                    more.className = 'cal-more';
+                    more.textContent = `+${dayEvents.length - MAX_PER_CELL} 件`;
+                    td.appendChild(more);
+                }
+                // セルクリック: 何もないところをクリックすると新規追加
+                td.addEventListener('click', (e) => {
+                    if (e.target === td || e.target === numDiv) {
+                        openNewEventModal(cell.dateStr);
+                    }
+                });
+            }
+
+            tr.appendChild(td);
+        }
+        body.appendChild(tr);
+    }
+}
+
+function makeChip(ev) {
+    const isExternal = (ev.source && ev.source !== 'my');
+    const chip = document.createElement('div');
+    chip.className = `cal-chip type-${ev.event_type || 'note'}`;
+    if (isExternal) chip.classList.add('src-external');
+    if (ev.color) chip.style.borderLeftColor = ev.color;
+
+    // 外部ソースアイコン（依頼=📋、リマインダ=🔔）
+    if (isExternal && ev.source_icon) {
+        const ic = document.createElement('span');
+        ic.className = 'cal-chip-src-icon';
+        ic.textContent = ev.source_icon;
+        chip.appendChild(ic);
+    }
+
+    if (!ev.all_day && ev.time_str && ev.time_str !== '00:00') {
+        const t = document.createElement('span');
+        t.className = 'cal-chip-time';
+        t.textContent = ev.time_str;
+        chip.appendChild(t);
+    }
+    const lbl = document.createElement('span');
+    lbl.className = 'cal-chip-label';
+    lbl.textContent = ev.title || '（無題）';
+    chip.appendChild(lbl);
+    chip.title = `${ev.source_label ? '['+ev.source_label+'] ' : ''}${ev.time_str || ''} ${ev.title || ''}${ev.location ? ' @ ' + ev.location : ''}`.trim();
+
+    chip.addEventListener('click', (e) => {
+        e.stopPropagation();
+        handleEventClick(ev);
+    });
+    return chip;
+}
+
+// -------------------- フロービュー描画 --------------------
+function renderFlow() {
+    const s = state.flowStart;
+    const e = addDays(s, state.flowDays - 1);
+    document.getElementById('range-title').textContent =
+        `${fmtJp(s)} 〜 ${fmtJp(e)}`;
+
+    const body = document.getElementById('flow-body');
+    body.innerHTML = '';
+
+    // 日付ごとにグルーピング
+    const map = {};
+    state.events.forEach(ev => {
+        const d = ev.date_str;
+        if (!d) return;
+        (map[d] = map[d] || []).push(ev);
+    });
+
+    const todayStr = fmtDate(new Date());
+
+    for (let i = 0; i < state.flowDays; i++) {
+        const d = addDays(s, i);
+        const ds = fmtDate(d);
+        const dow = d.getDay();
+
+        const row = document.createElement('div');
+        row.className = 'flow-day';
+        if (ds === todayStr) row.classList.add('is-today');
+        else if (ds < todayStr) row.classList.add('is-past');
+
+        // 日付欄
+        const dateCol = document.createElement('div');
+        dateCol.className = 'flow-date';
+        if (dow === 0) dateCol.classList.add('is-sun');
+        if (dow === 6) dateCol.classList.add('is-sat');
+        dateCol.innerHTML = `
+            <div class="d-mon">${d.getFullYear()}年${d.getMonth()+1}月</div>
+            <div class="d-num">${d.getDate()}</div>
+            <div class="d-dow">${['日','月','火','水','木','金','土'][dow]}</div>
+        `;
+        row.appendChild(dateCol);
+
+        // イベント欄
+        const evCol = document.createElement('div');
+        evCol.className = 'flow-events';
+
+        const dayEvents = map[ds] || [];
+        if (dayEvents.length === 0) {
+            const empty = document.createElement('div');
+            empty.className = 'flow-empty';
+            empty.textContent = '— 予定なし —';
+            empty.style.cursor = 'pointer';
+            empty.addEventListener('click', () => openNewEventModal(ds));
+            evCol.appendChild(empty);
+        } else {
+            dayEvents.forEach(ev => evCol.appendChild(makeFlowItem(ev)));
+        }
+
+        row.appendChild(evCol);
+        body.appendChild(row);
+    }
+}
+
+function makeFlowItem(ev) {
+    const isExternal = (ev.source && ev.source !== 'my');
+    const div = document.createElement('div');
+    div.className = `flow-event type-${ev.event_type || 'note'}`;
+    if (isExternal) div.classList.add('src-external');
+    if (ev.color) div.style.borderLeftColor = ev.color;
+
+    let timeText = '';
+    if (ev.all_day) {
+        timeText = '終日';
+    } else if (ev.time_str) {
+        timeText = ev.time_str + (ev.end_time_str ? ` 〜 ${ev.end_time_str}` : '');
+    }
+
+    const badge = (isExternal && ev.source_label)
+        ? `<span class="ev-source-badge">${ev.source_icon || ''} ${escapeHtml(ev.source_label)}</span>`
+        : '';
+
+    // 外部ソースは content を改行付きで表示
+    const contentHtml = (isExternal && ev.content)
+        ? `<div style="font-size:0.78rem;color:var(--text-mute);margin-top:4px;white-space:pre-line;">${escapeHtml(ev.content)}</div>`
+        : '';
+
+    div.innerHTML = `
+        <div>
+            ${timeText ? `<span class="ev-time">${escapeHtml(timeText)}</span>` : ''}
+            <span class="ev-title">${escapeHtml(ev.title || '（無題）')}</span>
+            ${badge}
+        </div>
+        ${ev.location ? `<div class="ev-loc">📍 ${escapeHtml(ev.location)}</div>` : ''}
+        ${contentHtml}
+    `;
+    div.addEventListener('click', () => handleEventClick(ev));
+    return div;
+}
+
+/**
+ * イベントクリック時の遷移振り分け。
+ *   - source==='my' なら編集モーダル
+ *   - 外部ソース（fuko_token / fuko_reminder）なら新タブで詳細画面
+ */
+function handleEventClick(ev) {
+    if (ev.source && ev.source !== 'my') {
+        if (ev.source_url) {
+            window.open(ev.source_url, '_blank', 'noopener');
+        }
+        return;
+    }
+    openEditEventModal(ev.id);
+}
+
+// =============================================================
+// モーダル: 新規 / 編集
+// =============================================================
+function openNewEventModal(dateStr) {
+    document.getElementById('edit-modal-title').textContent = '新規イベント';
+    document.getElementById('f-id').value      = '';
+    document.getElementById('f-title').value   = '';
+    document.getElementById('f-content').value = '';
+    document.getElementById('f-location').value = '';
+    document.getElementById('f-type').value    = 'note';
+    document.getElementById('f-all-day').checked = false;
+    document.getElementById('btn-delete').style.display = 'none';
+
+    // 開始日時の初期値
+    let startStr;
+    if (dateStr) {
+        // セル/フローの空き枠から: その日の 09:00
+        startStr = `${dateStr}T09:00`;
+    } else {
+        // ツールバーの「+ 新規」: 今から次の00分
+        const n = new Date();
+        n.setMinutes(0, 0, 0);
+        n.setHours(n.getHours() + 1);
+        startStr = toLocalDtStr(n);
+    }
+    document.getElementById('f-start').value = startStr;
+    document.getElementById('f-end').value   = '';
+
+    document.getElementById('edit-modal').classList.add('show');
+    setTimeout(() => document.getElementById('f-title').focus(), 50);
+}
+
+async function openEditEventModal(id) {
+    try {
+        const res = await fetch(`/my_calendar/api/event/${id}`);
+        const data = await res.json();
+        if (!data.success) {
+            toast(data.error || '取得に失敗しました', true);
+            return;
+        }
+        const ev = data.event;
+        document.getElementById('edit-modal-title').textContent = 'イベント編集';
+        document.getElementById('f-id').value       = ev.id;
+        document.getElementById('f-title').value    = ev.title || '';
+        document.getElementById('f-content').value  = ev.content || '';
+        document.getElementById('f-location').value = ev.location || '';
+        document.getElementById('f-type').value     = ev.event_type || 'note';
+        document.getElementById('f-all-day').checked = !!ev.all_day;
+        document.getElementById('f-start').value = ev.start_at ? ev.start_at.slice(0, 16) : '';
+        document.getElementById('f-end').value   = ev.end_at   ? ev.end_at.slice(0, 16)   : '';
+        document.getElementById('btn-delete').style.display = 'inline-block';
+        document.getElementById('btn-delete').dataset.id = ev.id;
+        document.getElementById('edit-modal').classList.add('show');
+    } catch (e) {
+        console.error(e);
+        toast('通信エラー', true);
+    }
+}
+
+function closeEditModal() {
+    document.getElementById('edit-modal').classList.remove('show');
+}
+
+async function saveEvent() {
+    const payload = {
+        id:         document.getElementById('f-id').value || null,
+        title:      document.getElementById('f-title').value.trim(),
+        content:    document.getElementById('f-content').value,
+        start_at:   document.getElementById('f-start').value,
+        end_at:     document.getElementById('f-end').value || null,
+        all_day:    document.getElementById('f-all-day').checked,
+        event_type: document.getElementById('f-type').value,
+        location:   document.getElementById('f-location').value,
+    };
+    if (!payload.title) { toast('タイトルを入力してください', true); return; }
+    if (!payload.start_at) { toast('開始日時を入力してください', true); return; }
+
+    try {
+        const res = await fetch('/my_calendar/api/event/save', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+        });
+        const data = await res.json();
+        if (data.success) {
+            toast(payload.id ? '更新しました' : '作成しました');
+            closeEditModal();
+            render();
+        } else {
+            toast(data.error || '保存に失敗しました', true);
+        }
+    } catch (e) {
+        console.error(e);
+        toast('通信エラー', true);
+    }
+}
+
+async function deleteEvent() {
+    const id = document.getElementById('btn-delete').dataset.id;
+    if (!id) return;
+    if (!confirm('このイベントを削除しますか？')) return;
+    try {
+        const res = await fetch(`/my_calendar/api/event/delete/${id}`, { method: 'POST' });
+        const data = await res.json();
+        if (data.success) {
+            toast('削除しました');
+            closeEditModal();
+            render();
+        } else {
+            toast(data.error || '削除に失敗しました', true);
+        }
+    } catch (e) {
+        console.error(e);
+        toast('通信エラー', true);
+    }
+}
+
+// =============================================================
+// ユーティリティ
+// =============================================================
+function pad(n) { return String(n).padStart(2, '0'); }
+function fmtDate(d) {
+    return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+}
+function fmtJp(d) {
+    return `${d.getFullYear()}年${d.getMonth()+1}月${d.getDate()}日`;
+}
+function addDays(d, n) {
+    const x = new Date(d.getTime());
+    x.setDate(x.getDate() + n);
+    return x;
+}
+function toLocalDtStr(d) {
+    return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, c =>
+        ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+function toast(msg, isError) {
+    const el = document.getElementById('toast');
+    el.textContent = msg;
+    el.classList.toggle('error', !!isError);
+    el.classList.add('show');
+    clearTimeout(toast._t);
+    toast._t = setTimeout(() => el.classList.remove('show'), 2400);
+}
+</script>
+</body>
+</html>
