@@ -29,6 +29,11 @@ Eトラ — 事業台帳・事業×年度の2次元表・サンキー図
   - サンキー図に送るのは「経費」だけ（予算・決算のどちらを入れるかは入力者が決める）．
   - 事業の親子関係は台帳では持たない（備考に書く）．親子はサンキー図の定義ごとに持つ．
   - 並びは順位数（小数点以下2桁）の小さい順．
+  - 外部資金とりまとめタブは，年度ごとに外部資金を ANNUAL REPORT（年報第8章）に準じた形で見せる表示用のタブ．
+    元は外部資金台帳（e_trajectory_funds）で，公式テーブル（T_06_03・T_06_04）から取り込む．
+    表示のときは公式テーブルを読まない．画面で変えられるのは表示順位数だけ．
+  - とりまとめタブは，年度と区分を指定して事業の一覧（事業台帳へのポインタつき）を出す．
+    並びは「年度×区分」ごとの表示順位数（e_trajectory_summary_orders）で，無ければ台帳の順位数．
   - 編集は admin と「Eトラ_編集者」グループ．閲覧は事業ごと・図ごとに
     6段の公開範囲（open／public／domestic／domestic_group／group／private）で決める．
     判定は ACCESS_POLICIES と can_view() の1か所だけで行う．
@@ -41,6 +46,7 @@ Eトラ — 事業台帳・事業×年度の2次元表・サンキー図
 """
 import re
 import json
+import unicodedata
 import datetime
 import logging
 from decimal import Decimal, InvalidOperation
@@ -86,6 +92,49 @@ CHART_TYPES = {'stream': '年度の流れ', 'tree': '年度内の分岐'}
 STACKS = {'bottom': '積み上げ（下にそろえて上へ）', 'top': '吊り下げ（上にそろえて下へ）'}   # 年度の流れの図の積み方
 
 YEAR_MIN, YEAR_MAX = 1990, 2100
+ALL_CATEGORIES = '*'     # とりまとめで「すべての区分」を表す鍵（区分なしは ''）
+
+# ── 外部資金とりまとめ ──
+# 取り込み元の公式テーブル（取り込みのときだけ読む）．cols は 外部資金台帳の項目 → 公式テーブルの列
+FUND_SOURCES = [
+    {'table': 'T_06_03_競争的研究資金',
+     'cols': {'key': '整理番号', 'year': '年度', 'role': '代表者・分担者', 'affiliation': '所属', 'person': '担当者',
+              'program': '研究種別', 'kind': '研究種目', 'title': '研究課題',
+              'expense': '経費', 'direct': '直接経費', 'indirect': '間接経費'}},
+    {'table': 'T_06_04_受託共同研究事業費受入実績',
+     'cols': {'key': '整理番号', 'year': '委託年度', 'partner': '委託者', 'title': '内容', 'affiliation': '所属',
+              'person': '担当者', 'expense': '経費', 'direct': '直接経費', 'indirect': '間接経費', 'note': '備考'}},
+]
+# 公式テーブルのある DB．None なら PythonAnywhere の決まりに従い「ユーザ名$ユーザ名」（fujinp なら fujinp$fujinp）
+OFFICIAL_DB = None
+# 系列（整理番号 年度_系列_番号／年度-系列-番号 の真ん中）ごとの見せ方．並びはこの順．
+#   split    研究代表者／研究分担者に分け，その中を所属ごとにまとめる
+#   persons  見出しに人数を出す
+#   amount   金額（direct＝直接経費，expense＝経費）
+#   col2     2列目に出す項目（kind＝研究種目（無ければ研究種別），program＝研究種別，partner＝委託者など）
+FUND_SERIES = [
+    {'key': '科研費', 'label': '科学研究費助成事業', 'split': True, 'persons': True, 'amount': 'direct',
+     'amount_label': '直接経費', 'col2': 'kind', 'col2_label': '研究種目', 'title_label': '研究課題名', 'note': ''},
+    {'key': 'その他研究助成', 'label': '民間研究助成', 'split': False, 'persons': True, 'amount': 'expense',
+     'amount_label': '受入額', 'col2': 'program', 'col2_label': '外部資金名称', 'title_label': '研究課題名',
+     'note': '※ 受入額：間接経費を含む'},
+    {'key': '受託研究', 'label': '受託研究', 'split': False, 'persons': False, 'amount': 'expense',
+     'amount_label': '受入額', 'col2': 'partner', 'col2_label': '委託機関', 'title_label': '研究課題名',
+     'note': '※ 合計額：間接経費を含む'},
+    {'key': '受託事業', 'label': '受託事業', 'split': False, 'persons': False, 'amount': 'expense',
+     'amount_label': '受入額', 'col2': 'partner', 'col2_label': '委託機関', 'title_label': '事業名',
+     'note': '※ 合計額：間接経費を含む'},
+    {'key': '共同研究', 'label': '共同研究', 'split': False, 'persons': False, 'amount': 'expense',
+     'amount_label': '受入額', 'col2': 'partner', 'col2_label': '共同研究機関', 'title_label': '研究課題名',
+     'note': '※ 合計額：間接経費を含む'},
+    {'key': '共同事業', 'label': '共同事業', 'split': False, 'persons': False, 'amount': 'expense',
+     'amount_label': '受入額', 'col2': 'partner', 'col2_label': '共同事業機関', 'title_label': '事業名',
+     'note': '※ 合計額：間接経費を含む'},
+]
+ROLE_LABELS = [('代表', '研究代表者'), ('分担', '研究分担者')]
+FUNDS_DEFAULT_FROM, FUNDS_DEFAULT_TO = 2016, 2025   # 外部資金とりまとめの年度の範囲の初期値（画面で書き換えられる）
+FUND_TEXT_LIMITS = {'series': 50, 'role': 20, 'affiliation': 100, 'person': 200, 'program': 200, 'kind': 200,
+                    'partner': 300, 'title': 500}
 URL_RE = re.compile(r'^https?://', re.I)
 
 
@@ -493,6 +542,364 @@ def build_matrix(measure, y_from=None, y_to=None, keyword=''):
 
 
 # ────────────────────────────────────────────
+# とりまとめ（年度×区分ごとの事業の一覧）
+# ────────────────────────────────────────────
+
+def fiscal_year_now():
+    d = get_jst_now()
+    return d.year if d.month >= 4 else d.year - 1
+
+
+def category_label(c):
+    if c == ALL_CATEGORIES:
+        return '（すべての区分）'
+    return c if c else '（区分なし）'
+
+
+def build_summary(year=None, category=None):
+    """
+    年度と区分を指定して，その年度に記録（年度の値・執行額・情報源のどれか）のある見える事業を並べる．
+    並びは「年度×区分」の表示順位数（e_trajectory_summary_orders），無ければ台帳の順位数，次に id．
+    year が None なら今年度（無ければ記録のある最新の年度），category が None ならすべての区分．
+    """
+    projects = load_projects()
+    byp = {p['id']: p for p in projects}
+    pids = list(byp)
+    acts = {}
+    if pids:
+        for t in ('e_trajectory_years', 'e_trajectory_executions', 'e_trajectory_sources'):
+            for r in q("SELECT DISTINCT project_id, fiscal_year FROM %s WHERE project_id IN (%s)" % (t, _in(pids)),
+                       tuple(pids)):
+                acts.setdefault(r['fiscal_year'], set()).add(r['project_id'])
+    years = sorted(acts)
+    if year is None:
+        fy = fiscal_year_now()
+        year = fy if fy in acts else (years[-1] if years else fy)
+    if category is None:
+        category = ALL_CATEGORIES
+    members = [byp[pid] for pid in acts.get(year, set())]
+    if category != ALL_CATEGORIES:
+        members = [p for p in members if (p.get('category') or '') == category]
+    ids = [p['id'] for p in members]
+    orders, vals, nexec, nsrc = {}, {}, {}, {}
+    if ids:
+        ph = _in(ids)
+        for r in q("SELECT project_id, sort_order FROM e_trajectory_summary_orders "
+                   "WHERE fiscal_year = %%s AND category = %%s AND project_id IN (%s)" % ph,
+                   (year, category) + tuple(ids)):
+            orders[r['project_id']] = Decimal(str(r['sort_order']))
+        for r in q("SELECT project_id, expense, budget, settlement FROM e_trajectory_years "
+                   "WHERE fiscal_year = %%s AND project_id IN (%s)" % ph, (year,) + tuple(ids)):
+            vals[r['project_id']] = r
+        for r in q("SELECT project_id, COUNT(*) AS n FROM e_trajectory_executions "
+                   "WHERE fiscal_year = %%s AND project_id IN (%s) GROUP BY project_id" % ph, (year,) + tuple(ids)):
+            nexec[r['project_id']] = r['n']
+        for r in q("SELECT project_id, COUNT(*) AS n FROM e_trajectory_sources "
+                   "WHERE fiscal_year = %%s AND project_id IN (%s) GROUP BY project_id" % ph, (year,) + tuple(ids)):
+            nsrc[r['project_id']] = r['n']
+
+    def ledger(p):
+        return Decimal(str(p.get('sort_order') or 0))
+
+    members.sort(key=lambda p: (orders.get(p['id'], ledger(p)), ledger(p), p['id']))
+    rows = []
+    totals = {k: None for k in MEASURES}
+    for p in members:
+        d = project_public(p, with_acl=False)
+        pid = p['id']
+        d['order'] = order_str(orders.get(pid, ledger(p)))
+        d['order_set'] = pid in orders
+        d['ledger_order'] = order_str(ledger(p))
+        v = vals.get(pid) or {}
+        for k in MEASURES:
+            d[k] = jv(v.get(k))
+            if d[k] is not None:
+                totals[k] = (totals[k] or 0) + d[k]
+        d['executions'] = int(nexec.get(pid, 0))
+        d['sources'] = int(nsrc.get(pid, 0))
+        rows.append(d)
+    cats = sorted({p.get('category') or '' for p in projects})
+    if category not in cats and category != ALL_CATEGORIES:
+        cats.append(category)
+    if year not in years:
+        years = sorted(years + [year])
+    return {'year': year, 'category': category, 'category_label': category_label(category),
+            'years': years,
+            'categories': [{'key': ALL_CATEGORIES, 'label': category_label(ALL_CATEGORIES)}] +
+                          [{'key': c, 'label': category_label(c)} for c in cats],
+            'rows': rows, 'totals': totals}
+
+
+# ────────────────────────────────────────────
+# 外部資金とりまとめ（外部資金台帳 e_trajectory_funds）
+# ────────────────────────────────────────────
+
+def _norm_title(t):
+    return re.sub(r'[\s|｜]+', '', unicodedata.normalize('NFKC', str(t or '')))
+
+
+def _parse_key(key):
+    """整理番号 → (系列, 番号)．2025_科研費_01／2025-受託事業-1／2026-01 のどれも読む"""
+    m = re.match(r'^\d+[_-](.+)[_-](\d+)$', key or '')
+    if m:
+        return m.group(1), Decimal(m.group(2))
+    m = re.search(r'(\d+)$', key or '')
+    return '', (Decimal(m.group(1)) if m else Decimal('0'))
+
+
+def official_db(src):
+    """公式テーブルのある DB の名前（取り込み元ごとの db → OFFICIAL_DB → ユーザ名$ユーザ名）"""
+    if src.get('db'):
+        return src['db']
+    if OFFICIAL_DB:
+        return OFFICIAL_DB
+    user = str(DatabaseConfig.default().get('user') or '')
+    return '%s$%s' % (user, user) if user else ''
+
+
+def read_official(src):
+    """取り込みのときだけ使う．公式テーブルの全行"""
+    t = src['table']
+    dbn = official_db(src)
+    ft = '`%s`.`%s`' % (dbn.replace('`', ''), t.replace('`', ''))
+    try:
+        cols = [r['Field'] for r in q("SHOW COLUMNS FROM %s" % ft)]
+    except mysql.connector.Error as e:
+        raise ValueError('公式テーブル %s.%s を読めません（%s）' % (dbn, t, getattr(e, 'msg', e)))
+    missing = [c for c in src['cols'].values() if c not in cols]
+    if missing:
+        raise ValueError('公式テーブル %s.%s に列がありません：%s（いまの列：%s）' % (dbn, t, '，'.join(missing), '，'.join(cols)))
+    return q("SELECT * FROM %s" % ft)
+
+
+def series_conf(key):
+    for f in FUND_SERIES:
+        if f['key'] == key:
+            return f
+    return {'key': key, 'label': key or '（種別なし）', 'split': False, 'persons': False, 'amount': 'expense',
+            'amount_label': '受入額', 'col2': 'partner', 'col2_label': '相手先', 'title_label': '名称', 'note': ''}
+
+
+def _project_matcher():
+    """事業台帳へのポインタ：研究課題名・事業名と事業名を照らし，1件に決まるときだけ結ぶ"""
+    ps = [(p['id'], _norm_title(p['name']), _norm_title(str(p['name']).split('｜')[-1]))
+          for p in load_projects(visible_only=False)]
+
+    def match(title):
+        t = _norm_title(title)
+        if not t:
+            return None
+        for cands in ([i for i, n, last in ps if n == t],
+                      [i for i, n, last in ps if last == t],
+                      [i for i, n, last in ps if t in n or (len(last) >= 8 and last in t)]):
+            if len(cands) == 1:
+                return cands[0]
+            if len(cands) > 1:
+                return None
+        return None
+    return match
+
+
+def run_funds_import(dry_run):
+    """
+    公式テーブル（FUND_SOURCES）の全行を外部資金台帳に取り込む．公式テーブルに合わせて書き換え，表示順位数は残す．
+    公式テーブルから消えた行は台帳からも消す．新しい行の表示順位数は，旧 e_trajectory_official_orders の値があれば
+    それ，無ければ整理番号の末尾の番号．
+    """
+    match = _project_matcher()
+    old = {}
+    try:
+        for r in q("SELECT source_table, row_key, sort_order FROM e_trajectory_official_orders"):
+            old[(r['source_table'], r['row_key'])] = Decimal(str(r['sort_order']))
+    except Exception:
+        pass
+    now, uid = get_jst_now(), current_user_id()
+    report = {'sources': [], 'created': 0, 'updated': 0, 'unchanged': 0, 'deleted': 0, 'linked': 0, 'messages': []}
+    with Tx() as cur:
+        for src in FUND_SOURCES:
+            t, cmap = src['table'], src['cols']
+            raw = read_official(src)
+            keys, sr = set(), {'table': t, 'rows': len(raw), 'created': 0, 'updated': 0, 'unchanged': 0, 'deleted': []}
+            for r in raw:
+                key = str(r[cmap['key']] or '').strip()
+                if not key:
+                    report['messages'].append('%s：整理番号の無い行を飛ばしました' % t)
+                    continue
+                if key in keys:
+                    report['messages'].append('%s：整理番号 %s が重なっているので2行目以降を飛ばしました' % (t, key))
+                    continue
+                keys.add(key)
+                try:
+                    fy = p_year(r[cmap['year']])
+                    new = {'fiscal_year': fy, 'series': _parse_key(key)[0][:50]}
+                    for k in ('role', 'affiliation', 'person', 'program', 'kind', 'partner', 'title'):
+                        v = r[cmap[k]] if k in cmap else ''
+                        new[k] = re.sub(r'\s*\n\s*', '', p_text(v))[:FUND_TEXT_LIMITS[k]]
+                    for k in ('expense', 'direct', 'indirect'):
+                        new[k] = p_amount(r[cmap[k]]) if k in cmap else None
+                    new['note'] = p_text(r[cmap['note']]) if 'note' in cmap else ''
+                except ValueError as e:
+                    report['messages'].append('%s %s：%s' % (t, key, e))
+                    continue
+                new['project_id'] = match(new['title'])
+                if new['project_id']:
+                    report['linked'] += 1
+                cur.execute("SELECT * FROM e_trajectory_funds WHERE source_table = %s AND source_key = %s", (t, key))
+                before = cur.fetchone()
+                if before:
+                    def cv(k):
+                        v = before[k]
+                        if k in ('expense', 'direct', 'indirect', 'project_id', 'fiscal_year'):
+                            return None if v is None else int(v)
+                        return '' if v is None else v
+                    if all(cv(k) == v for k, v in new.items()):
+                        sr['unchanged'] += 1
+                        continue
+                    cur.execute("UPDATE e_trajectory_funds SET %s, updated_by = %%s, updated_at = %%s WHERE id = %%s"
+                                % ', '.join('%s = %%s' % k for k in new), tuple(new.values()) + (uid, now, before['id']))
+                    cur.execute("SELECT * FROM e_trajectory_funds WHERE id = %s", (before['id'],))
+                    hist(cur, 'fund', before['id'], 'import', before, cur.fetchone())
+                    sr['updated'] += 1
+                else:
+                    so = old.get((t, key), _parse_key(key)[1])
+                    cols = list(new) + ['source_table', 'source_key', 'sort_order',
+                                        'created_by', 'created_at', 'updated_by', 'updated_at']
+                    cur.execute("INSERT INTO e_trajectory_funds (%s) VALUES (%s)" % (', '.join(cols), _in(cols)),
+                                tuple(new.values()) + (t, key, so, uid, now, uid, now))
+                    fid = cur.lastrowid
+                    cur.execute("SELECT * FROM e_trajectory_funds WHERE id = %s", (fid,))
+                    hist(cur, 'fund', fid, 'import', None, cur.fetchone())
+                    sr['created'] += 1
+            cur.execute("SELECT * FROM e_trajectory_funds WHERE source_table = %s", (t,))
+            for r in cur.fetchall():
+                if r['source_key'] not in keys:
+                    cur.execute("DELETE FROM e_trajectory_funds WHERE id = %s", (r['id'],))
+                    hist(cur, 'fund', r['id'], 'delete', r, None)
+                    sr['deleted'].append(r['source_key'])
+            for k in ('created', 'updated', 'unchanged'):
+                report[k] += sr[k]
+            report['deleted'] += len(sr['deleted'])
+            report['sources'].append(sr)
+        if dry_run:
+            raise _DryRun(report)
+    return report
+
+
+def funds_years():
+    return [r['fiscal_year'] for r in q("SELECT DISTINCT fiscal_year FROM e_trajectory_funds ORDER BY fiscal_year")]
+
+
+def build_funds(y_from=None, y_to=None):
+    """
+    外部資金とりまとめ（外部資金台帳だけから）．初めの年度〜終わりの年度（どちらも含む）．
+    空（None）は −∞〜＋∞ と読む．年度ごとの塊（blocks）を古い年度から並べる．
+    """
+    if y_from is not None and y_to is not None and y_from > y_to:
+        y_from, y_to = y_to, y_from
+    all_years = funds_years()
+    years = [y for y in all_years if (y_from is None or y >= y_from) and (y_to is None or y <= y_to)]
+    visible = {p['id']: p for p in load_projects()}
+    by_year = {y: [] for y in years}
+    if years:
+        for r in q("SELECT * FROM e_trajectory_funds WHERE fiscal_year IN (%s)" % _in(years), tuple(years)):
+            by_year[r['fiscal_year']].append(r)
+    return {'from': y_from, 'to': y_to, 'all_years': all_years, 'years': years,
+            'sources': [x['table'] for x in FUND_SOURCES],
+            'blocks': [_funds_year(y, by_year[y], visible) for y in years]}
+
+
+def _funds_year(year, raw, visible):
+    """1年度ぶんの行・系列・入れ子"""
+    rows, present = [], []
+    for r in raw:
+        f = series_conf(r['series'] or '')
+        if f['key'] not in present:
+            present.append(f['key'])
+        c2 = (r['kind'] or r['program']) if f['col2'] == 'kind' else (r[f['col2']] or '')
+        p = visible.get(r['project_id'])
+        rows.append({'id': r['id'], 'series': r['series'] or '', 'order': order_str(r['sort_order']),
+                     'key': r['source_key'], 'source_table': r['source_table'], 'role': r['role'] or '',
+                     'affiliation': r['affiliation'] or '', 'person': r['person'] or '', 'col2': c2 or '',
+                     'program': r['program'] or '', 'kind': r['kind'] or '', 'partner': r['partner'] or '',
+                     'title': r['title'] or '', 'expense': jv(r['expense']), 'direct': jv(r['direct']),
+                     'indirect': jv(r['indirect']),
+                     'amount': jv(r['direct'] if f['amount'] == 'direct' else r['expense']),
+                     'project_id': p['id'] if p else None, 'project_name': p['name'] if p else ''})
+    rows.sort(key=lambda x: (Decimal(x['order']), x['key'], x['id']))
+    known = [f['key'] for f in FUND_SERIES]
+    keys = [k for k in known if k in present] + sorted(k for k in present if k not in known)
+    d = {'year': year, 'series': [series_conf(k) for k in keys], 'rows': rows}
+    d['sections'] = fund_sections(d)
+    return d
+
+
+def _funds_range_args(args):
+    """?from=&to=（空は −∞〜＋∞）．?year= は from=to=year と同じ"""
+    def opt(name):
+        v = args.get(name)
+        if v in (None, ''):
+            return None
+        try:
+            return p_year(v)
+        except ValueError:
+            return None
+    y = opt('year')
+    if y is not None:
+        return y, y
+    return opt('from'), opt('to')
+
+
+def funds_range_label(d):
+    if d['from'] is None and d['to'] is None:
+        return 'すべての年度'
+    return '%s〜%s' % ('%d年度' % d['from'] if d['from'] is not None else '',
+                      '%d年度' % d['to'] if d['to'] is not None else '')
+
+
+def _fstat(rs):
+    return {'count': len(rs), 'persons': len({r['person'] for r in rs}), 'total': sum(r['amount'] or 0 for r in rs)}
+
+
+def fund_sections(d):
+    """系列 → （代表／分担 → 所属）→ 行．画面の JS（_funds.html）と同じ組み方"""
+    by = {f['key']: [] for f in d['series']}
+    for r in sorted(d['rows'], key=lambda x: (Decimal(x['order']), x['key'], x['id'])):
+        by[r['series']].append(r)
+
+    def groups(rs):
+        gs, idx = [], {}
+        for r in rs:
+            a = r['affiliation'] or '（所属なし）'
+            if a not in idx:
+                idx[a] = len(gs)
+                gs.append({'label': a, 'rows': []})
+            gs[idx[a]]['rows'].append(r)
+        return [dict(_fstat(g['rows']), **g) for g in gs]
+
+    out = []
+    for f in d['series']:
+        rs = by[f['key']]
+        if not rs:
+            continue
+        blocks = []
+        if f['split']:
+            known = [k for k, _ in ROLE_LABELS]
+            for role in known + sorted({r['role'] for r in rs} - set(known)):
+                br = [r for r in rs if r['role'] == role]
+                if br:
+                    blocks.append(dict(_fstat(br), label=dict(ROLE_LABELS).get(role, role or '（代表・分担なし）'),
+                                       groups=groups(br)))
+        else:
+            blocks.append(dict(_fstat(rs), label=None, groups=[dict(_fstat(rs), label=None, rows=rs)]))
+        out.append(dict(_fstat(rs), key=f['key'], label=f['label'], blocks=blocks))
+    return out
+
+
+def fund_line(x, persons):
+    return '%d件%s　合計 %s円' % (x['count'], '（%d人）' % x['persons'] if persons else '', '{:,}'.format(int(x['total'])))
+
+
+# ────────────────────────────────────────────
 # サンキー図のデータ
 # ────────────────────────────────────────────
 
@@ -659,16 +1066,18 @@ def index():
     """画面（ログイン必須．関門は require_login）"""
     u = current_user()
     return render_template('e_trajectory/index.html', user_name=u.get('full_name') or '',
-                           can_edit=can_edit(), is_admin=is_admin())
+                           can_edit=can_edit(), is_admin=is_admin(),
+                           funds_from=FUNDS_DEFAULT_FROM, funds_to=FUNDS_DEFAULT_TO)
 
 
 @e_trajectory_bp.route('/chart/<int:cid>')
 def chart_page(cid):
     """図の単独ページ（ログイン必須）"""
+    embed = request.args.get('embed') == '1'   # ?embed=1：ダッシュボードのカードに埋め込む表示（枠とボタンを外す）
     c = load_chart(cid)
     if not c or not can_view(c['access_policy'], c['group_ids']):
-        return render_template('e_trajectory/chart.html', chart=None), 404
-    return render_template('e_trajectory/chart.html', chart=chart_public(c, with_acl=False))
+        return render_template('e_trajectory/chart.html', chart=None, embed=embed), 404
+    return render_template('e_trajectory/chart.html', chart=chart_public(c, with_acl=False), embed=embed)
 
 
 @e_trajectory_bp.route('/display')
@@ -676,6 +1085,19 @@ def display_page():
     """表示の単独ページ（?charts=1:t,2:b&order=asc|desc&scale=common|each&from=&to=．ログイン必須）．
     図ごとの公開範囲は /api/chart/<id> がそのつど確かめる"""
     return render_template('e_trajectory/display.html')
+
+
+@e_trajectory_bp.route('/funds')
+def funds_page():
+    """外部資金とりまとめの単独ページ（?from=&to=&embed=1&sankey=1．空は −∞〜＋∞，年度の指定が無ければ初期値の範囲．
+    sankey=1 で層状のサンキー図を表の上に出す．ログイン必須）．キターレ_管理運営のカードからも埋め込む"""
+    embed = request.args.get('embed') == '1'
+    if not any(k in request.args for k in ('from', 'to', 'year')):
+        y_from, y_to = FUNDS_DEFAULT_FROM, FUNDS_DEFAULT_TO     # 年度の指定が無いときは初期値の範囲
+    else:
+        y_from, y_to = _funds_range_args(request.args)
+    sankey = request.args.get('sankey') == '1'
+    return render_template('e_trajectory/funds.html', y_from=y_from, y_to=y_to, embed=embed, sankey=sankey)
 
 
 @e_trajectory_bp.route('/return_to_fujin')
@@ -746,8 +1168,14 @@ def api_project(pid):
             d = jrow(r)
             d['sort_order'] = order_str(r['sort_order'])
             srcs.append(d)
+        funds = []
+        for r in q("SELECT * FROM e_trajectory_funds WHERE project_id = %s ORDER BY fiscal_year, sort_order, id", (pid,)):
+            funds.append({'fiscal_year': r['fiscal_year'], 'series': series_conf(r['series'] or '')['label'],
+                          'key': r['source_key'], 'role': r['role'] or '', 'affiliation': r['affiliation'] or '',
+                          'person': r['person'] or '', 'partner': r['partner'] or r['program'] or '',
+                          'expense': jv(r['expense']), 'direct': jv(r['direct']), 'indirect': jv(r['indirect'])})
         return jsonify({'success': True, 'project': project_public(p), 'years': years,
-                        'executions': execs, 'sources': srcs})
+                        'executions': execs, 'sources': srcs, 'funds': funds})
     except Exception as e:
         logging.error("e_trajectory api_project: %s", e)
         return jsonify({'success': False, 'error': '事業を読めませんでした'}), 500
@@ -796,6 +1224,45 @@ def api_chart(cid):
     except Exception as e:
         logging.error("e_trajectory api_chart: %s", e)
         return jsonify({'success': False, 'error': '図を作れませんでした'}), 500
+
+
+def _summary_args(args):
+    y = args.get('year')
+    year = p_year(y) if y not in (None, '') else None
+    c = args.get('category')
+    category = p_text(c, 100) if c is not None else None
+    return year, category
+
+
+@e_trajectory_bp.route('/api/summary')
+def api_summary():
+    """とりまとめ（?year=&category=．category は * ですべて，空で区分なし）"""
+    try:
+        year, category = _summary_args(request.args)
+        s = build_summary(year, category)
+        s['success'] = True
+        return jsonify(s)
+    except ValueError as e:
+        return jsonify({'success': False, 'error': str(e)}), 400
+    except Exception as e:
+        logging.error("e_trajectory api_summary: %s", e)
+        return jsonify({'success': False, 'error': 'とりまとめを作れませんでした'}), 500
+
+
+@e_trajectory_bp.route('/api/funds')
+def api_funds():
+    """外部資金とりまとめ（?from=&to=．空は −∞〜＋∞）．年度ごとの blocks に rows（並び順）と sections（入れ子）"""
+    try:
+        y_from, y_to = _funds_range_args(request.args)
+        d = build_funds(y_from, y_to)
+        d['success'] = True
+        d['can_edit'] = can_edit()
+        return jsonify(d)
+    except ValueError as e:
+        return jsonify({'success': False, 'error': str(e)}), 400
+    except Exception as e:
+        logging.error("e_trajectory api_funds: %s", e)
+        return jsonify({'success': False, 'error': '外部資金とりまとめを作れませんでした'}), 500
 
 
 # ────────────────────────────────────────────
@@ -866,10 +1333,11 @@ def api_project_delete(pid):
             if not before:
                 return jsonify({'success': False, 'error': '事業が見つかりません'}), 404
             for t in ('e_trajectory_years', 'e_trajectory_executions', 'e_trajectory_sources',
-                      'e_trajectory_project_groups', 'e_trajectory_chart_nodes'):
+                      'e_trajectory_project_groups', 'e_trajectory_chart_nodes', 'e_trajectory_summary_orders'):
                 cur.execute("DELETE FROM %s WHERE project_id = %%s" % t, (pid,))
             cur.execute("UPDATE e_trajectory_chart_nodes SET parent_project_id = NULL WHERE parent_project_id = %s",
                         (pid,))
+            cur.execute("UPDATE e_trajectory_funds SET project_id = NULL WHERE project_id = %s", (pid,))
             cur.execute("DELETE FROM e_trajectory_projects WHERE id = %s", (pid,))
             hist(cur, 'project', pid, 'delete', before, None)
         return jsonify({'success': True})
@@ -1214,6 +1682,109 @@ def api_chart_delete(cid):
         return jsonify({'success': False, 'error': '削除できませんでした'}), 500
 
 
+@e_trajectory_bp.route('/api/summary/arrange', methods=['POST'])
+def api_summary_arrange():
+    """
+    とりまとめの表示順位数を保存する．{fiscal_year, category, items: [{project_id, sort_order}]}
+    その「年度×区分」の並びを丸ごと入れ替える．reset が真なら消して台帳の順位数に戻す．
+    """
+    deny = editor_required_json()
+    if deny:
+        return deny
+    try:
+        d = request.get_json(silent=True) or {}
+        year = p_year(d.get('fiscal_year'))
+        if not isinstance(d.get('category'), str):
+            raise ValueError('区分を指定してください')
+        category = p_text(d.get('category'), 100)
+        reset = bool(d.get('reset'))
+        items, seen = [], set()
+        for x in (d.get('items') or []):
+            pid = int(x.get('project_id'))
+            if pid in seen:
+                continue
+            seen.add(pid)
+            items.append((pid, p_order(x.get('sort_order'))))
+        now, uid = get_jst_now(), current_user_id()
+
+        def snap(cur):
+            cur.execute("SELECT project_id, sort_order FROM e_trajectory_summary_orders "
+                        "WHERE fiscal_year = %s AND category = %s ORDER BY sort_order, project_id", (year, category))
+            return [[r['project_id'], order_str(r['sort_order'])] for r in cur.fetchall()]
+
+        with Tx() as cur:
+            before = snap(cur)
+            cur.execute("DELETE FROM e_trajectory_summary_orders WHERE fiscal_year = %s AND category = %s",
+                        (year, category))
+            if not reset:
+                for pid, so in items:
+                    cur.execute("INSERT INTO e_trajectory_summary_orders (fiscal_year, category, project_id, sort_order, "
+                                "updated_by, updated_at) SELECT %s, %s, id, %s, %s, %s FROM e_trajectory_projects WHERE id = %s",
+                                (year, category, so, uid, now, pid))
+            after = snap(cur)
+            hist(cur, 'summary', year, 'delete' if reset else 'update',
+                 {'fiscal_year': year, 'category': category, 'orders': json.dumps(before, ensure_ascii=False)},
+                 {'fiscal_year': year, 'category': category, 'orders': json.dumps(after, ensure_ascii=False)})
+        return jsonify({'success': True, 'saved': len(after)})
+    except (ValueError, TypeError) as e:
+        return jsonify({'success': False, 'error': str(e)}), 400
+    except Exception as e:
+        logging.error("e_trajectory api_summary_arrange: %s", e)
+        return jsonify({'success': False, 'error': '保存できませんでした：%s' % getattr(e, 'msg', e)}), 500
+
+
+@e_trajectory_bp.route('/api/funds/arrange', methods=['POST'])
+def api_funds_arrange():
+    """外部資金とりまとめの表示順位数を保存する（変えられるのは表示順位数だけ）．{items: [{id, sort_order}]}"""
+    deny = editor_required_json()
+    if deny:
+        return deny
+    try:
+        items, seen = [], set()
+        for x in ((request.get_json(silent=True) or {}).get('items') or []):
+            fid = int(x.get('id'))
+            if fid not in seen:
+                seen.add(fid)
+                items.append((fid, p_order(x.get('sort_order'))))
+        now, uid = get_jst_now(), current_user_id()
+        n = 0
+        with Tx() as cur:
+            for fid, so in items:
+                cur.execute("SELECT * FROM e_trajectory_funds WHERE id = %s", (fid,))
+                before = cur.fetchone()
+                if not before or Decimal(str(before['sort_order'])) == so:
+                    continue
+                cur.execute("UPDATE e_trajectory_funds SET sort_order = %s, updated_by = %s, updated_at = %s WHERE id = %s",
+                            (so, uid, now, fid))
+                cur.execute("SELECT * FROM e_trajectory_funds WHERE id = %s", (fid,))
+                hist(cur, 'fund', fid, 'update', before, cur.fetchone())
+                n += 1
+        return jsonify({'success': True, 'saved': n})
+    except (ValueError, TypeError) as e:
+        return jsonify({'success': False, 'error': str(e)}), 400
+    except Exception as e:
+        logging.error("e_trajectory api_funds_arrange: %s", e)
+        return jsonify({'success': False, 'error': '保存できませんでした：%s' % getattr(e, 'msg', e)}), 500
+
+
+@e_trajectory_bp.route('/api/funds/import', methods=['POST'])
+def api_funds_import():
+    """公式テーブル（T_06_03・T_06_04）から外部資金台帳に取り込む．{dry_run}"""
+    deny = editor_required_json()
+    if deny:
+        return deny
+    try:
+        report = run_funds_import(bool((request.get_json(silent=True) or {}).get('dry_run')))
+        return jsonify({'success': True, 'dry_run': False, 'report': report})
+    except _DryRun as dr:
+        return jsonify({'success': True, 'dry_run': True, 'report': dr.report})
+    except ValueError as e:
+        return jsonify({'success': False, 'error': str(e)}), 400
+    except Exception as e:
+        logging.error("e_trajectory api_funds_import: %s", e)
+        return jsonify({'success': False, 'error': '取り込めませんでした：%s' % getattr(e, 'msg', e)}), 500
+
+
 # ────────────────────────────────────────────
 # データダウンロード／アップロード（JSON）
 # ────────────────────────────────────────────
@@ -1227,8 +1798,8 @@ def api_chart_delete(cid):
 SNAPSHOT_FORMAT = 'e_trajectory_snapshot'
 # 旧名 Bトラ（b_trajectory）のデータダウンロードも同じ中身なので読める（Bトラ→Eトラの引っ越し用）
 SNAPSHOT_FORMATS_READABLE = ('e_trajectory_snapshot', 'b_trajectory_snapshot')
-SNAPSHOT_VERSION = 2          # 2：図に積み方（stack）を足した
-SNAPSHOT_READABLE = (1, 2)    # 1 は積み方を持たない（吊り下げとして読む）
+SNAPSHOT_VERSION = 6          # 2：図に積み方（stack）．3：とりまとめの並び（summary_orders）．6：外部資金台帳（funds）
+SNAPSHOT_READABLE = (1, 2, 3, 4, 5, 6)  # 1 は積み方を持たない（吊り下げとして読む）．持たない部分は空として読む（4・5 は試作版）
 
 
 def _ts(v):
@@ -1301,12 +1872,30 @@ def export_snapshot():
                        'parent_project_id': n['parent_project_id']} for n in nodes.get(c['id'], [])]
         charts.append(d)
 
+    pidset = {p['id'] for p in projects}
+    summary_orders = [dict({'fiscal_year': r['fiscal_year'], 'category': r['category'], 'project_id': r['project_id'],
+                            'sort_order': order_str(r['sort_order'])}, **_stamp(r, created=False))
+                      for r in q("SELECT * FROM e_trajectory_summary_orders "
+                                 "ORDER BY fiscal_year, category, sort_order, project_id")
+                      if r['project_id'] in pidset]
+
+    funds = []
+    for r in q("SELECT * FROM e_trajectory_funds ORDER BY source_table, fiscal_year, sort_order, id"):
+        d = {k: r[k] for k in FUND_COLS if k not in ('created_by', 'created_at', 'updated_by', 'updated_at')}
+        d['sort_order'] = order_str(r['sort_order'])
+        d['project_id'] = r['project_id'] if r['project_id'] in pidset else None
+        d.update(_stamp(r))
+        funds.append(d)
+
     return {'format': SNAPSHOT_FORMAT, 'version': SNAPSHOT_VERSION, 'exported_at': fmt_datetime(get_jst_now()),
-            'counts': _snapshot_counts(projects, charts), 'projects': projects, 'charts': charts}
+            'counts': _snapshot_counts(projects, charts, summary_orders, funds), 'projects': projects, 'charts': charts,
+            'summary_orders': summary_orders, 'funds': funds}
 
 
-def _snapshot_counts(projects, charts):
+def _snapshot_counts(projects, charts, summary_orders=(), funds=()):
     return {'projects': len(projects),
+            'summary_orders': len(summary_orders),
+            'funds': len(funds),
             'years': sum(len(p.get('years') or []) for p in projects),
             'executions': sum(len(p.get('executions') or []) for p in projects),
             'sources': sum(len(p.get('sources') or []) for p in projects),
@@ -1423,7 +2012,7 @@ def _parse_snapshot(data, gname, messages):
     if not isinstance(projects, list) or not isinstance(charts, list):
         raise ValueError('"projects" と "charts" の配列が要ります')
     rows = {k: [] for k in ('projects', 'project_groups', 'years', 'executions', 'sources',
-                            'charts', 'chart_groups', 'nodes')}
+                            'charts', 'chart_groups', 'nodes', 'summary_orders', 'funds')}
     seen = {k: set() for k in rows}
 
     def uniq(kind, key, what):
@@ -1547,8 +2136,62 @@ def _parse_snapshot(data, gname, messages):
                                       'parent_project_id': pp})
         except (ValueError, TypeError, AttributeError) as e:
             raise ValueError('%s：%s' % (label, e))
+
+    orders = data.get('summary_orders')
+    if orders is None:
+        orders = []          # 版 1・2 はとりまとめの並びを持たない
+    if not isinstance(orders, list):
+        raise ValueError('"summary_orders" は配列で書いてください')
+    for i, o in enumerate(orders, 1):
+        try:
+            if not isinstance(o, dict):
+                raise ValueError('正しくありません')
+            fy = r_year(o.get('fiscal_year'))
+            cat = r_str(o.get('category'), '区分', 100, nullable=False)
+            opid = r_id(o.get('project_id'), '事業')
+            if opid not in pids:
+                raise ValueError('事業（id %d）がスナップショットにありません' % opid)
+            uniq('summary_orders', (fy, cat, opid), '並び（%d年度・%s・事業 id %d）' % (fy, cat, opid))
+            rows['summary_orders'].append(dict({
+                'fiscal_year': fy, 'category': cat, 'project_id': opid,
+                'sort_order': r_order(o.get('sort_order', 0), 'とりまとめ')},
+                **r_stamp(o, 'とりまとめ', created=False)))
+        except (ValueError, TypeError, AttributeError) as e:
+            raise ValueError('とりまとめの並び %d件目：%s' % (i, e))
+
+    funds = data.get('funds')
+    if funds is None:
+        funds = []           # 版 5 までは外部資金台帳を持たない
+    if not isinstance(funds, list):
+        raise ValueError('"funds" は配列で書いてください')
+    for i, o in enumerate(funds, 1):
+        try:
+            if not isinstance(o, dict):
+                raise ValueError('正しくありません')
+            fid = r_id(o.get('id'), '外部資金')
+            uniq('funds', fid, '外部資金の id')
+            st = r_str(o.get('source_table'), '取り込み元', 100, nullable=False)
+            sk = r_str(o.get('source_key'), '整理番号', 100, nullable=False)
+            uniq('funds', (st, sk), '外部資金（%s・%s）' % (st, sk))
+            row = {'id': fid, 'source_table': st, 'source_key': sk, 'fiscal_year': r_year(o.get('fiscal_year')),
+                   'sort_order': r_order(o.get('sort_order', 0), '外部資金'),
+                   'expense': r_amount(o.get('expense'), '経費'), 'direct': r_amount(o.get('direct'), '直接経費'),
+                   'indirect': r_amount(o.get('indirect'), '間接経費'), 'note': r_str(o.get('note'), '備考')}
+            for k, lim in FUND_TEXT_LIMITS.items():
+                row[k] = r_str(o.get(k), k, lim, nullable=False) if o.get(k) is not None else ''
+            pp = o.get('project_id')
+            row['project_id'] = r_id(pp, '外部資金の事業') if pp is not None else None
+            if row['project_id'] is not None and row['project_id'] not in pids:
+                row['project_id'] = None
+            rows['funds'].append(dict(row, **r_stamp(o, '外部資金')))
+        except (ValueError, TypeError, AttributeError) as e:
+            raise ValueError('外部資金 %d件目：%s' % (i, e))
     return rows
 
+
+FUND_COLS = ('id', 'source_table', 'source_key', 'fiscal_year', 'series', 'sort_order', 'role', 'affiliation', 'person',
+             'program', 'kind', 'partner', 'title', 'expense', 'direct', 'indirect', 'note', 'project_id',
+             'created_by', 'created_at', 'updated_by', 'updated_at')
 
 # 置き換えで中身を入れ直すテーブル（消すのはこの逆順）
 RESTORE_TABLES = [
@@ -1569,6 +2212,9 @@ RESTORE_TABLES = [
       'created_by', 'created_at', 'updated_by', 'updated_at')),
     ('chart_groups', 'e_trajectory_chart_groups', ('chart_id', 'group_id')),
     ('nodes', 'e_trajectory_chart_nodes', ('id', 'chart_id', 'project_id', 'sort_order', 'parent_project_id')),
+    ('summary_orders', 'e_trajectory_summary_orders',
+     ('fiscal_year', 'category', 'project_id', 'sort_order', 'updated_by', 'updated_at')),
+    ('funds', 'e_trajectory_funds', FUND_COLS),
 ]
 
 
@@ -1585,7 +2231,8 @@ def run_restore(data, dry_run):
     report = {'mode': 'restore', 'before': current['counts'],
               'after': {'projects': len(rows['projects']), 'years': len(rows['years']),
                         'executions': len(rows['executions']), 'sources': len(rows['sources']),
-                        'charts': len(rows['charts']), 'nodes': len(rows['nodes'])},
+                        'charts': len(rows['charts']), 'nodes': len(rows['nodes']),
+                        'summary_orders': len(rows['summary_orders']), 'funds': len(rows['funds'])},
               'snapshot_exported_at': data.get('exported_at') or '', 'messages': messages}
     with Tx() as cur:
         for key, table, cols in reversed(RESTORE_TABLES):
@@ -1616,6 +2263,12 @@ def run_import(data, dry_run):
     if data.get('charts'):
         report['messages'].append('図の定義（%d件）は足し込みでは取り込みません．図も戻すときは「置き換え」を使ってください'
                                   % len(data['charts']))
+    if data.get('funds'):
+        report['messages'].append('外部資金台帳（%d件）は足し込みでは取り込みません．公式テーブルからの取り込みか「置き換え」を使ってください'
+                                  % len(data['funds']))
+    if data.get('summary_orders'):
+        report['messages'].append('とりまとめの並び（%d件）は足し込みでは取り込みません．戻すときは「置き換え」を使ってください'
+                                  % len(data['summary_orders']))
     now, uid = get_jst_now(), current_user_id()
     ledger_keys = ('code', 'name', 'category', 'note', 'sort_order', 'access_policy')
     with Tx() as cur:
@@ -1816,6 +2469,15 @@ def text_index():
         u = url_for('e_trajectory.text_project', pid=p['id'])
         parts.append('<li>%s <a href="%s">%s</a>（%s）</li>' % (escape(order_str(p['sort_order'])), escape(u),
                                                               escape(p['name']), escape(u)))
+    parts.append('</ul><h2>外部資金とりまとめ</h2><ul><li><a href="%s">すべての年度</a></li>'
+                 % escape(url_for('e_trajectory.text_funds')))
+    for y in funds_years():
+        u = url_for('e_trajectory.text_funds', year=y)
+        parts.append('<li><a href="%s">%d年度</a>（%s）</li>' % (escape(u), y, escape(u)))
+    parts.append('</ul><h2>とりまとめ（年度ごと，すべての区分）</h2><ul>')
+    for y in build_summary()['years']:
+        u = url_for('e_trajectory.text_summary', year=y, category=ALL_CATEGORIES)
+        parts.append('<li><a href="%s">%d年度</a>（%s）</li>' % (escape(u), y, escape(u)))
     parts.append('</ul><h2>サンキー図（%d件）</h2><ul>' % len(cs))
     for c in cs:
         u = url_for('e_trajectory.text_chart', cid=c['id'])
@@ -1895,3 +2557,68 @@ def text_chart(cid):
     if d['hidden']:
         parts.append('<p>閲覧の範囲外の事業が %d 件あり，図から外しています．</p>' % d['hidden'])
     return _page('Eトラ 図：%s' % c['title'], parts)
+
+
+@e_trajectory_bp.route('/text/summary')
+def text_summary():
+    try:
+        year, category = _summary_args(request.args)
+    except ValueError:
+        year, category = None, None
+    sm = build_summary(year, category)
+    parts = ['<p>%d年度・%s．その年度に年度の値・執行額・情報源のどれかがある事業を，表示順位数の順に並べる．'
+             '金額の単位は円．空欄は値が未登録．</p>' % (sm['year'], escape(sm['category_label']))]
+    other = ' '.join('<a href="%s">%s</a>' % (
+        escape(url_for('e_trajectory.text_summary', year=sm['year'], category=c['key'])), escape(c['label']))
+        for c in sm['categories'])
+    parts.append('<p>区分：%s</p>' % other)
+    head = ['表示順位数', '事業', '区分', '経費', '予算', '決算', '執行額（件）', '情報源（件）']
+    h = ''.join('<th>%s</th>' % escape(x) for x in head)
+    b = ''
+    for r in sm['rows']:
+        u = url_for('e_trajectory.text_project', pid=r['id'])
+        b += ('<tr><td class="n">%s</td><td><a href="%s">%s</a></td><td>%s</td><td class="n">%s</td>'
+              '<td class="n">%s</td><td class="n">%s</td><td class="n">%d</td><td class="n">%d</td></tr>') % (
+            escape(r['order']), escape(u), escape(r['name']), escape(r['category']), escape(_money(r['expense'])),
+            escape(_money(r['budget'])), escape(_money(r['settlement'])), r['executions'], r['sources'])
+    t = sm['totals']
+    b += ('<tr><td></td><td>合計（%d件）</td><td></td><td class="n">%s</td><td class="n">%s</td><td class="n">%s</td>'
+          '<td></td><td></td></tr>') % (len(sm['rows']), escape(_money(t['expense'])), escape(_money(t['budget'])),
+                                         escape(_money(t['settlement'])))
+    parts.append('<table><tr>%s</tr>%s</table>' % (h, b))
+    return _page('Eトラ とりまとめ：%d年度・%s' % (sm['year'], sm['category_label']), parts)
+
+
+@e_trajectory_bp.route('/text/funds')
+def text_funds():
+    """?from=&to=（空は −∞〜＋∞．?year= も読む）"""
+    d = build_funds(*_funds_range_args(request.args))
+    parts = ['<p>%s の外部資金（ANNUAL REPORT 第8章に準じる）．元は Eトラの外部資金台帳で，公式テーブル %s から取り込んだもの．'
+             '年度ごとに，並びは表示順位数の順．金額の単位は円．</p>' % (escape(funds_range_label(d)), escape('・'.join(d['sources'])))]
+    if not d['blocks']:
+        parts.append('<p>この範囲の外部資金はありません．</p>')
+    for blk in d['blocks']:
+        parts.append('<h1>%d年度</h1>' % blk['year'])
+        for sec in blk['sections']:
+            f = series_conf(sec['key'])
+            parts.append('<h2>%s</h2><p>%s</p>' % (escape(sec['label']), escape(fund_line(sec, f['persons']))))
+            for b in sec['blocks']:
+                if b['label']:
+                    parts.append('<h3>%s</h3><p>%s</p>' % (escape(b['label']), escape(fund_line(b, f['persons']))))
+                for g in b['groups']:
+                    if g['label']:
+                        parts.append('<h4>%s</h4><p>%s</p>' % (escape(g['label']), escape(fund_line(g, f['persons']))))
+                    head = ''.join('<th>%s</th>' % escape(x) for x in
+                                   ['', '教員名', f['col2_label'], '%d年度%s' % (blk['year'], f['amount_label']),
+                                    f['title_label'], '整理番号'])
+                    body = ''
+                    for n, r in enumerate(g['rows'], 1):
+                        t = escape(r['title'])
+                        if r['project_id']:
+                            t = '<a href="%s">%s</a>' % (escape(url_for('e_trajectory.text_project', pid=r['project_id'])), t)
+                        body += ('<tr><td class="n">%d</td><td>%s</td><td>%s</td><td class="n">%s円</td><td>%s</td><td>%s</td></tr>'
+                                 % (n, escape(r['person']), escape(r['col2']), escape(_money(r['amount'])), t, escape(r['key'])))
+                    parts.append('<table><tr>%s</tr>%s</table>' % (head, body))
+            if f['note']:
+                parts.append('<p>%s</p>' % escape(f['note']))
+    return _page('Eトラ 外部資金とりまとめ：%s' % funds_range_label(d), parts)

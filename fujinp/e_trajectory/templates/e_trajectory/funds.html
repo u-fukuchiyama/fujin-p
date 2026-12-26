@@ -1,0 +1,100 @@
+{# SPDX-FileCopyrightText: 2024-2026 Toyoaki Nishida / SPDX-License-Identifier: AGPL-3.0-or-later / This file is part of FUJIN-P. Source: https://github.com/u-fukuchiyama/fujin-p #}
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>外部資金とりまとめ - Eトラ</title>
+  <style>
+    body { font-family: -apple-system, "Hiragino Sans", "Meiryo", sans-serif; margin: 0; background: #f6f7fb; color: #222; }
+    .wrap { max-width: 1200px; margin: 0 auto; padding: 16px; }
+    .bar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
+    .btn { display: inline-block; padding: 6px 12px; border-radius: 6px; border: 1px solid #ccd; background: #fff;
+           color: #224; text-decoration: none; font-size: 13px; cursor: pointer; }
+    .btn.fujin { background: #c62828; color: #fff; border-color: #c62828; }
+    .card { background: #fff; border-radius: 10px; padding: 16px; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+    h1 { font-size: 20px; margin: 4px 0 6px; }
+    .note { color: #777; font-size: 12px; }
+    input { border: 1px solid #c9cddb; border-radius: 5px; padding: 4px 6px; font-size: 13px; }
+    body.embed { background: #fff; }
+    body.embed .wrap { max-width: none; padding: 0; }
+    body.embed .card { box-shadow: none; border-radius: 0; padding: 4px; }
+  </style>
+</head>
+<body{% if embed %} class="embed"{% endif %}>
+<div class="wrap">
+  {% if not embed %}
+  <div class="bar">
+    <a class="btn" href="{{ url_for('e_trajectory.index') }}">🧭 トップ</a>
+    <a class="btn fujin" href="{{ url_for('e_trajectory.return_to_fujin') }}">FUJIN-P</a>
+    <input type="number" id="from" placeholder="初めの年度" style="width:110px"> 〜
+    <input type="number" id="to" placeholder="終わりの年度" style="width:110px">
+    <button class="btn" id="show" type="button">表示</button>
+    <button class="btn" id="sankeyBtn" type="button">サンキー図</button>
+    <a class="btn" id="text" href="#">テキスト版</a>
+    <a class="btn" id="api" href="#">API（JSON）</a>
+  </div>
+  {% endif %}
+  <div class="card">
+    {% if not embed %}<h1 id="title">外部資金とりまとめ</h1>{% endif %}
+    <div id="chartWrap" style="display:none;margin-bottom:12px">
+      {% if not embed %}<div class="bar"><strong style="flex:1">層状のサンキー図（年度×種別）</strong>
+        <button class="btn" id="svgBtn" type="button">SVG で保存</button></div>{% endif %}
+      <div id="chart" style="overflow-x:auto"></div>
+      <p class="note">帯は種別，横軸は年度．値は表と同じ金額（科研費は直接経費，ほかは受入額）．</p>
+    </div>
+    <div id="funds">読み込み中…</div>
+    {% if not embed %}<p class="note" id="meta"></p>{% endif %}
+  </div>
+</div>
+<script>
+{% include 'e_trajectory/_sankey.html' %}
+{% include 'e_trajectory/_funds.html' %}
+var BASE = "{{ url_for('e_trajectory.index') }}";
+var Y_FROM = {{ (y_from or '') | tojson }}, Y_TO = {{ (y_to or '') | tojson }};
+var EMBED = {{ 'true' if embed else 'false' }};
+var SANKEY = {{ 'true' if sankey else 'false' }};
+{% raw %}
+(function () {
+  FUNDS.css();
+  var el = document.getElementById('funds');
+  var chartWrap = document.getElementById('chartWrap'), chart = document.getElementById('chart'), DATA = null;
+  function qs(f, t) { return 'from=' + (f || '') + '&to=' + (t || '') + (SANKEY ? '&sankey=1' : ''); }
+  function draw() {
+    if (!SANKEY || !DATA) { chartWrap.style.display = 'none'; return; }
+    chartWrap.style.display = '';
+    BTS.render(chart, FUNDS.streamData(DATA));
+    if (EMBED) { var s = chart.querySelector('svg'); if (s) { s.removeAttribute('height'); s.style.width = '100%'; s.style.height = 'auto'; } }
+  }
+  function load(f, t) {
+    fetch(BASE + 'api/funds?' + qs(f, t), { credentials: 'same-origin' }).then(function (r) { return r.json(); }).then(function (d) {
+      if (!d.success) { el.textContent = d.error || '読めませんでした'; return; }
+      DATA = d;
+      FUNDS.render(el, d, { base: BASE, target: EMBED ? '_top' : '' });
+      draw();
+      if (EMBED) return;
+      document.getElementById('title').textContent = '外部資金とりまとめ（' + FUNDS.rangeLabel(d) + '）';
+      document.getElementById('from').value = d.from == null ? '' : d.from;
+      document.getElementById('to').value = d.to == null ? '' : d.to;
+      document.getElementById('text').href = BASE + 'text/funds?' + qs(d.from, d.to);
+      document.getElementById('api').href = BASE + 'api/funds?' + qs(d.from, d.to);
+      document.getElementById('meta').textContent = 'Eトラの外部資金台帳から（取り込み元：' + d.sources.join('・') + '）．単位は円．台帳にある年度：' +
+        (d.all_years.length ? d.all_years[0] + '〜' + d.all_years[d.all_years.length - 1] + '年度' : 'なし') + '．空欄の年度は限りなしと読みます．';
+      history.replaceState(null, '', BASE + 'funds?' + qs(d.from, d.to));
+    }).catch(function () { el.textContent = '読めませんでした'; });
+  }
+  if (!EMBED) {
+    var go = function () { load(document.getElementById('from').value, document.getElementById('to').value); };
+    document.getElementById('show').addEventListener('click', go);
+    document.getElementById('sankeyBtn').addEventListener('click', function () { SANKEY = true; go(); });
+    document.getElementById('svgBtn').addEventListener('click', function () {
+      BTS.downloadSvg(chart, 'e_trajectory_funds_' + (DATA && DATA.from != null ? DATA.from : '') + '-' + (DATA && DATA.to != null ? DATA.to : ''));
+    });
+    ['from', 'to'].forEach(function (k) { document.getElementById(k).addEventListener('keydown', function (e) { if (e.key === 'Enter') go(); }); });
+  }
+  load(Y_FROM, Y_TO);
+})();
+{% endraw %}
+</script>
+</body>
+</html>

@@ -1,0 +1,158 @@
+{# SPDX-FileCopyrightText: 2024-2026 Toyoaki Nishida / SPDX-License-Identifier: AGPL-3.0-or-later / This file is part of FUJIN-P. Source: https://github.com/u-fukuchiyama/fujin-p #}
+{# 外部資金とりまとめの描画（index.html と funds.html の <script> の中に include する）．/api/funds の応答から ANNUAL REPORT 第8章に準じた表を組む #}
+{% raw %}
+var FUNDS = (function () {
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+  function money(v) { return (v == null || v === '') ? '' : Number(v).toLocaleString('ja-JP'); }
+  function stat(rs) {
+    var who = {}, t = 0;
+    rs.forEach(function (r) { who[r.person] = 1; t += Number(r.amount || 0); });
+    return { count: rs.length, persons: Object.keys(who).length, total: t };
+  }
+  function line(x, persons) {
+    return x.count + '件' + (persons ? '（' + x.persons + '人）' : '') + '　合計 ' + money(x.total) + '円';
+  }
+  function byOrder(a, b) {
+    return (Number(a.order) - Number(b.order)) || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0) || (a.id - b.id);
+  }
+  // 系列 → （代表／分担 → 所属）→ 行．サーバの fund_sections と同じ組み方（並べ替えをその場で見せるため画面でも組む）
+  function sections(d) {
+    var by = {};
+    d.series.forEach(function (f) { by[f.key] = []; });
+    d.rows.slice().sort(byOrder).forEach(function (r) { if (by[r.series]) by[r.series].push(r); });
+    function groups(rs) {
+      var gs = [], idx = {};
+      rs.forEach(function (r) {
+        var a = r.affiliation || '（所属なし）';
+        if (!(a in idx)) { idx[a] = gs.length; gs.push({ label: a, rows: [] }); }
+        gs[idx[a]].rows.push(r);
+      });
+      return gs.map(function (g) { return Object.assign(stat(g.rows), g); });
+    }
+    var roleLabel = { '代表': '研究代表者', '分担': '研究分担者' };
+    return d.series.filter(function (f) { return by[f.key].length; }).map(function (f) {
+      var rs = by[f.key], blocks = [];
+      if (f.split) {
+        var roles = ['代表', '分担'];
+        rs.forEach(function (r) { if (roles.indexOf(r.role) < 0) roles.push(r.role); });
+        roles.forEach(function (role) {
+          var br = rs.filter(function (r) { return r.role === role; });
+          if (br.length) blocks.push(Object.assign(stat(br), { label: roleLabel[role] || role || '（代表・分担なし）', groups: groups(br) }));
+        });
+      } else {
+        blocks.push(Object.assign(stat(rs), { label: null, groups: [Object.assign(stat(rs), { label: null, rows: rs })] }));
+      }
+      return Object.assign(stat(rs), { conf: f, key: f.key, label: f.label, blocks: blocks });
+    });
+  }
+  // d は /api/funds の応答（年度ごとの blocks）．opt.edit：表示順位数の入力欄を出す．opt.base：事業台帳へのリンクの基点
+  function render(el, d, opt) {
+    opt = opt || {};
+    if (!d.blocks.length) { el.innerHTML = '<p class="fd-empty">この範囲の外部資金はありません．</p>'; return; }
+    el.innerHTML = d.blocks.map(function (blk) {
+      return '<div class="fd-year">' + blk.year + '年度</div>' + renderYear(blk, opt);
+    }).join('');
+  }
+  function renderYear(d, opt) {
+    var h = '<div class="fd">';
+    sections(d).forEach(function (sec) {
+      var f = sec.conf;
+      h += '<div class="fd-band">' + esc(sec.label) + '</div>';
+      if (!f.split) h += '<div class="fd-line">' + esc(line(sec, f.persons)) + '</div>';
+      sec.blocks.forEach(function (b) {
+        if (b.label) h += '<div class="fd-block">' + esc(b.label) + '</div><div class="fd-line">' + esc(line(b, f.persons)) + '</div>';
+        b.groups.forEach(function (g) {
+          if (g.label) h += '<div class="fd-group">' + esc(g.label) + '<span class="fd-gline">' + esc(line(g, f.persons)) + '</span></div>';
+          h += '<table class="fd-table"><tr>' + (opt.edit ? '<th class="fd-ord">表示順位数</th>' : '') +
+            '<th class="fd-no"></th><th class="fd-who">教員名</th><th class="fd-c2">' + esc(f.col2_label) + '</th><th class="fd-amt">' +
+            d.year + '年度' + esc(f.amount_label) + '</th><th>' + esc(f.title_label) + '</th></tr>';
+          g.rows.forEach(function (r, i) {
+            var t = esc(r.title);
+            if (opt.base && r.project_id) t = '<a href="' + opt.base + '#project=' + r.project_id + '" class="fd-link" data-id="' + r.project_id + '"' +
+              (opt.target ? ' target="' + opt.target + '"' : '') + '>' + t + '</a>';
+            h += '<tr>' + (opt.edit ? '<td class="fd-ord"><input type="text" class="order fdO" data-id="' + r.id + '" value="' + esc(r.order) + '"></td>' : '') +
+              '<td class="fd-no">' + (i + 1) + '</td><td>' + esc(r.person) + '</td><td>' + esc(r.col2) + '</td><td class="fd-amt">' +
+              money(r.amount) + '円</td><td>' + t + (opt.edit ? ' <span class="fd-key">' + esc(r.key) + '</span>' : '') + '</td></tr>';
+          });
+          h += '</table>';
+        });
+      });
+      if (f.note) h += '<div class="fd-note">' + esc(f.note) + '</div>';
+    });
+    return h + '</div>';
+  }
+  // 層状のサンキー図（BTS.renderStream）用のデータ：横軸は範囲の年度，帯は種別．値は表と同じ金額
+  // （科研費は直接経費，ほかは受入額）．その年度にその種別の行が無ければ空（帯をつながない），行があれば合計（0 もある）
+  function streamData(d) {
+    var keys = [], conf = {};
+    d.blocks.forEach(function (b) { b.series.forEach(function (f) { if (!(f.key in conf)) { conf[f.key] = f; keys.push(f.key); } }); });
+    var order = ['科研費', 'その他研究助成', '受託研究', '受託事業', '共同研究', '共同事業'];
+    keys.sort(function (a, b) {
+      var i = order.indexOf(a), j = order.indexOf(b);
+      return (i < 0 ? 99 : i) - (j < 0 ? 99 : j) || (a < b ? -1 : a > b ? 1 : 0);
+    });
+    var years = d.blocks.map(function (b) { return b.year; });
+    return { type: 'stream', title: '外部資金（' + rangeLabel(d) + '）', years: years, unit: '円', hidden: 0,
+             series: keys.map(function (k, i) {
+               return { project_id: 'fund:' + k, name: conf[k].label, values: d.blocks.map(function (b) {
+                 var rs = b.rows.filter(function (r) { return r.series === k; });
+                 return rs.length ? rs.reduce(function (s, r) { return s + Number(r.amount || 0); }, 0) : null;
+               }) };
+             }) };
+  }
+  function allRows(d) {
+    var out = [];
+    d.blocks.forEach(function (b) { b.rows.forEach(function (r) { out.push(r); }); });
+    return out;
+  }
+  function rangeLabel(d) {
+    if (d.from == null && d.to == null) return 'すべての年度';
+    return (d.from != null ? d.from + '年度' : '') + '〜' + (d.to != null ? d.to + '年度' : '');
+  }
+  // JSON で保存するときの形（画面と同じ入れ子と並び）
+  function toJson(d, site, base) {
+    return {
+      format: 'e_trajectory_funds', version: 2, year_from: d.from, year_to: d.to, years: d.years, unit: '円',
+      site: site + base, sources: d.sources,
+      blocks: d.blocks.map(function (blk) { return { fiscal_year: blk.year, sections: yearJson(blk, site, base) }; })
+    };
+  }
+  function yearJson(d, site, base) {
+    return sections(d).map(function (sec) {
+        var f = sec.conf;
+        return { label: sec.label, col2_label: f.col2_label, amount_label: d.year + '年度' + f.amount_label, title_label: f.title_label,
+                 note: f.note, count: sec.count, persons: f.persons ? sec.persons : null, total: sec.total,
+                 blocks: sec.blocks.map(function (b) {
+                   return { label: b.label, count: b.count, persons: f.persons ? b.persons : null, total: b.total,
+                            groups: b.groups.map(function (g) {
+                              return { label: g.label, count: g.count, persons: f.persons ? g.persons : null, total: g.total,
+                                       rows: g.rows.map(function (r, i) {
+                                         return { no: i + 1, order: r.order, key: r.key, source_table: r.source_table, person: r.person,
+                                                  role: r.role, affiliation: r.affiliation, col2: r.col2, amount: r.amount,
+                                                  expense: r.expense, direct: r.direct, indirect: r.indirect, title: r.title,
+                                                  project_id: r.project_id,
+                                                  ledger_url: r.project_id ? site + base + '#project=' + r.project_id : null };
+                                       }) };
+                            }) };
+                 }) };
+    });
+  }
+  var CSS = '.fd{font-size:14px}.fd-band{background:linear-gradient(135deg,#1e3c72,#2a5298);color:#fff;padding:8px 16px;margin:18px 0 8px;' +
+    'font-size:18px;font-weight:bold;border-left:6px solid #FFD700}.fd-block{font-weight:bold;font-size:16px;margin:12px 0 2px;color:#1e3c72}' +
+    '.fd-line{color:#334;margin:2px 0 6px}.fd-group{font-weight:bold;margin:10px 0 4px;padding-left:8px;border-left:4px solid #2a5298}' +
+    '.fd-gline{font-weight:normal;color:#556;margin-left:12px}.fd-table{border-collapse:collapse;width:100%;margin-bottom:6px}' +
+    '.fd-table th{background:#e8edf7;color:#1e3c72}.fd-table th,.fd-table td{border:1px solid #d5dcea;padding:4px 7px;font-size:13px;vertical-align:top}' +
+    '.fd-no{width:32px;text-align:right}.fd-who{width:120px}.fd-c2{width:210px}.fd-amt{width:130px;text-align:right;white-space:nowrap}' +
+    '.fd-ord{width:90px;text-align:right}.fd-key{color:#889;font-size:11px}.fd-note{color:#556;font-size:12px;margin:2px 0 10px}' +
+    '.fd-empty{color:#777}.fd-year{font-size:22px;font-weight:bold;color:#1e3c72;border-bottom:3px solid #1e3c72;' +
+    'margin:26px 0 4px;padding-bottom:2px}.fd-year:first-child{margin-top:4px}';
+  function css() {
+    if (document.getElementById('fd-css')) return;
+    var st = document.createElement('style'); st.id = 'fd-css'; st.textContent = CSS; document.head.appendChild(st);
+  }
+  return { render: render, sections: sections, toJson: toJson, css: css, line: line, money: money, esc: esc,
+           allRows: allRows, rangeLabel: rangeLabel, streamData: streamData };
+})();
+{% endraw %}
