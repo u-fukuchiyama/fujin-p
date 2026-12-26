@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>オフィスアワー管理 - 管理者ダッシュボード</title>
+    <style>
+        body {
+            font-family: 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'Meiryo', sans-serif;
+            margin: 0;
+            padding: 20px;
+            background-color: #f5f5f5;
+        }
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            background-color: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #333;
+            border-bottom: 3px solid #4CAF50;
+            padding-bottom: 10px;
+        }
+        .menu-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+            gap: 20px;
+            margin-top: 30px;
+        }
+        .menu-item {
+            background-color: #f9f9f9;
+            border: 2px solid #ddd;
+            border-radius: 8px;
+            padding: 25px;
+            text-align: center;
+            transition: all 0.3s;
+            text-decoration: none;
+            color: #333;
+            display: block;
+        }
+        .menu-item:hover {
+            background-color: #e8f5e9;
+            border-color: #4CAF50;
+            transform: translateY(-2px);
+            box-shadow: 0 4px 8px rgba(0,0,0,0.1);
+        }
+        .menu-item h3 {
+            margin: 0 0 10px 0;
+            color: #4CAF50;
+        }
+        .menu-item p {
+            margin: 0;
+            font-size: 14px;
+            color: #666;
+        }
+        .back-link {
+            display: inline-block;
+            margin-top: 20px;
+            color: #4CAF50;
+            text-decoration: none;
+        }
+        .back-link:hover {
+            text-decoration: underline;
+        }
+        .welcome {
+            background-color: #e8f5e9;
+            padding: 15px;
+            border-radius: 5px;
+            margin-bottom: 20px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="welcome">
+            <h2>ようこそ、{{ fullname }}さん</h2>
+            <p>オフィスアワー管理システム - 管理者機能</p>
+        </div>
+
+        <h1>管理者ダッシュボード</h1>
+
+        <div class="menu-grid">
+            <!-- 学期マスタ管理 -->
+            <a href="{{ url_for('office_hour_ms.manager_semester_list') }}" class="menu-item">
+                <h3>📅 学期マスタ管理</h3>
+                <p>学期の登録・編集・削除</p>
+            </a>
+
+            <!-- 時限マスタ管理 -->
+            <a href="{{ url_for('office_hour_ms.manager_period_list') }}" class="menu-item">
+                <h3>🕐 時限マスタ管理</h3>
+                <p>時限の登録・編集（年度別）</p>
+            </a>
+
+            <!-- 教員表示設定 -->
+            <a href="{{ url_for('office_hour_ms.manager_faculty_display_settings') }}" class="menu-item">
+                <h3>👁️ 教員表示設定</h3>
+                <p>教員の表示/非表示と表示順序の管理</p>
+            </a>
+
+            <!-- 教員オフィスアワー一覧 -->
+            <a href="{{ url_for('office_hour_ms.manager_faculty_list') }}" class="menu-item">
+                <h3>👥 教員オフィスアワー一覧</h3>
+                <p>全教員のオフィスアワー設定状況確認</p>
+            </a>
+        </div>
+
+        <a href="{{ url_for('office_hour_ms.return_to_fujin') }}" class="back-link">← FUJIN-Pダッシュボードに戻る</a>
+    </div>
+</body>
+</html>

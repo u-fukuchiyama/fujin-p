@@ -1,0 +1,349 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>教員表示設定管理</title>
+    <style>
+        body {
+            font-family: 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'Meiryo', sans-serif;
+            margin: 0;
+            padding: 20px;
+            background-color: #f5f5f5;
+        }
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            background-color: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #333;
+            border-bottom: 3px solid #4CAF50;
+            padding-bottom: 10px;
+        }
+        .semester-selector {
+            margin: 20px 0;
+            padding: 15px;
+            background-color: #f9f9f9;
+            border-radius: 5px;
+        }
+        .semester-selector label {
+            font-weight: bold;
+            margin-right: 10px;
+        }
+        .semester-selector select {
+            padding: 8px;
+            border: 1px solid #ddd;
+            border-radius: 5px;
+            font-size: 14px;
+        }
+        .info-box {
+            background-color: #fff3cd;
+            border-left: 4px solid #ffc107;
+            padding: 15px;
+            margin: 20px 0;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 20px;
+        }
+        th, td {
+            border: 1px solid #ddd;
+            padding: 12px;
+            text-align: left;
+        }
+        th {
+            background-color: #4CAF50;
+            color: white;
+            position: sticky;
+            top: 0;
+        }
+        tr:nth-child(even) {
+            background-color: #f9f9f9;
+        }
+        tr:hover {
+            background-color: #f5f5f5;
+        }
+        .hidden-row {
+            background-color: #ffebee !important;
+        }
+        .display-toggle {
+            width: 60px;
+            height: 30px;
+            cursor: pointer;
+        }
+        .order-input {
+            width: 80px;
+            padding: 5px;
+            border: 1px solid #ddd;
+            border-radius: 3px;
+            text-align: center;
+        }
+        .save-button {
+            background-color: #4CAF50;
+            color: white;
+            padding: 8px 15px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 14px;
+        }
+        .save-button:hover {
+            background-color: #45a049;
+        }
+        .save-all-button {
+            background-color: #2196F3;
+            color: white;
+            padding: 12px 30px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 16px;
+            margin: 20px 0;
+        }
+        .save-all-button:hover {
+            background-color: #0b7dda;
+        }
+        .back-link {
+            display: inline-block;
+            margin-top: 20px;
+            color: #4CAF50;
+            text-decoration: none;
+        }
+        .back-link:hover {
+            text-decoration: underline;
+        }
+        .flash-messages {
+            margin: 20px 0;
+        }
+        .flash-success {
+            background-color: #d4edda;
+            color: #155724;
+            padding: 10px;
+            border-radius: 5px;
+            border: 1px solid #c3e6cb;
+        }
+        .flash-error {
+            background-color: #f8d7da;
+            color: #721c24;
+            padding: 10px;
+            border-radius: 5px;
+            border: 1px solid #f5c6cb;
+        }
+        .status-badge {
+            padding: 3px 8px;
+            border-radius: 3px;
+            font-size: 12px;
+            font-weight: bold;
+        }
+        .status-visible {
+            background-color: #4CAF50;
+            color: white;
+        }
+        .status-hidden {
+            background-color: #f44336;
+            color: white;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>教員表示設定管理</h1>
+
+        {% with messages = get_flashed_messages(with_categories=true) %}
+            {% if messages %}
+                <div class="flash-messages">
+                    {% for category, message in messages %}
+                        <div class="flash-{{ category }}">{{ message }}</div>
+                    {% endfor %}
+                </div>
+            {% endif %}
+        {% endwith %}
+
+        <div class="info-box">
+            <strong>表示設定について</strong><br>
+            • 表示/非表示: 学生・一般ユーザーへのオフィスアワー表示を制御します<br>
+            • 表示順序: 小さい数字が先に表示されます（0が最優先）<br>
+            • 設定がない教員はデフォルトで表示され、五十音順で表示されます
+        </div>
+
+        <div class="semester-selector">
+            <label for="semester-select">学期を選択：</label>
+            <select id="semester-select" onchange="location.href='{{ url_for('office_hour_ms.manager_faculty_display_settings') }}?semester_id=' + this.value">
+                <option value="">-- 学期を選択 --</option>
+                {% for semester in semesters %}
+                <option value="{{ semester['ID'] }}" 
+                        {% if selected_semester and semester['ID'] == selected_semester['ID'] %}selected{% endif %}>
+                    {{ semester['学期名'] }}
+                </option>
+                {% endfor %}
+            </select>
+        </div>
+
+        {% if selected_semester %}
+            <h2>{{ selected_semester['学期名'] }}</h2>
+            
+            <button class="save-all-button" onclick="saveAllSettings()">すべての設定を一括保存</button>
+            
+            {% if faculty_settings %}
+            <table id="faculty-table">
+                <thead>
+                    <tr>
+                        <th style="width: 20%;">教員氏名</th>
+                        <th style="width: 15%;">表示状態</th>
+                        <th style="width: 15%;">表示/非表示</th>
+                        <th style="width: 20%;">表示順序</th>
+                        <th style="width: 15%;">個別保存</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for faculty in faculty_settings %}
+                    <tr class="{% if not faculty['表示フラグ'] %}hidden-row{% endif %}" data-faculty-id="{{ faculty['id'] }}">
+                        <td><strong>{{ faculty['氏名'] }}</strong></td>
+                        <td>
+                            <span class="status-badge {% if faculty['表示フラグ'] %}status-visible{% else %}status-hidden{% endif %}" 
+                                  id="status-{{ faculty['id'] }}">
+                                {% if faculty['表示フラグ'] %}表示中{% else %}非表示{% endif %}
+                            </span>
+                        </td>
+                        <td>
+                            <input type="checkbox" 
+                                   class="display-toggle" 
+                                   id="display-{{ faculty['id'] }}"
+                                   {% if faculty['表示フラグ'] %}checked{% endif %}
+                                   onchange="updateRowStyle({{ faculty['id'] }})">
+                            <label for="display-{{ faculty['id'] }}">表示する</label>
+                        </td>
+                        <td>
+                            <input type="number" 
+                                   class="order-input" 
+                                   id="order-{{ faculty['id'] }}"
+                                   value="{{ faculty['表示順序'] }}"
+                                   min="0"
+                                   max="999">
+                        </td>
+                        <td>
+                            <button class="save-button" onclick="saveSetting({{ faculty['id'] }})">
+                                保存
+                            </button>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+            {% else %}
+            <p style="text-align: center; padding: 40px; color: #999;">教員が登録されていません。</p>
+            {% endif %}
+        {% else %}
+            <div style="text-align: center; padding: 40px; color: #999;">
+                <p>学期を選択してください。</p>
+            </div>
+        {% endif %}
+
+        <a href="{{ url_for('office_hour_ms.manager_dashboard') }}" class="back-link">← 管理者ダッシュボードに戻る</a>
+    </div>
+
+    <script>
+        const semesterName = "{{ selected_semester['学期名'] if selected_semester else '' }}";
+
+        function updateRowStyle(facultyId) {
+            const checkbox = document.getElementById(`display-${facultyId}`);
+            const row = document.querySelector(`tr[data-faculty-id="${facultyId}"]`);
+            const statusBadge = document.getElementById(`status-${facultyId}`);
+            
+            if (checkbox.checked) {
+                row.classList.remove('hidden-row');
+                statusBadge.textContent = '表示中';
+                statusBadge.classList.remove('status-hidden');
+                statusBadge.classList.add('status-visible');
+            } else {
+                row.classList.add('hidden-row');
+                statusBadge.textContent = '非表示';
+                statusBadge.classList.remove('status-visible');
+                statusBadge.classList.add('status-hidden');
+            }
+        }
+
+        async function saveSetting(facultyId) {
+            const displayFlag = document.getElementById(`display-${facultyId}`).checked ? 1 : 0;
+            const displayOrder = parseInt(document.getElementById(`order-${facultyId}`).value) || 0;
+
+            try {
+                const response = await fetch("{{ url_for('office_hour_ms.manager_update_faculty_display_settings') }}", {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({
+                        semester_name: semesterName,
+                        faculty_id: facultyId,
+                        display_flag: displayFlag,
+                        display_order: displayOrder
+                    })
+                });
+
+                const result = await response.json();
+                
+                if (result.success) {
+                    alert(result.message);
+                } else {
+                    alert('エラー: ' + result.error);
+                }
+            } catch (error) {
+                alert('通信エラーが発生しました: ' + error);
+            }
+        }
+
+        async function saveAllSettings() {
+            if (!confirm('すべての教員の設定を保存しますか？')) {
+                return;
+            }
+
+            const rows = document.querySelectorAll('tr[data-faculty-id]');
+            let successCount = 0;
+            let errorCount = 0;
+
+            for (const row of rows) {
+                const facultyId = row.getAttribute('data-faculty-id');
+                const displayFlag = document.getElementById(`display-${facultyId}`).checked ? 1 : 0;
+                const displayOrder = parseInt(document.getElementById(`order-${facultyId}`).value) || 0;
+
+                try {
+                    const response = await fetch("{{ url_for('office_hour_ms.manager_update_faculty_display_settings') }}", {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json'
+                        },
+                        body: JSON.stringify({
+                            semester_name: semesterName,
+                            faculty_id: facultyId,
+                            display_flag: displayFlag,
+                            display_order: displayOrder
+                        })
+                    });
+
+                    const result = await response.json();
+                    
+                    if (result.success) {
+                        successCount++;
+                    } else {
+                        errorCount++;
+                    }
+                } catch (error) {
+                    errorCount++;
+                }
+            }
+
+            alert(`保存完了\n成功: ${successCount}件\nエラー: ${errorCount}件`);
+            
+            if (errorCount === 0) {
+                location.reload();
+            }
+        }
+    </script>
+</body>
+</html>

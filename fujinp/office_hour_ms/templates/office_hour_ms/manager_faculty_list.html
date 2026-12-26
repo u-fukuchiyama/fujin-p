@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>教員オフィスアワー一覧</title>
+    <style>
+        body {
+            font-family: 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'Meiryo', sans-serif;
+            margin: 0;
+            padding: 20px;
+            background-color: #f5f5f5;
+        }
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+            background-color: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #333;
+            border-bottom: 3px solid #4CAF50;
+            padding-bottom: 10px;
+        }
+        .semester-selector {
+            margin: 20px 0;
+            padding: 15px;
+            background-color: #f9f9f9;
+            border-radius: 5px;
+        }
+        .semester-selector label {
+            font-weight: bold;
+            margin-right: 10px;
+        }
+        .semester-selector select {
+            padding: 8px;
+            border: 1px solid #ddd;
+            border-radius: 5px;
+            font-size: 14px;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 20px;
+        }
+        th, td {
+            border: 1px solid #ddd;
+            padding: 12px;
+            text-align: left;
+        }
+        th {
+            background-color: #4CAF50;
+            color: white;
+            position: sticky;
+            top: 0;
+        }
+        tr:nth-child(even) {
+            background-color: #f9f9f9;
+        }
+        tr:hover {
+            background-color: #f5f5f5;
+        }
+        .office-hour-detail {
+            margin: 5px 0;
+            padding: 5px;
+            background-color: #e8f5e9;
+            border-left: 3px solid #4CAF50;
+            font-size: 13px;
+        }
+        .cancelled {
+            background-color: #ffebee;
+            border-left-color: #f44336;
+        }
+
+        .cancelled-text {
+            text-decoration: line-through;
+        }
+        .attendance-count {
+            display: inline-block;
+            background-color: #2196F3;
+            color: white;
+            padding: 2px 6px;
+            border-radius: 3px;
+            font-size: 11px;
+            margin-left: 5px;
+        }
+        .session-count {
+            font-weight: bold;
+            color: #4CAF50;
+        }
+        .no-data {
+            text-align: center;
+            padding: 40px;
+            color: #999;
+        }
+        .back-link {
+            display: inline-block;
+            margin-top: 20px;
+            color: #4CAF50;
+            text-decoration: none;
+        }
+        .back-link:hover {
+            text-decoration: underline;
+        }
+        .summary-badge {
+            display: inline-block;
+            padding: 3px 8px;
+            border-radius: 3px;
+            font-size: 12px;
+            margin-right: 5px;
+        }
+        .badge-ok {
+            background-color: #4CAF50;
+            color: white;
+        }
+        .badge-warning {
+            background-color: #ff9800;
+            color: white;
+        }
+        .badge-danger {
+            background-color: #f44336;
+            color: white;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>教員オフィスアワー一覧</h1>
+
+        <div class="semester-selector">
+            <label for="semester-select">学期を選択：</label>
+            <select id="semester-select" onchange="location.href='{{ url_for('office_hour_ms.manager_faculty_list') }}?semester_id=' + this.value">
+                <option value="">-- 学期を選択 --</option>
+                {% for semester in semesters %}
+                <option value="{{ semester['ID'] }}"
+                        {% if selected_semester and semester['ID'] == selected_semester['ID'] %}selected{% endif %}>
+                    {{ semester['学期名'] }}
+                </option>
+                {% endfor %}
+            </select>
+        </div>
+
+        {% if selected_semester %}
+            <h2>{{ selected_semester['学期名'] }}</h2>
+
+            {% if faculty_list %}
+            <table>
+                <thead>
+                    <tr>
+                        <th style="width: 15%;">教員氏名</th>
+                        <th style="width: 10%;">開催回数</th>
+                        <th style="width: 75%;">オフィスアワー詳細</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for faculty in faculty_list %}
+                    <tr>
+                        <td><strong>{{ faculty['氏名'] }}</strong></td>
+                        <td>
+                            <span class="session-count">{{ faculty['開催回数'] }}回</span>
+                            {% if faculty['開催回数'] >= 15 %}
+                                <span class="summary-badge badge-ok">✓</span>
+                            {% elif faculty['開催回数'] >= 10 %}
+                                <span class="summary-badge badge-warning">!</span>
+                            {% else %}
+                                <span class="summary-badge badge-danger">×</span>
+                            {% endif %}
+                        </td>
+                        <td>
+                            {% if faculty['office_hours'] %}
+                                {% for oh in faculty['office_hours'] %}
+                                <div class="office-hour-detail {% if oh['状態'] == 'cancelled' %}cancelled{% endif %}">
+                                    <span {% if oh['状態'] == 'cancelled' %}class="cancelled-text"{% endif %}>
+                                        <strong>第{{ oh['表示回数'] }}回</strong> -
+                                        {{ oh['実施日'] }}({{ oh['曜日'] }})
+                                        {{ oh['時限'] }}時限
+                                        {{ oh['開始時刻'] }}-{{ oh['終了時刻'] }}
+                                        {% if oh['実施方法'] %}
+                                            | {{ oh['実施方法'] }}
+                                        {% endif %}
+                                    </span>
+                                    {% if oh['状態'] == 'cancelled' %}
+                                        <strong>【取り止め】</strong>
+                                        {% if oh['キャンセル理由'] %}
+                                            理由: {{ oh['キャンセル理由'] }}
+                                        {% endif %}
+
+                                    {% else %}
+                                        {% if oh['出席意向者数'] > 0 %}
+                                            <span class="attendance-count">{{ oh['出席意向者数'] }}名</span>
+                                        {% endif %}
+                                    {% endif %}
+                                </div>
+                                {% endfor %}
+                            {% else %}
+                                <span style="color: #999;">未設定</span>
+                            {% endif %}
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+            {% else %}
+            <div class="no-data">
+                <p>この学期にオフィスアワーを設定している教員はいません。</p>
+            </div>
+            {% endif %}
+        {% else %}
+            <div class="no-data">
+                <p>学期を選択してください。</p>
+            </div>
+        {% endif %}
+
+        <a href="{{ url_for('office_hour_ms.manager_dashboard') }}" class="back-link">← 管理者ダッシュボードに戻る</a>
+    </div>
+</body>
+</html>

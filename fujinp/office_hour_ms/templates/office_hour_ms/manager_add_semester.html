@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>学期追加</title>
+    <style>
+        body {
+            font-family: 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'Meiryo', sans-serif;
+            margin: 0;
+            padding: 20px;
+            background-color: #f5f5f5;
+        }
+        .container {
+            max-width: 800px;
+            margin: 0 auto;
+            background-color: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #333;
+            border-bottom: 3px solid #4CAF50;
+            padding-bottom: 10px;
+        }
+        form {
+            margin-top: 30px;
+        }
+        .form-group {
+            margin-bottom: 20px;
+        }
+        label {
+            display: block;
+            margin-bottom: 5px;
+            font-weight: bold;
+            color: #333;
+        }
+        input[type="number"],
+        input[type="date"],
+        select {
+            width: 100%;
+            padding: 10px;
+            border: 1px solid #ddd;
+            border-radius: 5px;
+            font-size: 14px;
+            box-sizing: border-box;
+        }
+        .checkbox-group {
+            margin-top: 10px;
+        }
+        .checkbox-group label {
+            display: inline;
+            font-weight: normal;
+            margin-left: 5px;
+        }
+        .submit-button {
+            background-color: #4CAF50;
+            color: white;
+            padding: 12px 30px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 16px;
+        }
+        .submit-button:hover {
+            background-color: #45a049;
+        }
+        .back-link {
+            display: inline-block;
+            margin-top: 20px;
+            color: #4CAF50;
+            text-decoration: none;
+        }
+        .back-link:hover {
+            text-decoration: underline;
+        }
+        .flash-messages {
+            margin: 20px 0;
+        }
+        .flash-success {
+            background-color: #d4edda;
+            color: #155724;
+            padding: 10px;
+            border-radius: 5px;
+            border: 1px solid #c3e6cb;
+        }
+        .flash-error {
+            background-color: #f8d7da;
+            color: #721c24;
+            padding: 10px;
+            border-radius: 5px;
+            border: 1px solid #f5c6cb;
+        }
+        .info-box {
+            background-color: #e3f2fd;
+            border-left: 4px solid #2196F3;
+            padding: 15px;
+            margin-bottom: 20px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>新しい学期を追加</h1>
+
+        {% with messages = get_flashed_messages(with_categories=true) %}
+            {% if messages %}
+                <div class="flash-messages">
+                    {% for category, message in messages %}
+                        <div class="flash-{{ category }}">{{ message }}</div>
+                    {% endfor %}
+                </div>
+            {% endif %}
+        {% endwith %}
+
+        <div class="info-box">
+            <strong>学期の登録について</strong><br>
+            年度と学期区分を指定して新しい学期を登録します。学期名は自動的に生成されます。
+        </div>
+
+        <form method="POST">
+            <div class="form-group">
+                <label for="year">年度 *</label>
+                <input type="number" id="year" name="year" min="2020" max="2050" 
+                       value="{{ request.form.year or 2025 }}" required>
+            </div>
+
+            <div class="form-group">
+                <label for="semester_type">学期区分 *</label>
+                <select id="semester_type" name="semester_type" required>
+                    <option value="前学期" {% if request.form.semester_type == '前学期' %}selected{% endif %}>前学期</option>
+                    <option value="後学期" {% if request.form.semester_type == '後学期' %}selected{% endif %}>後学期</option>
+                </select>
+            </div>
+
+            <div class="form-group">
+                <label for="start_date">開始日 *</label>
+                <input type="date" id="start_date" name="start_date" 
+                       value="{{ request.form.start_date }}" required>
+            </div>
+
+            <div class="form-group">
+                <label for="end_date">終了日 *</label>
+                <input type="date" id="end_date" name="end_date" 
+                       value="{{ request.form.end_date }}" required>
+            </div>
+
+            <div class="form-group checkbox-group">
+                <input type="checkbox" id="active" name="active" value="1" 
+                       {% if not request.form or request.form.get('active') %}checked{% endif %}>
+                <label for="active">有効フラグ（チェックを入れると有効な学期として表示されます）</label>
+            </div>
+
+            <button type="submit" class="submit-button">学期を登録</button>
+        </form>
+
+        <a href="{{ url_for('office_hour_ms.manager_semester_list') }}" class="back-link">← 学期一覧に戻る</a>
+    </div>
+
+    <script>
+        // 前学期・後学期に応じて日付を自動設定
+        document.getElementById('semester_type').addEventListener('change', function() {
+            const year = document.getElementById('year').value;
+            const semesterType = this.value;
+            
+            if (semesterType === '前学期') {
+                document.getElementById('start_date').value = `${year}-04-01`;
+                document.getElementById('end_date').value = `${year}-09-30`;
+            } else {
+                document.getElementById('start_date').value = `${year}-10-01`;
+                const nextYear = parseInt(year) + 1;
+                document.getElementById('end_date').value = `${nextYear}-03-31`;
+            }
+        });
+
+        // 年度変更時も日付を更新
+        document.getElementById('year').addEventListener('change', function() {
+            const event = new Event('change');
+            document.getElementById('semester_type').dispatchEvent(event);
+        });
+
+        // 初期表示時に日付を設定
+        window.addEventListener('load', function() {
+            if (!document.getElementById('start_date').value) {
+                const event = new Event('change');
+                document.getElementById('semester_type').dispatchEvent(event);
+            }
+        });
+    </script>
+</body>
+</html>

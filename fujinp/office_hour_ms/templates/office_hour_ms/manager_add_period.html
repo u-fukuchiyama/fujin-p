@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>時限追加</title>
+    <style>
+        body {
+            font-family: 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'Meiryo', sans-serif;
+            margin: 0;
+            padding: 20px;
+            background-color: #f5f5f5;
+        }
+        .container {
+            max-width: 800px;
+            margin: 0 auto;
+            background-color: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #333;
+            border-bottom: 3px solid #4CAF50;
+            padding-bottom: 10px;
+        }
+        form {
+            margin-top: 30px;
+        }
+        .form-group {
+            margin-bottom: 20px;
+        }
+        label {
+            display: block;
+            margin-bottom: 5px;
+            font-weight: bold;
+            color: #333;
+        }
+        input[type="number"],
+        input[type="time"],
+        select {
+            width: 100%;
+            padding: 10px;
+            border: 1px solid #ddd;
+            border-radius: 5px;
+            font-size: 14px;
+            box-sizing: border-box;
+        }
+        .submit-button {
+            background-color: #4CAF50;
+            color: white;
+            padding: 12px 30px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 16px;
+        }
+        .submit-button:hover {
+            background-color: #45a049;
+        }
+        .back-link {
+            display: inline-block;
+            margin-top: 20px;
+            color: #4CAF50;
+            text-decoration: none;
+        }
+        .back-link:hover {
+            text-decoration: underline;
+        }
+        .flash-messages {
+            margin: 20px 0;
+        }
+        .flash-success {
+            background-color: #d4edda;
+            color: #155724;
+            padding: 10px;
+            border-radius: 5px;
+            border: 1px solid #c3e6cb;
+        }
+        .flash-error {
+            background-color: #f8d7da;
+            color: #721c24;
+            padding: 10px;
+            border-radius: 5px;
+            border: 1px solid #f5c6cb;
+        }
+        .info-box {
+            background-color: #e3f2fd;
+            border-left: 4px solid #2196F3;
+            padding: 15px;
+            margin-bottom: 20px;
+        }
+        .preset-buttons {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+            margin-top: 10px;
+        }
+        .preset-button {
+            background-color: #e0e0e0;
+            border: 1px solid #ccc;
+            padding: 8px 15px;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 14px;
+        }
+        .preset-button:hover {
+            background-color: #d0d0d0;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>新しい時限を追加</h1>
+
+        {% with messages = get_flashed_messages(with_categories=true) %}
+            {% if messages %}
+                <div class="flash-messages">
+                    {% for category, message in messages %}
+                        <div class="flash-{{ category }}">{{ message }}</div>
+                    {% endfor %}
+                </div>
+            {% endif %}
+        {% endwith %}
+
+        <div class="info-box">
+            <strong>時限の登録について</strong><br>
+            年度と時限番号、開始・終了時刻を指定して時限を登録します。<br>
+            標準時限のプリセットボタンを使用すると便利です。
+        </div>
+
+        <form method="POST">
+            <div class="form-group">
+                <label for="year">年度 *</label>
+                <input type="number" id="year" name="year" min="2020" max="2050" 
+                       value="{{ request.form.year or 2025 }}" required>
+            </div>
+
+            <div class="form-group">
+                <label for="period">時限 *</label>
+                <select id="period" name="period" required>
+                    <option value="1">第1時限</option>
+                    <option value="2">第2時限</option>
+                    <option value="3">第3時限</option>
+                    <option value="4">第4時限</option>
+                    <option value="5">第5時限</option>
+                    <option value="6">第6時限</option>
+                </select>
+            </div>
+
+            <div class="form-group">
+                <label>標準時限設定（クリックで自動入力）</label>
+                <div class="preset-buttons">
+                    <button type="button" class="preset-button" onclick="setPeriod(1, '08:50', '10:20')">1限 (08:50-10:20)</button>
+                    <button type="button" class="preset-button" onclick="setPeriod(2, '10:30', '12:00')">2限 (10:30-12:00)</button>
+                    <button type="button" class="preset-button" onclick="setPeriod(3, '12:50', '14:20')">3限 (12:50-14:20)</button>
+                    <button type="button" class="preset-button" onclick="setPeriod(4, '14:30', '16:00')">4限 (14:30-16:00)</button>
+                    <button type="button" class="preset-button" onclick="setPeriod(5, '16:10', '17:40')">5限 (16:10-17:40)</button>
+                    <button type="button" class="preset-button" onclick="setPeriod(6, '17:50', '19:20')">6限 (17:50-19:20)</button>
+                </div>
+            </div>
+
+            <div class="form-group">
+                <label for="start_time">開始時刻 *</label>
+                <input type="time" id="start_time" name="start_time" 
+                       value="{{ request.form.start_time }}" required>
+            </div>
+
+            <div class="form-group">
+                <label for="end_time">終了時刻 *</label>
+                <input type="time" id="end_time" name="end_time" 
+                       value="{{ request.form.end_time }}" required>
+            </div>
+
+            <button type="submit" class="submit-button">時限を登録</button>
+        </form>
+
+        <a href="{{ url_for('office_hour_ms.manager_period_list') }}" class="back-link">← 時限一覧に戻る</a>
+    </div>
+
+    <script>
+        function setPeriod(period, startTime, endTime) {
+            document.getElementById('period').value = period;
+            document.getElementById('start_time').value = startTime;
+            document.getElementById('end_time').value = endTime;
+        }
+    </script>
+</body>
+</html>

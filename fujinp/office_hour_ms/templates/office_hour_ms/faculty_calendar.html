@@ -1,0 +1,541 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>オフィスアワー設定カレンダー</title>
+    <style>
+        body {
+            font-family: 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'Meiryo', sans-serif;
+            margin: 0;
+            padding: 20px;
+            background-color: #f5f5f5;
+        }
+        .container {
+            max-width: 1600px;
+            margin: 0 auto;
+            background-color: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #333;
+            border-bottom: 3px solid #4CAF50;
+            padding-bottom: 10px;
+        }
+        .semester-selector {
+            margin: 20px 0;
+            padding: 15px;
+            background-color: #f9f9f9;
+            border-radius: 5px;
+        }
+        .semester-selector label {
+            font-weight: bold;
+            margin-right: 10px;
+        }
+        .semester-selector select {
+            padding: 8px;
+            border: 1px solid #ddd;
+            border-radius: 5px;
+            font-size: 14px;
+        }
+        .office-hours-summary {
+            margin: 20px 0;
+            padding: 15px;
+            background-color: #e8f5e9;
+            border-left: 4px solid #4CAF50;
+            border-radius: 5px;
+        }
+        .office-hours-list {
+            margin-top: 20px;
+        }
+        .office-hour-item {
+            border: 1px solid #ddd;
+            padding: 15px;
+            margin-bottom: 10px;
+            border-radius: 5px;
+            background-color: #f9f9f9;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .office-hour-item.cancelled {
+            background-color: #ffebee;
+        }
+
+        .cancelled-text {
+            text-decoration: line-through;
+        }
+        .office-hour-info {
+            flex: 1;
+        }
+        .office-hour-actions {
+            display: flex;
+            gap: 10px;
+        }
+        .btn {
+            padding: 8px 15px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 14px;
+        }
+        .btn-add {
+            background-color: #4CAF50;
+            color: white;
+        }
+        .btn-add:hover {
+            background-color: #45a049;
+        }
+        .btn-edit {
+            background-color: #2196F3;
+            color: white;
+        }
+        .btn-edit:hover {
+            background-color: #0b7dda;
+        }
+        .btn-cancel {
+            background-color: #f44336;
+            color: white;
+        }
+        .btn-cancel:hover {
+            background-color: #da190b;
+        }
+        .btn-disabled {
+            background-color: #ccc;
+            cursor: not-allowed;
+        }
+        .modal {
+            display: none;
+            position: fixed;
+            z-index: 1000;
+            left: 0;
+            top: 0;
+            width: 100%;
+            height: 100%;
+            background-color: rgba(0,0,0,0.5);
+        }
+        .modal-content {
+            background-color: white;
+            margin: 5% auto;
+            padding: 30px;
+            border-radius: 8px;
+            width: 90%;
+            max-width: 600px;
+            max-height: 80vh;
+            overflow-y: auto;
+        }
+        .modal-header {
+            margin-bottom: 20px;
+            border-bottom: 2px solid #4CAF50;
+            padding-bottom: 10px;
+        }
+        .form-group {
+            margin-bottom: 15px;
+        }
+        .form-group label {
+            display: block;
+            margin-bottom: 5px;
+            font-weight: bold;
+        }
+        .form-group input,
+        .form-group select,
+        .form-group textarea {
+            width: 100%;
+            padding: 8px;
+            border: 1px solid #ddd;
+            border-radius: 5px;
+            box-sizing: border-box;
+        }
+        .close {
+            float: right;
+            font-size: 28px;
+            font-weight: bold;
+            cursor: pointer;
+            color: #aaa;
+        }
+        .close:hover {
+            color: #000;
+        }
+        .attendance-badge {
+            background-color: #2196F3;
+            color: white;
+            padding: 3px 8px;
+            border-radius: 3px;
+            font-size: 12px;
+            margin-left: 10px;
+        }
+        .back-link {
+            display: inline-block;
+            margin-top: 20px;
+            color: #4CAF50;
+            text-decoration: none;
+        }
+        .back-link:hover {
+            text-decoration: underline;
+        }
+        .info-box {
+            background-color: #fff3cd;
+            border-left: 4px solid #ffc107;
+            padding: 15px;
+            margin: 20px 0;
+        }
+        .calendar-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+            gap: 10px;
+            margin: 20px 0;
+        }
+        .calendar-day {
+            border: 1px solid #ddd;
+            padding: 10px;
+            border-radius: 5px;
+            cursor: pointer;
+            transition: all 0.3s;
+        }
+        .calendar-day:hover {
+            background-color: #e8f5e9;
+            border-color: #4CAF50;
+        }
+        .calendar-day.has-office-hour {
+            background-color: #e8f5e9;
+            border-color: #4CAF50;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>オフィスアワー設定カレンダー</h1>
+
+        <div class="semester-selector">
+            <label for="semester-select">学期を選択：</label>
+            <select id="semester-select" onchange="location.href='{{ url_for('office_hour_ms.faculty_calendar') }}?semester_id=' + this.value">
+                <option value="">-- 学期を選択 --</option>
+                {% for semester in semesters %}
+                <option value="{{ semester['ID'] }}"
+                        {% if selected_semester and semester['ID'] == selected_semester['ID'] %}selected{% endif %}>
+                    {{ semester['学期名'] }}
+                </option>
+                {% endfor %}
+            </select>
+        </div>
+
+        {% if selected_semester %}
+            <div class="office-hours-summary">
+                <h3>{{ selected_semester['学期名'] }} オフィスアワー設定状況</h3>
+                <p>
+                    <strong>設定済み: {{ scheduled_count }}回</strong>
+                    {% if scheduled_count >= 15 %}
+                        <span style="color: #4CAF50;">✓ 必要回数（15回）を満たしています</span>
+                    {% else %}
+                        <span style="color: #f44336;">残り {{ 15 - scheduled_count }}回の設定が必要です</span>
+                    {% endif %}
+                </p>
+            </div>
+
+            <div class="info-box">
+                <strong>設定のルール</strong><br>
+                • オフィスアワーは実施日の1週間以上前に設定する必要があります<br>
+                • 1週間以内になったら変更はできず、取り止めのみ可能です<br>
+                • 各学期に15回以上設定してください
+            </div>
+
+            <button class="btn btn-add" onclick="openAddModal()">+ 新しいオフィスアワーを追加</button>
+
+            <div class="office-hours-list">
+                <h3>設定済みオフィスアワー一覧</h3>
+                {% if office_hours %}
+                    {% for oh in office_hours %}
+                    <div class="office-hour-item {% if oh['状態'] == 'cancelled' %}cancelled{% endif %}"
+                         id="oh-{{ oh['ID'] }}">
+                        <div class="office-hour-info">
+                            <span {% if oh['状態'] == 'cancelled' %}class="cancelled-text"{% endif %}>
+                                {% if oh['表示回数'] %}
+                                    <strong>第{{ oh['表示回数'] }}回</strong> -
+                                {% endif %}
+                                {{ oh['実施日'] }}({{ oh['曜日'] }})
+                                {{ oh['時限'] }}時限
+                                {{ oh['開始時刻'] }}-{{ oh['終了時刻'] }}
+                                {% if oh['実施方法'] %}
+                                    | {{ oh['実施方法'] }}
+                                {% endif %}
+                            </span>
+                            {% if oh['状態'] == 'cancelled' %}
+                                <strong style="color: #f44336;">【取り止め通知済み】</strong>
+                                {% if oh['キャンセル理由'] %}
+                                    理由: {{ oh['キャンセル理由'] }}
+                                {% endif %}
+                            {% else %}
+                                {% if oh.get('出席意向者数', 0) > 0 %}
+                                    <span class="attendance-badge">出席予定 {{ oh['出席意向者数'] }}名</span>
+                                {% endif %}
+                            {% endif %}
+                        </div>
+                        {% if oh['状態'] != 'cancelled' %}
+                        <div class="office-hour-actions">
+                            <button class="btn btn-edit"
+                                    onclick="openEditModal({{ oh['ID'] }}, '{{ oh['実施方法']|replace("'", "\\'") }}')">
+                                実施方法を編集
+                            </button>
+                            <button class="btn btn-cancel"
+                                    onclick="cancelOfficeHour({{ oh['ID'] }})">
+                                取り止め
+                            </button>
+                        </div>
+                        {% endif %}
+                    </div>
+                    {% endfor %}
+                {% else %}
+                    <p style="color: #999; text-align: center; padding: 20px;">まだオフィスアワーが設定されていません。</p>
+                {% endif %}
+            </div>
+        {% else %}
+            <div style="text-align: center; padding: 40px; color: #999;">
+                <p>学期を選択してください。</p>
+            </div>
+        {% endif %}
+
+        <a href="{{ url_for('office_hour_ms.faculty_dashboard') }}" class="back-link">← 教員ダッシュボードに戻る</a>
+    </div>
+
+    <!-- 追加モーダル -->
+    <div id="addModal" class="modal">
+        <div class="modal-content">
+            <div class="modal-header">
+                <span class="close" onclick="closeAddModal()">&times;</span>
+                <h2>オフィスアワーを追加</h2>
+            </div>
+            <form id="addForm">
+                <div class="form-group">
+                    <label>追加する回:</label>
+                    <div style="padding: 10px; background-color: #e8f5e9; border-radius: 5px; font-weight: bold; font-size: 16px;">
+                        第<span id="next-session-display">{{ scheduled_count + 1 }}</span>回目を追加します
+                    </div>
+                </div>
+
+                <!-- ★★★ 重複警告メッセージ ★★★ -->
+                <div id="duplicate-warning" style="display: none; padding: 10px; background-color: #ffebee; border-left: 4px solid #f44336; border-radius: 5px; margin-bottom: 15px; color: #c62828;">
+                    <strong>⚠ この日時には既にオフィスアワーが設定されています</strong>
+                </div>
+
+                <div class="form-group">
+                    <label>実施日:</label>
+                    <input type="date" id="add-date" required>
+                </div>
+                <div class="form-group">
+                    <label>時限:</label>
+                    <select id="add-period" required>
+                        {% for period in periods %}
+                        <option value="{{ period['時限'] }}">
+                            第{{ period['時限'] }}時限 ({{ period['開始時刻'] }}-{{ period['終了時刻'] }})
+                        </option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>実施方法（場所またはオンライン）:</label>
+                    <textarea id="add-method" rows="3" placeholder="例: 研究室（南館3階301号室）またはZoomオンライン"></textarea>
+                </div>
+                <button type="submit" class="btn btn-add">追加</button>
+            </form>
+        </div>
+    </div>
+
+    <!-- 編集モーダル -->
+    <div id="editModal" class="modal">
+        <div class="modal-content">
+            <div class="modal-header">
+                <span class="close" onclick="closeEditModal()">&times;</span>
+                <h2>実施方法を編集</h2>
+            </div>
+            <form id="editForm">
+                <input type="hidden" id="edit-oh-id">
+                <div class="form-group">
+                    <label>実施方法（場所またはオンライン）:</label>
+                    <textarea id="edit-method" rows="3" placeholder="例: 研究室（南館3階301号室）またはZoomオンライン"></textarea>
+                </div>
+                <button type="submit" class="btn btn-edit">更新</button>
+            </form>
+        </div>
+    </div>
+
+    <script>
+        {% if selected_semester %}
+        const semesterName = "{{ selected_semester['学期名'] }}";
+        const semesterYear = {{ selected_semester['年度'] }};
+        {% endif %}
+
+        function openAddModal() {
+            document.getElementById('addModal').style.display = 'block';
+        }
+
+        function closeAddModal() {
+            document.getElementById('addModal').style.display = 'none';
+        }
+
+        function openEditModal(ohId, method) {
+            document.getElementById('edit-oh-id').value = ohId;
+            document.getElementById('edit-method').value = method;
+            document.getElementById('editModal').style.display = 'block';
+        }
+
+        function closeEditModal() {
+            document.getElementById('editModal').style.display = 'none';
+        }
+
+        // 追加フォーム送信
+        document.getElementById('addForm').addEventListener('submit', async function(e) {
+            e.preventDefault();
+
+            const data = {
+                semester_name: semesterName,
+                year: semesterYear,
+                // session_number は送信しない（サーバー側で自動採番）
+                date: document.getElementById('add-date').value,
+                period: document.getElementById('add-period').value,
+                method: document.getElementById('add-method').value
+            };
+
+            try {
+                const response = await fetch("{{ url_for('office_hour_ms.faculty_add_office_hour') }}", {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify(data)
+                });
+
+                const result = await response.json();
+
+                if (result.success) {
+                    alert(result.message);
+                    location.reload();
+                } else {
+                    alert('エラー: ' + result.error);
+                }
+            } catch (error) {
+                alert('通信エラーが発生しました: ' + error);
+            }
+        });
+
+        // 追加モーダル内の重複チェック
+        function checkDuplicateOfficeHour() {
+            const selectedDate = document.getElementById('add-date').value;
+            const selectedPeriod = document.getElementById('add-period').value;
+
+            if (!selectedDate || !selectedPeriod) {
+                document.getElementById('duplicate-warning').style.display = 'none';
+                document.querySelector('#addForm button[type="submit"]').disabled = false;
+                return;
+            }
+
+            // 既存のscheduled状態のオフィスアワーと照合
+            const existingOfficeHours = [
+                {% for oh in office_hours %}
+                {% if oh['状態'] == 'scheduled' %}
+                {
+                    date: '{{ oh["実施日"] }}',
+                    period: {{ oh['時限'] }}
+                },
+                {% endif %}
+                {% endfor %}
+            ];
+
+            const isDuplicate = existingOfficeHours.some(oh =>
+                oh.date === selectedDate && oh.period == selectedPeriod
+            );
+
+            if (isDuplicate) {
+                document.getElementById('duplicate-warning').style.display = 'block';
+                document.querySelector('#addForm button[type="submit"]').disabled = true;
+            } else {
+                document.getElementById('duplicate-warning').style.display = 'none';
+                document.querySelector('#addForm button[type="submit"]').disabled = false;
+            }
+        }
+
+        // イベントリスナーを追加
+        document.getElementById('add-date').addEventListener('change', checkDuplicateOfficeHour);
+        document.getElementById('add-period').addEventListener('change', checkDuplicateOfficeHour);
+
+        // 編集フォーム送信
+        document.getElementById('editForm').addEventListener('submit', async function(e) {
+            e.preventDefault();
+
+            const ohId = document.getElementById('edit-oh-id').value;
+            const data = {
+                oh_id: ohId,
+                method: document.getElementById('edit-method').value  // methodのみ送信
+            };
+
+            try {
+                const response = await fetch("{{ url_for('office_hour_ms.faculty_update_office_hour') }}", {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify(data)
+                });
+
+                const result = await response.json();
+
+                if (result.success) {
+                    alert(result.message);  // 「実施方法を更新しました」と表示される
+                    location.reload();
+                } else {
+                    alert('エラー: ' + result.error);
+                }
+            } catch (error) {
+                alert('通信エラーが発生しました: ' + error);
+            }
+        });
+
+        // キャンセル
+        async function cancelOfficeHour(ohId) {
+            const reason = prompt('取り止めの理由を入力してください（必須）:');
+
+            if (reason === null) {
+                return; // キャンセル
+            }
+
+            if (reason.trim() === '') {
+                alert('取り止めの理由を入力してください。');
+                return;
+            }
+
+            if (!confirm('本当にこのオフィスアワーを取り止めますか？')) {
+                return;
+            }
+
+            try {
+                const response = await fetch("{{ url_for('office_hour_ms.faculty_cancel_office_hour', oh_id=0) }}".replace('/0', '/' + ohId), {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({ reason: reason })
+                });
+
+                const result = await response.json();
+
+                if (result.success) {
+                    alert(result.message);
+                    location.reload();
+                } else {
+                    alert('エラー: ' + result.error);
+                }
+            } catch (error) {
+                alert('通信エラーが発生しました: ' + error);
+            }
+        }
+
+        // モーダル外クリックで閉じる
+        window.onclick = function(event) {
+            if (event.target.className === 'modal') {
+                event.target.style.display = 'none';
+            }
+        }
+    </script>
+</body>
+</html>
