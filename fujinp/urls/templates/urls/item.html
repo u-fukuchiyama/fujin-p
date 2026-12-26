@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{ item.title or 'アイテム詳細' }} - ウラルス</title>
+    <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Hiragino Sans", sans-serif;
+            background: linear-gradient(135deg, #0f4c75 0%, #1b6ca8 100%);
+            min-height: 100vh; padding: 15px;
+        }
+        .container { max-width: 860px; margin: 0 auto; }
+
+        .header {
+            background: white; padding: 14px 20px; border-radius: 10px;
+            margin-bottom: 15px; box-shadow: 0 2px 6px rgba(0,0,0,0.15);
+            display: flex; align-items: center; gap: 12px;
+        }
+        .header h1 { font-size: 1.2rem; color: #0f4c75; flex: 1;
+                     overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .back-btn {
+            padding: 7px 14px; background: #6366f1; color: white;
+            border: none; border-radius: 6px; cursor: pointer;
+            text-decoration: none; font-size: 0.9rem; white-space: nowrap;
+        }
+        .edit-btn {
+            padding: 7px 14px; background: #f59e0b; color: white;
+            border: none; border-radius: 6px; cursor: pointer;
+            text-decoration: none; font-size: 0.9rem; white-space: nowrap;
+        }
+
+        .card {
+            background: white; border-radius: 10px;
+            box-shadow: 0 2px 6px rgba(0,0,0,0.1); overflow: hidden;
+            margin-bottom: 15px;
+        }
+
+        /* このページ自身のURL */
+        .self-url-bar {
+            background: #f0f7ff; border-bottom: 2px solid #1b6ca8;
+            padding: 12px 20px; display: flex; align-items: center; gap: 10px;
+        }
+        .self-url-bar .label {
+            font-size: 0.8rem; font-weight: 700; color: #1b6ca8;
+            white-space: nowrap;
+        }
+        .self-url-bar .url-text {
+            flex: 1; font-size: 0.88rem; color: #1f2937;
+            word-break: break-all;
+        }
+        .copy-btn {
+            padding: 5px 12px; background: #1b6ca8; color: white;
+            border: none; border-radius: 5px; cursor: pointer;
+            font-size: 0.82rem; white-space: nowrap;
+        }
+        .copy-btn:hover { background: #0f4c75; }
+        .copy-btn.copied { background: #10b981; }
+
+        /* メタ情報 */
+        .meta-section { padding: 20px; border-bottom: 1px solid #f0f0f0; }
+        .meta-grid {
+            display: grid; grid-template-columns: 120px 1fr;
+            gap: 10px 16px; font-size: 0.9rem;
+        }
+        .meta-label { color: #6b7280; font-weight: 600; }
+        .meta-value { color: #1f2937; }
+
+        .badge {
+            display: inline-block; padding: 2px 10px; border-radius: 10px;
+            font-size: 0.82rem; font-weight: 600;
+        }
+        .badge-slack     { background: #4a154b; color: white; }
+        .badge-evernote  { background: #00a82d; color: white; }
+        .badge-email     { background: #ea4335; color: white; }
+        .badge-web       { background: #1b6ca8; color: white; }
+        .badge-minutes   { background: #f59e0b; color: #1f2937; }
+        .badge-gdrive    { background: #34a853; color: white; }
+        .badge-other     { background: #9ca3af; color: white; }
+
+        .tag {
+            display: inline-block; background: #e0f2fe; color: #0369a1;
+            padding: 2px 8px; border-radius: 8px; margin: 2px; font-size: 0.82rem;
+        }
+
+        /* URLリンク群 */
+        .url-section { padding: 20px; }
+        .url-section h2 {
+            font-size: 0.9rem; font-weight: 700; color: #6b7280;
+            text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 12px;
+        }
+        .url-row {
+            display: flex; align-items: center; gap: 10px;
+            padding: 10px 14px; border-radius: 8px;
+            border: 1px solid #e5e7eb; margin-bottom: 8px;
+            background: #fafafa;
+        }
+        .url-badge {
+            display: inline-flex; align-items: center; justify-content: center;
+            width: 24px; height: 24px; border-radius: 4px;
+            font-size: 0.75rem; font-weight: 700; flex-shrink: 0;
+        }
+        .url-badge.b1 { background: #dbeafe; color: #1d4ed8; }
+        .url-badge.b2 { background: #e0f2fe; color: #0369a1; }
+        .url-badge.b3 { background: #cffafe; color: #0e7490; }
+        .url-link {
+            flex: 1; color: #1b6ca8; text-decoration: none;
+            font-size: 0.88rem; word-break: break-all;
+        }
+        .url-link:hover { text-decoration: underline; }
+        .open-btn {
+            padding: 4px 12px; background: #1b6ca8; color: white;
+            border: none; border-radius: 5px; cursor: pointer;
+            font-size: 0.8rem; text-decoration: none; white-space: nowrap;
+        }
+
+        /* Drive保存済み */
+        .drive-row {
+            display: flex; align-items: center; gap: 10px;
+            padding: 10px 14px; border-radius: 8px;
+            border: 1px solid #a7f3d0; background: #d1fae5; margin-bottom: 8px;
+        }
+        .drive-row a { color: #065f46; text-decoration: none; font-size: 0.88rem; }
+        .drive-row a:hover { text-decoration: underline; }
+
+        /* メモ */
+        .memo-section {
+            padding: 16px 20px; border-top: 1px solid #f0f0f0;
+            color: #374151; font-size: 0.9rem; line-height: 1.7;
+            white-space: pre-wrap;
+        }
+
+        /* Slackメッセージ */
+        .slack-section { padding: 20px; border-top: 1px solid #f0f0f0; }
+        .slack-section h2 {
+            font-size: 0.9rem; font-weight: 700; color: #4a154b;
+            margin-bottom: 12px;
+        }
+        .slack-load-btn {
+            padding: 8px 20px; background: #4a154b; color: white;
+            border: none; border-radius: 6px; cursor: pointer; font-size: 0.9rem;
+        }
+        .slack-messages { margin-top: 12px; display: flex; flex-direction: column; gap: 8px; }
+        .slack-msg {
+            padding: 10px 14px; border-radius: 8px;
+            border: 1px solid #e5e7eb; background: #fafafa;
+        }
+        .slack-msg.target { background: #f3e8ff; border-color: #a855f7; border-width: 2px; }
+        .slack-msg-header { display: flex; gap: 8px; margin-bottom: 5px; align-items: baseline; }
+        .slack-msg-user { font-weight: 700; font-size: 0.85rem; color: #1f2937; }
+        .slack-msg-time { font-size: 0.78rem; color: #9ca3af; }
+        .slack-msg-target-badge {
+            font-size: 0.72rem; background: #a855f7; color: white;
+            padding: 1px 7px; border-radius: 8px; font-weight: 600;
+        }
+        .slack-msg-text { font-size: 0.85rem; color: #374151; line-height: 1.6; white-space: pre-wrap; }
+        .slack-loading { color: #9ca3af; font-size: 0.88rem; padding: 10px 0; }
+        .slack-error { color: #ef4444; font-size: 0.88rem; padding: 10px 0; }
+
+        #copy-toast {
+            position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%);
+            background: #1f2937; color: white; padding: 10px 20px;
+            border-radius: 8px; font-size: 0.88rem; display: none; z-index: 999;
+        }
+    </style>
+</head>
+<body>
+<div class="container">
+
+    <div class="header">
+        <a href="{{ url_for('urls.index') }}" class="back-btn">← 一覧へ</a>
+        <h1>🏔️ {{ item.title or '（タイトルなし）' }}</h1>
+        <a href="{{ url_for('urls.edit', item_id=item.id) }}" class="edit-btn">✏️ 編集</a>
+    </div>
+
+    <div class="card">
+
+        <!-- このページ自身のURL -->
+        <div class="self-url-bar">
+            <span class="label">🔗 このページのURL</span>
+            <span class="url-text" id="self-url">{{ self_url }}</span>
+            <button class="copy-btn" id="copy-self-btn" onclick="copySelfUrl()">📋 コピー</button>
+        </div>
+
+        {% if drive_short_url %}
+        <!-- Drive短縮URL -->
+        <div class="self-url-bar" style="background:#d1fae5; border-bottom-color:#10b981;">
+            <span class="label" style="color:#065f46;">📁 Drive短縮URL</span>
+            <span class="url-text" id="drive-short-url">{{ drive_short_url }}</span>
+            <button class="copy-btn" id="copy-drive-btn" onclick="copyDriveUrl()"
+                    style="background:#10b981;">📋 コピー</button>
+        </div>
+        {% endif %}
+
+        <!-- メタ情報 -->
+        <div class="meta-section">
+            <div class="meta-grid">
+                <span class="meta-label">種別</span>
+                <span class="meta-value">
+                    <span class="badge badge-{{ item.source_type or 'other' }}">{{ item.source_type or 'other' }}</span>
+                </span>
+
+                {% if item.community %}
+                <span class="meta-label">コミュニティ</span>
+                <span class="meta-value">{{ item.community }}</span>
+                {% endif %}
+
+                {% if item.tags %}
+                <span class="meta-label">タグ</span>
+                <span class="meta-value">
+                    {% for tag in item.tags.split(',') %}
+                        <span class="tag">{{ tag.strip() }}</span>
+                    {% endfor %}
+                </span>
+                {% endif %}
+
+                <span class="meta-label">取得日時</span>
+                <span class="meta-value">{{ item.captured_at or item.created_at or '—' }}</span>
+
+                <span class="meta-label">登録日時</span>
+                <span class="meta-value">{{ item.created_at or '—' }}</span>
+            </div>
+        </div>
+
+        <!-- URLリンク群 -->
+        <div class="url-section">
+            <h2>リンク</h2>
+
+            <div class="url-row">
+                <span class="url-badge b1">1</span>
+                <a href="{{ item.url }}" target="_blank" rel="noopener noreferrer"
+                   class="url-link">{{ item.url }}</a>
+                <a href="{{ item.url }}" target="_blank" rel="noopener noreferrer"
+                   class="open-btn">開く</a>
+            </div>
+
+            {% if item.url2 %}
+            <div class="url-row">
+                <span class="url-badge b2">2</span>
+                <a href="{{ item.url2 }}" target="_blank" rel="noopener noreferrer"
+                   class="url-link">{{ item.url2 }}</a>
+                <a href="{{ item.url2 }}" target="_blank" rel="noopener noreferrer"
+                   class="open-btn">開く</a>
+            </div>
+            {% endif %}
+
+            {% if item.url3 %}
+            <div class="url-row">
+                <span class="url-badge b3">3</span>
+                <a href="{{ item.url3 }}" target="_blank" rel="noopener noreferrer"
+                   class="url-link">{{ item.url3 }}</a>
+                <a href="{{ item.url3 }}" target="_blank" rel="noopener noreferrer"
+                   class="open-btn">開く</a>
+            </div>
+            {% endif %}
+
+            {% if item.drive_path %}
+            <div class="drive-row">
+                <span>📁</span>
+                <a href="{{ item.drive_path }}" target="_blank" rel="noopener noreferrer">
+                    Google Drive保存済み → 開く
+                </a>
+            </div>
+            {% endif %}
+        </div>
+
+        <!-- メモ -->
+        {% if item.memo %}
+        <div class="memo-section">{{ item.memo }}</div>
+        {% endif %}
+
+        <!-- Slackメッセージ -->
+        {% if item.source_type == 'slack' %}
+        <div class="slack-section">
+            <h2>💬 Slackメッセージ</h2>
+            <button class="slack-load-btn" onclick="loadSlack()">メッセージを読み込む</button>
+            <div id="slack-content"></div>
+        </div>
+        {% endif %}
+
+    </div>
+
+</div>
+
+<div id="copy-toast">📋 コピーしました</div>
+
+<script>
+const SELF_URL        = '{{ self_url }}';
+const DRIVE_SHORT_URL = '{{ drive_short_url or "" }}';
+const SLACK_URL       = '{{ item.url }}';
+const SLACK_TYPE      = '{{ item.source_type }}';
+
+function copySelfUrl() {
+    navigator.clipboard.writeText(SELF_URL).then(function() {
+        const $btn = $('#copy-self-btn');
+        $btn.text('✅ コピー済み').addClass('copied');
+        $('#copy-toast').fadeIn(200).delay(2000).fadeOut(400);
+        setTimeout(() => $btn.text('📋 コピー').removeClass('copied'), 2500);
+    });
+}
+
+function copyDriveUrl() {
+    if (!DRIVE_SHORT_URL) return;
+    navigator.clipboard.writeText(DRIVE_SHORT_URL).then(function() {
+        const $btn = $('#copy-drive-btn');
+        $btn.text('✅ コピー済み').addClass('copied');
+        $('#copy-toast').fadeIn(200).delay(2000).fadeOut(400);
+        setTimeout(() => $btn.text('📋 コピー').removeClass('copied'), 2500);
+    });
+}
+
+function loadSlack() {
+    $('#slack-content').html('<div class="slack-loading">読み込み中...</div>');
+    $.ajax({
+        url: '{{ url_for("urls.slack_messages") }}',
+        method: 'POST',
+        contentType: 'application/json',
+        data: JSON.stringify({ url: SLACK_URL }),
+        success: function(resp) {
+            if (!resp.ok) {
+                $('#slack-content').html('<div class="slack-error">⚠️ ' + resp.error + '</div>');
+                return;
+            }
+            let html = '<div class="slack-messages">';
+            resp.messages.forEach(function(msg) {
+                html += '<div class="slack-msg' + (msg.is_target ? ' target' : '') + '">';
+                html += '<div class="slack-msg-header">';
+                html += '<span class="slack-msg-user">@' + esc(msg.user) + '</span>';
+                html += '<span class="slack-msg-time">' + esc(msg.datetime) + '</span>';
+                if (msg.is_target) html += '<span class="slack-msg-target-badge">★ 対象</span>';
+                html += '</div>';
+                html += '<div class="slack-msg-text">' + esc(msg.text) + '</div>';
+                html += '</div>';
+            });
+            html += '</div>';
+            $('#slack-content').html(html);
+        },
+        error: function(xhr) {
+            $('#slack-content').html('<div class="slack-error">⚠️ 通信エラー: ' + xhr.status + '</div>');
+        }
+    });
+}
+
+function esc(str) {
+    return String(str || '')
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+</script>
+</body>
+</html>

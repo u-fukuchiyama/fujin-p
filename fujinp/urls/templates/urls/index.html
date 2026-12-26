@@ -1,0 +1,1282 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ウラルス - FUJIN-P</title>
+    <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Hiragino Sans", sans-serif;
+            background: linear-gradient(135deg, #0f4c75 0%, #1b6ca8 100%);
+            min-height: 100vh; padding: 15px;
+        }
+        .container { max-width: 1600px; margin: 0 auto; }
+
+        .header {
+            background: white; padding: 14px 20px; border-radius: 10px;
+            margin-bottom: 12px; box-shadow: 0 2px 6px rgba(0,0,0,0.15);
+            display: flex; align-items: center; gap: 12px;
+        }
+        .header h1 { font-size: 1.4rem; color: #0f4c75; flex: 1; }
+        .header h1 span.sub { font-size: 0.85rem; color: #888; font-weight: normal; margin-left: 8px; }
+        .back-btn {
+            padding: 7px 14px; background: #6366f1; color: white;
+            border: none; border-radius: 6px; cursor: pointer; text-decoration: none; font-size: 0.9rem;
+        }
+        .add-btn {
+            padding: 7px 14px; background: #10b981; color: white;
+            border: none; border-radius: 6px; cursor: pointer; text-decoration: none;
+            font-size: 0.9rem; font-weight: 600;
+        }
+        .upload-btn {
+            padding: 7px 14px; background: #f59e0b; color: white;
+            border: none; border-radius: 6px; cursor: pointer;
+            font-size: 0.9rem; font-weight: 600;
+        }
+        .upload-btn:hover { background: #d97706; }
+        .drive-auth-btn {
+            padding: 7px 14px; background: #ea4335; color: white;
+            border: none; border-radius: 6px; cursor: pointer; text-decoration: none;
+            font-size: 0.85rem; font-weight: 600;
+        }
+        .drive-connected {
+            padding: 6px 12px; background: #d1fae5; color: #065f46;
+            border-radius: 6px; font-size: 0.82rem; font-weight: 600;
+        }
+
+        .search-bar {
+            background: white; padding: 12px 16px; border-radius: 10px;
+            margin-bottom: 12px; box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+            display: flex; gap: 8px; align-items: center;
+        }
+        .search-bar input {
+            flex: 1; padding: 9px 14px; border: 1.5px solid #d1d5db;
+            border-radius: 6px; font-size: 0.95rem; outline: none;
+        }
+        .search-bar input:focus { border-color: #1b6ca8; }
+        .search-bar button {
+            padding: 9px 20px; background: #1b6ca8; color: white;
+            border: none; border-radius: 6px; cursor: pointer; font-weight: 600;
+        }
+        .clear-btn {
+            padding: 9px 14px; background: #9ca3af; color: white;
+            border: none; border-radius: 6px; cursor: pointer; text-decoration: none;
+        }
+        .btn-return {
+            display: inline-flex; align-items: center; gap: 6px;
+            padding: 7px 14px; background: #ef4444; color: white;
+            border-radius: 20px; text-decoration: none;
+            font-size: 0.9rem; font-weight: 800; white-space: nowrap;
+        }
+        .btn-return:hover { background: #dc2626; color: white; }
+        .search-info { font-size: 0.85rem; color: #6b7280; white-space: nowrap; }
+
+        .table-wrap {
+            background: white; border-radius: 10px;
+            box-shadow: 0 2px 6px rgba(0,0,0,0.1); overflow: hidden;
+        }
+        table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
+        thead tr { background: #0f4c75; color: white; }
+        thead th { padding: 11px 10px; text-align: left; font-weight: 600; white-space: nowrap; }
+        tbody tr { border-bottom: 1px solid #f0f0f0; transition: background 0.15s; }
+        tbody tr:hover { background: #f0f7ff; }
+        tbody td { padding: 9px 10px; vertical-align: top; }
+
+        .url-cell { min-width: 160px; max-width: 190px; }
+        .url-cell a {
+            color: #1b6ca8; text-decoration: none;
+            word-break: break-all; font-size: 0.82rem; display: block;
+        }
+        .url-cell a:hover { text-decoration: underline; }
+        .url-cell a.url2 { color: #0369a1; margin-top: 3px; }
+        .url-cell a.url3 { color: #0e7490; margin-top: 3px; }
+        .url-label {
+            display: inline-block; font-size: 0.7rem; font-weight: 700;
+            padding: 1px 5px; border-radius: 3px; margin-right: 3px; vertical-align: middle;
+        }
+        .url-label.l1 { background: #dbeafe; color: #1d4ed8; }
+        .url-label.l2 { background: #e0f2fe; color: #0369a1; }
+        .url-label.l3 { background: #cffafe; color: #0e7490; }
+
+        .title-cell { max-width: 190px; font-weight: 500; color: #1f2937; }
+
+        .badge {
+            display: inline-block; padding: 2px 8px; border-radius: 10px;
+            font-size: 0.78rem; font-weight: 600; white-space: nowrap;
+        }
+        .badge-slack     { background: #4a154b; color: white; }
+        .badge-evernote  { background: #00a82d; color: white; }
+        .badge-email     { background: #ea4335; color: white; }
+        .badge-web       { background: #1b6ca8; color: white; }
+        .badge-minutes   { background: #f59e0b; color: #1f2937; }
+        .badge-gdrive    { background: #34a853; color: white; }
+        .badge-other     { background: #9ca3af; color: white; }
+
+        .tags-cell { color: #6b7280; font-size: 0.82rem; }
+        .tag {
+            display: inline-block; background: #e0f2fe; color: #0369a1;
+            padding: 1px 7px; border-radius: 8px; margin: 1px 2px 1px 0; font-size: 0.78rem;
+        }
+        .date-cell { color: #6b7280; font-size: 0.82rem; white-space: nowrap; }
+        .memo-cell {
+            max-width: 150px; color: #6b7280; font-size: 0.82rem;
+            overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+        }
+
+        /* Drive保存済み */
+        .drive-saved {
+            display: inline-block; font-size: 0.72rem;
+            background: #d1fae5; color: #065f46;
+            padding: 2px 6px; border-radius: 4px; margin-top: 3px;
+        }
+        .drive-saved a { color: #065f46; text-decoration: none; }
+        .drive-saved a:hover { text-decoration: underline; }
+
+        .action-cell { white-space: nowrap; }
+        .edit-btn {
+            padding: 4px 7px; background: #6366f1; color: white;
+            border: none; border-radius: 4px; cursor: pointer;
+            font-size: 0.76rem; text-decoration: none; margin-right: 2px;
+        }
+        .del-btn {
+            padding: 4px 7px; background: #ef4444; color: white;
+            border: none; border-radius: 4px; cursor: pointer; font-size: 0.76rem;
+        }
+        .slack-btn {
+            padding: 4px 7px; background: #4a154b; color: white;
+            border: none; border-radius: 4px; cursor: pointer;
+            font-size: 0.76rem; margin-right: 2px;
+        }
+        .drive-btn {
+            padding: 4px 7px; background: #34a853; color: white;
+            border: none; border-radius: 4px; cursor: pointer;
+            font-size: 0.76rem; margin-right: 2px;
+        }
+        .drive-btn:disabled { background: #9ca3af; cursor: not-allowed; }
+        .drive-btn.saving { background: #9ca3af; }
+
+        .link-btn {
+            padding: 4px 7px; background: #0ea5e9; color: white;
+            border: none; border-radius: 4px; cursor: pointer;
+            font-size: 0.76rem; margin-right: 2px;
+        }
+        .link-btn:hover { background: #0284c7; }
+        .link-btn.copied { background: #10b981; }
+
+        /* URL列内のボタン行（Drive保存済みのときのみ表示） */
+        .url-actions { margin-top: 6px; display: flex; gap: 4px; flex-wrap: wrap; }
+        .preview-btn {
+            padding: 4px 7px; background: #8b5cf6; color: white;
+            border: none; border-radius: 4px; cursor: pointer;
+            font-size: 0.76rem;
+        }
+        .preview-btn:hover { background: #7c3aed; }
+
+        .empty-state { text-align: center; padding: 60px 20px; color: #9ca3af; }
+        .empty-state .icon { font-size: 3rem; margin-bottom: 12px; }
+
+        #flash-msg {
+            padding: 12px 16px; border-radius: 8px; margin-bottom: 12px;
+            display: none; font-weight: 500;
+        }
+        #flash-msg.success { background: #d1fae5; color: #065f46; }
+        #flash-msg.error   { background: #fee2e2; color: #991b1b; }
+
+        /* Slackモーダル */
+        .modal-overlay {
+            display: none; position: fixed; inset: 0;
+            background: rgba(0,0,0,0.6); z-index: 1000;
+            align-items: center; justify-content: center;
+        }
+        .modal-overlay.active { display: flex; }
+        .modal {
+            background: white; border-radius: 12px;
+            width: 90%; max-width: 760px; max-height: 85vh;
+            display: flex; flex-direction: column;
+            box-shadow: 0 20px 60px rgba(0,0,0,0.3);
+        }
+        .modal-header {
+            background: #4a154b; color: white; padding: 16px 20px;
+            border-radius: 12px 12px 0 0;
+            display: flex; align-items: center; gap: 10px;
+        }
+        .modal-header h3 { flex: 1; font-size: 1rem; }
+        .modal-close {
+            background: none; border: none; color: white;
+            font-size: 1.4rem; cursor: pointer; padding: 0 4px; line-height: 1;
+        }
+        .modal-body { flex: 1; overflow-y: auto; padding: 16px 20px; }
+        .modal-loading { text-align: center; padding: 40px; color: #9ca3af; }
+        .modal-loading .spinner {
+            width: 36px; height: 36px; border: 3px solid #e5e7eb;
+            border-top-color: #4a154b; border-radius: 50%;
+            animation: spin 0.8s linear infinite; margin: 0 auto 12px;
+        }
+        @keyframes spin { to { transform: rotate(360deg); } }
+        .slack-messages { display: flex; flex-direction: column; gap: 10px; }
+        .slack-msg {
+            padding: 12px 14px; border-radius: 8px;
+            border: 1px solid #e5e7eb; background: #fafafa;
+        }
+        .slack-msg.target { background: #f3e8ff; border-color: #a855f7; border-width: 2px; }
+        .slack-msg-header { display: flex; align-items: baseline; gap: 8px; margin-bottom: 6px; }
+        .slack-msg-user { font-weight: 700; color: #1f2937; font-size: 0.88rem; }
+        .slack-msg-time { font-size: 0.78rem; color: #9ca3af; }
+        .slack-msg-target-badge {
+            font-size: 0.72rem; background: #a855f7; color: white;
+            padding: 1px 7px; border-radius: 8px; font-weight: 600;
+        }
+        .slack-msg-text {
+            font-size: 0.88rem; color: #374151; line-height: 1.6;
+            white-space: pre-wrap; word-break: break-word;
+        }
+        .modal-error { text-align: center; padding: 30px; color: #ef4444; }
+        .modal-footer {
+            padding: 12px 20px; border-top: 1px solid #e5e7eb;
+            font-size: 0.82rem; color: #9ca3af; text-align: right;
+        }
+
+        /* 保存候補確認モーダル */
+        .confirm-summary {
+            background: #eff6ff; color: #1e40af;
+            padding: 12px 14px; border-radius: 8px;
+            margin-bottom: 14px; font-size: 0.9rem; line-height: 1.5;
+        }
+        .confirm-candidates { display: flex; flex-direction: column; gap: 8px; }
+        .confirm-cand {
+            display: flex; gap: 12px; align-items: flex-start;
+            padding: 12px 14px; border-radius: 8px;
+            border: 1.5px solid #e5e7eb; background: #fafafa;
+            cursor: pointer; transition: border-color 0.15s, background 0.15s;
+        }
+        .confirm-cand:hover { border-color: #1b6ca8; background: #f0f7ff; }
+        .confirm-cand input[type="radio"] { margin-top: 4px; flex-shrink: 0; }
+        .confirm-cand-info { flex: 1; min-width: 0; }
+        .confirm-cand-kind {
+            font-size: 0.78rem; color: #6b7280; font-weight: 600; margin-bottom: 2px;
+        }
+        .confirm-cand-label {
+            font-size: 0.92rem; color: #1f2937; font-weight: 600; margin-bottom: 2px;
+            word-break: break-all;
+        }
+        .confirm-cand-url {
+            font-size: 0.78rem; color: #6b7280; word-break: break-all;
+        }
+
+        /* デバッグ情報セクション */
+        .debug-section {
+            margin-top: 20px;
+            border: 1px solid #d1d5db;
+            border-radius: 8px;
+            background: #1e293b;
+            color: #e2e8f0;
+            font-family: ui-monospace, 'SF Mono', Consolas, Menlo, monospace;
+            font-size: 0.82rem;
+        }
+        .debug-section summary {
+            cursor: pointer;
+            padding: 10px 14px;
+            font-weight: 700;
+            color: #fbbf24;
+            user-select: none;
+        }
+        .debug-section summary:hover { background: #334155; }
+        .debug-body {
+            padding: 12px 14px 14px;
+            border-top: 1px solid #475569;
+        }
+        .debug-block {
+            margin-bottom: 16px;
+            padding: 10px 12px;
+            background: #0f172a;
+            border-radius: 6px;
+            border-left: 3px solid #38bdf8;
+        }
+        .debug-block:last-child { margin-bottom: 0; }
+        .debug-block-title {
+            font-weight: 700;
+            color: #38bdf8;
+            margin-bottom: 8px;
+        }
+        .debug-kv {
+            display: grid;
+            grid-template-columns: 130px 1fr;
+            gap: 8px;
+            padding: 3px 0;
+            border-bottom: 1px dotted #334155;
+        }
+        .debug-kv:last-child { border-bottom: none; }
+        .debug-k {
+            color: #94a3b8;
+            font-weight: 600;
+        }
+        .debug-v {
+            color: #e2e8f0;
+            word-break: break-all;
+        }
+        .debug-hex {
+            background: #020617;
+            padding: 8px;
+            border-radius: 4px;
+            margin: 4px 0 0;
+            font-size: 0.78rem;
+            line-height: 1.5;
+            overflow-x: auto;
+            color: #a5f3fc;
+        }
+
+        /* アップロードフォーム */
+        .upload-form-group { margin-bottom: 14px; }
+        .upload-form-group label {
+            display: block; font-size: 0.85rem; font-weight: 600;
+            color: #374151; margin-bottom: 4px;
+        }
+        .upload-form-group input[type="text"],
+        .upload-form-group input[type="file"],
+        .upload-form-group textarea {
+            width: 100%; padding: 8px 12px;
+            border: 1.5px solid #d1d5db; border-radius: 6px;
+            font-size: 0.9rem; outline: none; font-family: inherit;
+        }
+        .upload-form-group input:focus,
+        .upload-form-group textarea:focus { border-color: #f59e0b; }
+        .upload-form-group textarea { resize: vertical; min-height: 60px; }
+        .upload-file-info {
+            font-size: 0.82rem; color: #6b7280; margin-top: 5px;
+            padding: 6px 10px; background: #f3f4f6; border-radius: 4px;
+            display: none;
+        }
+        .upload-file-info.active { display: block; }
+    </style>
+</head>
+<body>
+<div class="container">
+
+    <div class="header">
+        <h1>🏔️ ウラルス <span class="sub">URL索引アーカイブ</span></h1>
+        {% if drive_connected %}
+            <span class="drive-connected">✅ Drive連携済み</span>
+            <button class="upload-btn" onclick="openUploadModal()">📤 アップロード</button>
+        {% else %}
+            <a href="{{ url_for('urls.drive_auth') }}" class="drive-auth-btn">🔗 Drive連携</a>
+        {% endif %}
+        <a href="{{ url_for('urls.add') }}" class="add-btn">＋ 追加</a>
+        <a href="{{ url_for('urls.return_to_fujin') }}" class="btn-return">🏠 FUJIN-Pダッシュボードに戻る</a>
+
+    </div>
+
+    <div id="flash-msg"></div>
+
+    {% with messages = get_flashed_messages(with_categories=true) %}
+    {% if messages %}
+    {% for category, message in messages %}
+    <div id="flash-msg" class="{{ category }}" style="display:block; padding:12px 16px; border-radius:8px; margin-bottom:12px; font-weight:500;">
+        {{ message }}
+    </div>
+    {% endfor %}
+    {% endif %}
+    {% endwith %}
+
+    <div class="search-bar">
+        <input type="text" id="search-input" placeholder="URL・タイトル・タグ・メモで検索..."
+               value="{{ search }}" onkeydown="if(event.key==='Enter') doSearch()">
+        <button onclick="doSearch()">🔍 検索</button>
+        {% if search %}
+        <a href="{{ url_for('urls.index') }}" class="clear-btn">✕ クリア</a>
+        {% endif %}
+        <span class="search-info">{{ items|length }} 件表示</span>
+    </div>
+
+    <div class="table-wrap">
+        {% if items %}
+        <table>
+            <thead>
+                <tr>
+                    <th style="width:290px">URL</th>
+                    <th style="width:250px">タイトル</th>
+                    <th style="width:80px">種別</th>
+                    <th style="width:110px">取得日時</th>
+                    <th style="width:135px">操作</th>
+                </tr>
+            </thead>
+            <tbody>
+            {% for item in items %}
+            <tr id="row-{{ item.id }}" data-url="{{ item.url }}">
+                <td class="url-cell">
+                    <span class="url-label l1">1</span>
+                    <a href="{{ item.url }}" target="_blank" rel="noopener noreferrer"
+                       title="{{ item.url }}">{{ item.url[:46] }}{% if item.url|length > 46 %}…{% endif %}</a>
+                    {% if item.url2 %}
+                    <span class="url-label l2">2</span>
+                    <a href="{{ item.url2 }}" target="_blank" rel="noopener noreferrer"
+                       class="url2" title="{{ item.url2 }}">{{ item.url2[:46] }}{% if item.url2|length > 46 %}…{% endif %}</a>
+                    {% endif %}
+                    {% if item.url3 %}
+                    <span class="url-label l3">3</span>
+                    <a href="{{ item.url3 }}" target="_blank" rel="noopener noreferrer"
+                       class="url3" title="{{ item.url3 }}">{{ item.url3[:46] }}{% if item.url3|length > 46 %}…{% endif %}</a>
+                    {% endif %}
+                    {% if item.drive_path %}
+                    <div class="url-actions" id="url-actions-{{ item.id }}">
+                        <button class="preview-btn" id="preview-btn-{{ item.id }}"
+                                onclick="openPreview({{ item.id }})"
+                                title="Google Drive情報のプレビュー">👁 プレビュー</button>
+                        <button class="link-btn" id="link-btn-{{ item.id }}"
+                                onclick="copyShortUrl({{ item.id }})"
+                                title="ウラルス短縮URLをコピー">🔗 短縮URLコピー</button>
+                    </div>
+                    {% endif %}
+                </td>
+                <td class="title-cell">
+                    <a href="{{ url_for('urls.item', item_id=item.id) }}"
+                       style="color:#0f4c75; text-decoration:none; font-weight:500;"
+                       title="詳細ページを開く">{{ item.title or '（タイトルなし）' }}</a>
+                </td>
+                <td>
+                    <span class="badge badge-{{ item.source_type or 'other' }}">
+                        {{ item.source_type or 'other' }}
+                    </span>
+                </td>
+                <td class="date-cell">{{ item.captured_at or item.created_at or '—' }}</td>
+                <td class="action-cell">
+                    {% if item.source_type == 'slack' %}
+                    <button class="slack-btn"
+                            onclick="openSlack('{{ item.url }}', '{{ item.title or 'Slack' }}')">💬</button>
+                    {% endif %}
+                    {% if drive_connected %}
+                    <button class="drive-btn" id="drive-btn-{{ item.id }}"
+                            onclick="saveToDrive({{ item.id }})">📁</button>
+                    {% endif %}
+                    <a href="{{ url_for('urls.edit', item_id=item.id) }}" class="edit-btn"
+                       title="コミュニティ・タグ・メモの閲覧・編集">備考</a>
+                    <button class="del-btn" onclick="deleteItem({{ item.id }})">削除</button>
+                </td>
+            </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+        {% else %}
+        <div class="empty-state">
+            <div class="icon">🏔️</div>
+            <p>{% if search %}「{{ search }}」に一致するURLが見つかりません{% else %}まだURLが登録されていません{% endif %}</p>
+        </div>
+        {% endif %}
+    </div>
+
+</div>
+
+<!-- Slackモーダル -->
+<div class="modal-overlay" id="slack-modal">
+    <div class="modal">
+        <div class="modal-header">
+            <span>💬</span>
+            <h3 id="modal-title">Slackメッセージ</h3>
+            <button class="modal-close" onclick="closeModal()">✕</button>
+        </div>
+        <div class="modal-body" id="modal-body">
+            <div class="modal-loading"><div class="spinner"></div><p>読み込み中...</p></div>
+        </div>
+        <div class="modal-footer" id="modal-footer"></div>
+    </div>
+</div>
+
+<!-- Drive保存候補確認モーダル -->
+<div class="modal-overlay" id="confirm-modal">
+    <div class="modal">
+        <div class="modal-header" style="background:#0f4c75;">
+            <span>📁</span>
+            <h3>Driveに保存するもの</h3>
+            <button class="modal-close" onclick="closeConfirmModal()">✕</button>
+        </div>
+        <div class="modal-body" id="confirm-body"></div>
+        <div class="modal-footer" style="padding:12px 20px; border-top:1px solid #e5e7eb; display:flex; gap:10px; justify-content:flex-end;">
+            <button onclick="closeConfirmModal()"
+                    style="padding:8px 18px; background:#9ca3af; color:white; border:none; border-radius:6px; cursor:pointer;">
+                キャンセル
+            </button>
+            <button onclick="executeConfirmSave()"
+                    style="padding:8px 22px; background:#10b981; color:white; border:none; border-radius:6px; cursor:pointer; font-weight:600;">
+                💾 これを保存
+            </button>
+        </div>
+    </div>
+</div>
+
+<!-- PDFアップロードモーダル -->
+<div class="modal-overlay" id="upload-modal">
+    <div class="modal">
+        <div class="modal-header" style="background:#f59e0b;">
+            <span>📤</span>
+            <h3>ファイルをアップロードしてDriveに保存</h3>
+            <button class="modal-close" onclick="closeUploadModal()">✕</button>
+        </div>
+        <div class="modal-body">
+            <div style="background:#fef3c7; color:#92400e; padding:10px 14px; border-radius:6px; margin-bottom:16px; font-size:0.85rem; line-height:1.5;">
+                💡 ローカルにあるPDF等のファイルを Google Drive にアップロードし、ウラルスに新規アイテムとして登録します。
+                PythonAnywhere上には保存しません。
+            </div>
+
+            <div class="upload-form-group">
+                <label>ファイル <span style="color:#ef4444">*</span></label>
+                <input type="file" id="upload-file" accept=".pdf,.docx,.xlsx,.pptx,.txt,.md,.png,.jpg,.jpeg,.gif,.webp,.svg,.html,.htm,.csv"
+                       onchange="onUploadFileSelected()">
+                <div id="upload-file-info" class="upload-file-info"></div>
+            </div>
+
+            <div class="upload-form-group">
+                <label>タイトル</label>
+                <input type="text" id="upload-title" placeholder="（空欄ならファイル名が使われます）">
+            </div>
+
+            <div class="upload-form-group">
+                <label>コミュニティ・組織</label>
+                <input type="text" id="upload-community" placeholder="例: 福知山公立大学">
+            </div>
+
+            <div class="upload-form-group">
+                <label>タグ</label>
+                <input type="text" id="upload-tags" placeholder="例: AI, 議事録（カンマ区切り）">
+            </div>
+
+            <div class="upload-form-group">
+                <label>メモ</label>
+                <textarea id="upload-memo" rows="3"
+                          placeholder="補足メモや元のURLなどを記録（任意）"></textarea>
+            </div>
+
+            <div id="upload-progress" style="display:none; padding:10px 14px; background:#dbeafe; color:#1e40af; border-radius:6px; margin-top:10px;">
+                <div id="upload-progress-text">⏳ アップロード中...</div>
+            </div>
+        </div>
+        <div class="modal-footer" style="padding:12px 20px; border-top:1px solid #e5e7eb; display:flex; gap:10px; justify-content:flex-end;">
+            <button onclick="closeUploadModal()"
+                    style="padding:8px 18px; background:#9ca3af; color:white; border:none; border-radius:6px; cursor:pointer;">
+                キャンセル
+            </button>
+            <button id="upload-submit-btn" onclick="submitUpload()"
+                    style="padding:8px 22px; background:#10b981; color:white; border:none; border-radius:6px; cursor:pointer; font-weight:600;">
+                📤 アップロード
+            </button>
+        </div>
+    </div>
+</div>
+
+<script>
+// デバッグ情報をモーダル内に表示するかどうか
+// （診断が必要になったら true に戻す）
+const URLS_DEBUG_UI = false;
+
+function doSearch() {
+    const q = $('#search-input').val().trim();
+    location.href = q
+        ? '{{ url_for("urls.index") }}?q=' + encodeURIComponent(q)
+        : '{{ url_for("urls.index") }}';
+}
+
+function showFlash(msg, isError) {
+    const $f = $('#flash-msg');
+    $f.text(msg).removeClass('success error')
+      .addClass(isError ? 'error' : 'success').show();
+    setTimeout(() => $f.fadeOut(), 5000);
+}
+
+function deleteItem(id) {
+    if (!confirm('このURLを削除しますか？')) return;
+    $.ajax({
+        url: '/urls/delete/' + id, method: 'POST',
+        contentType: 'application/json',
+        success: function(resp) {
+            if (resp.success) {
+                $('#row-' + id).fadeOut(300, function() { $(this).remove(); });
+                showFlash('削除しました', false);
+            } else {
+                showFlash('削除失敗: ' + resp.error, true);
+            }
+        },
+        error: function() { showFlash('通信エラー', true); }
+    });
+}
+
+// ─── ウラルス短縮URLをクリップボードへコピー ───
+
+function copyShortUrl(id) {
+    // 自オリジンのウラルス短縮URLを構築
+    const shortUrl = location.origin + '/urls/d/' + id;
+    navigator.clipboard.writeText(shortUrl).then(function() {
+        const $btn = $('#link-btn-' + id);
+        $btn.text('✅ コピー済み').addClass('copied');
+        showFlash('🔗 リンクをコピーしました: ' + shortUrl, false);
+        setTimeout(function() {
+            $btn.text('🔗 短縮URLコピー').removeClass('copied');
+        }, 2000);
+    }).catch(function(err) {
+        showFlash('コピーに失敗しました: ' + err.message, true);
+    });
+}
+
+// ─── Google Drive保存（解析→確認→保存の2段階フロー） ───
+
+function saveToDrive(id) {
+    const $btn = $('#drive-btn-' + id);
+    $btn.prop('disabled', true).addClass('saving').text('⏳');
+
+    // Step 1: URLを解析して保存候補を取得
+    $.ajax({
+        url: '/urls/drive_analyze/' + id,
+        method: 'POST',
+        contentType: 'application/json',
+        success: function(resp) {
+            $btn.prop('disabled', false).removeClass('saving').text('📁');
+            if (!resp.ok) {
+                showFlash('解析失敗: ' + resp.error, true);
+                return;
+            }
+            // Slackは確認なしで即保存（従来動作）
+            if (resp.source_type === 'slack') {
+                executeDriveSave(id, null);
+                return;
+            }
+            // 認証要求 → ブラウザfetchでフォールバック
+            if (resp.needs_auth || resp.source_type === 'auth_required') {
+                browserFetchAndAnalyze(id);
+                return;
+            }
+            // 候補が0件 → エラー（デバッグ情報付き）
+            if (!resp.candidates || resp.candidates.length === 0) {
+                showFlash(
+                    '保存可能なコンテンツが検出できませんでした。',
+                    true
+                );
+                if (URLS_DEBUG_UI) openDebugOnlyModal(id, null, resp.debug);
+                return;
+            }
+            // 候補をモーダルで確認させる
+            openConfirmModal(id, resp, { serverDebug: resp.debug });
+        },
+        error: function(xhr) {
+            $btn.prop('disabled', false).removeClass('saving').text('📁');
+            showFlash('通信エラー: ' + xhr.status, true);
+        }
+    });
+}
+
+// ─── ブラウザfetchフォールバック ───
+// サーバが「認証要求」を検知した場合、ブラウザのログインセッションを使って
+// 直接URLをfetchし、その結果をサーバへ送って解析・保存する。
+
+async function browserFetchAndAnalyze(id) {
+    const $btn = $('#drive-btn-' + id);
+    const $row = $('#row-' + id);
+    const url = $row.attr('data-url');
+    if (!url) {
+        showFlash('URL情報が取得できませんでした', true);
+        return;
+    }
+
+    $btn.prop('disabled', true).addClass('saving').text('🔐');
+    showFlash('🔐 認証付きで再取得しています…', false);
+
+    try {
+        const fetchResult = await browserFetch(url);
+        if (!fetchResult.ok) {
+            $btn.prop('disabled', false).removeClass('saving').text('📁');
+            // 詳細なエラー情報を出す
+            const detail = [
+                'ブラウザ取得失敗: ' + fetchResult.error,
+                '取得先URL: ' + url,
+                '現在のページ: ' + location.origin,
+            ].join(' / ');
+            showFlash(detail, true);
+            // デバッグUIが有効なら、エラー情報をモーダルで詳しく見せる
+            if (URLS_DEBUG_UI) {
+                const browserDebug = {
+                    phase:           'browser_fetch_failed',
+                    requested_url:   url,
+                    current_origin:  location.origin,
+                    error:           fetchResult.error,
+                    error_name:      fetchResult.errorName || '',
+                    cross_origin:    (function() {
+                        try {
+                            return new URL(url).origin !== location.origin;
+                        } catch(e) { return 'unknown'; }
+                    })(),
+                };
+                openDebugOnlyModal(id, browserDebug, null);
+            }
+            return;
+        }
+
+        // ブラウザfetchのデバッグ情報を構築
+        const browserDebug = {
+            phase:           'browser_fetch',
+            requested_url:   url,
+            final_url:       fetchResult.url,
+            content_type:    fetchResult.contentType,
+            content_length:  fetchResult.size,
+            hex_dump:        fetchResult.hexDump,
+        };
+
+        // 解析エンドポイントへ送信
+        $.ajax({
+            url: '/urls/drive_analyze_blob/' + id,
+            method: 'POST',
+            contentType: 'application/json',
+            data: JSON.stringify({
+                source_url:   fetchResult.url,
+                content_type: fetchResult.contentType,
+                data_b64:     fetchResult.dataB64,
+            }),
+            success: function(resp) {
+                $btn.prop('disabled', false).removeClass('saving').text('📁');
+                if (!resp.ok) {
+                    showFlash('解析失敗: ' + resp.error, true);
+                    if (URLS_DEBUG_UI && resp.debug) {
+                        openDebugOnlyModal(id, browserDebug, resp.debug);
+                    }
+                    return;
+                }
+                if (!resp.candidates || resp.candidates.length === 0) {
+                    showFlash(
+                        '認証取得には成功しましたが、保存可能なコンテンツが見つかりませんでした。',
+                        true
+                    );
+                    if (URLS_DEBUG_UI) {
+                        openDebugOnlyModal(id, browserDebug, resp.debug);
+                    }
+                    return;
+                }
+                // 候補をモーダルで確認（モード: ブラウザ取得経由）
+                openConfirmModal(id, resp, {
+                    viaBrowser:    true,
+                    browserDebug:  browserDebug,
+                });
+            },
+            error: function(xhr) {
+                $btn.prop('disabled', false).removeClass('saving').text('📁');
+                showFlash('通信エラー: ' + xhr.status, true);
+            }
+        });
+    } catch (err) {
+        $btn.prop('disabled', false).removeClass('saving').text('📁');
+        showFlash('ブラウザ取得エラー: ' + err.message, true);
+    }
+}
+
+// ブラウザのfetchを使ってURLを取得し、Base64で返す（デバッグ情報付き）
+async function browserFetch(url) {
+    try {
+        const resp = await fetch(url, {
+            credentials: 'include',
+            redirect:    'follow',
+        });
+        if (!resp.ok) {
+            return { ok: false, error: 'HTTP ' + resp.status, errorName: 'HTTPError' };
+        }
+        const contentType = resp.headers.get('Content-Type') || 'application/octet-stream';
+        const finalUrl = resp.url || url;
+        const blob = await resp.blob();
+        const arrayBuf = await blob.arrayBuffer();
+        const bytes = new Uint8Array(arrayBuf);
+        const dataB64 = uint8ToBase64(bytes);
+        const hexDump = bytesToHexDump(bytes, 100);
+        return {
+            ok:          true,
+            url:         finalUrl,
+            contentType: contentType,
+            dataB64:     dataB64,
+            size:        bytes.length,
+            hexDump:     hexDump,
+        };
+    } catch (err) {
+        return {
+            ok: false,
+            error: err.message || String(err),
+            errorName: err.name || 'UnknownError',
+        };
+    }
+}
+
+function uint8ToBase64(bytes) {
+    let binary = '';
+    const chunk = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunk) {
+        binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+    }
+    return btoa(binary);
+}
+
+function bytesToHexDump(bytes, maxBytes) {
+    const limit = Math.min(bytes.length, maxBytes);
+    const lines = [];
+    for (let i = 0; i < limit; i += 16) {
+        const chunk = bytes.subarray(i, Math.min(i + 16, limit));
+        let hexPart = '';
+        let asciiPart = '';
+        for (let j = 0; j < chunk.length; j++) {
+            const b = chunk[j];
+            hexPart += (b < 16 ? '0' : '') + b.toString(16) + ' ';
+            asciiPart += (b >= 32 && b < 127) ? String.fromCharCode(b) : '.';
+        }
+        hexPart = hexPart.padEnd(48, ' ');
+        const offset = i.toString(16).padStart(4, '0');
+        lines.push(offset + '  ' + hexPart + ' ' + asciiPart);
+    }
+    if (bytes.length > maxBytes) {
+        lines.push('... (' + bytes.length + ' bytes total)');
+    }
+    return lines.join('\n');
+}
+
+function blobToBase64(blob) {
+    return new Promise(function(resolve, reject) {
+        const reader = new FileReader();
+        reader.onloadend = function() {
+            const result = reader.result || '';
+            const comma = result.indexOf(',');
+            resolve(comma >= 0 ? result.substring(comma + 1) : result);
+        };
+        reader.onerror = function() { reject(reader.error); };
+        reader.readAsDataURL(blob);
+    });
+}
+
+function executeDriveSave(id, targetUrl) {
+    const $btn = $('#drive-btn-' + id);
+    $btn.prop('disabled', true).addClass('saving').text('⏳');
+
+    const payload = {};
+    if (targetUrl) payload.target_url = targetUrl;
+
+    $.ajax({
+        url: '/urls/drive_save/' + id,
+        method: 'POST',
+        contentType: 'application/json',
+        data: JSON.stringify(payload),
+        success: function(resp) {
+            if (resp.ok) {
+                onDriveSaved(id, resp);
+            } else {
+                $btn.prop('disabled', false).removeClass('saving').text('📁');
+                showFlash('Drive保存失敗: ' + resp.error, true);
+            }
+        },
+        error: function(xhr) {
+            $btn.prop('disabled', false).removeClass('saving').text('📁');
+            showFlash('通信エラー: ' + xhr.status, true);
+        }
+    });
+}
+
+// ブラウザ取得経由でDriveに保存する（認証ページから取った場合）
+async function executeDriveSaveViaBrowser(id, targetUrl) {
+    const $btn = $('#drive-btn-' + id);
+    $btn.prop('disabled', true).addClass('saving').text('⏳');
+    showFlash('🔐 ブラウザ経由で取得・保存しています…', false);
+
+    try {
+        const fetchResult = await browserFetch(targetUrl);
+        if (!fetchResult.ok) {
+            $btn.prop('disabled', false).removeClass('saving').text('📁');
+            showFlash('取得失敗: ' + fetchResult.error, true);
+            return;
+        }
+
+        $.ajax({
+            url: '/urls/drive_save_blob/' + id,
+            method: 'POST',
+            contentType: 'application/json',
+            data: JSON.stringify({
+                source_url:   fetchResult.url,
+                content_type: fetchResult.contentType,
+                data_b64:     fetchResult.dataB64,
+            }),
+            success: function(resp) {
+                if (resp.ok) {
+                    onDriveSaved(id, resp);
+                } else {
+                    $btn.prop('disabled', false).removeClass('saving').text('📁');
+                    showFlash('Drive保存失敗: ' + resp.error, true);
+                }
+            },
+            error: function(xhr) {
+                $btn.prop('disabled', false).removeClass('saving').text('📁');
+                showFlash('通信エラー: ' + xhr.status, true);
+            }
+        });
+    } catch (err) {
+        $btn.prop('disabled', false).removeClass('saving').text('📁');
+        showFlash('ブラウザ取得エラー: ' + err.message, true);
+    }
+}
+
+// 保存成功時の共通処理
+function onDriveSaved(id, resp) {
+    const $btn = $('#drive-btn-' + id);
+    $btn.text('✅').css('background', '#065f46');
+    showFlash('📁 Driveに保存しました: ' + resp.filename, false);
+    // URL列にプレビュー・短縮URLコピーのボタン行を追加（まだ無ければ）
+    const $urlCell = $('#row-' + id + ' .url-cell');
+    if ($urlCell.find('#url-actions-' + id).length === 0) {
+        $urlCell.append(
+            '<div class="url-actions" id="url-actions-' + id + '">' +
+            '<button class="preview-btn" id="preview-btn-' + id + '" ' +
+            'onclick="openPreview(' + id + ')" ' +
+            'title="Google Drive情報のプレビュー">👁 プレビュー</button>' +
+            '<button class="link-btn" id="link-btn-' + id + '" ' +
+            'onclick="copyShortUrl(' + id + ')" ' +
+            'title="ウラルス短縮URLをコピー">🔗 短縮URLコピー</button>' +
+            '</div>'
+        );
+    }
+}
+
+// Google Drive情報のプレビュー：短縮URLのビューページを新規タブで開く
+function openPreview(id) {
+    window.open('/urls/d/' + id, '_blank');
+}
+
+// ─── 保存候補確認モーダル ───
+
+let _confirmItemId = null;
+let _confirmViaBrowser = false;
+
+function _buildDebugSection(serverDebug, browserDebug) {
+    // デバッグUIが無効化されているときは何も出さない
+    if (!URLS_DEBUG_UI) return '';
+
+    let html = '';
+    if (!serverDebug && !browserDebug) return html;
+
+    html += '<details class="debug-section" open>';
+    html += '<summary>🔍 デバッグ情報（クリックで開閉）</summary>';
+    html += '<div class="debug-body">';
+
+    if (browserDebug) {
+        html += '<div class="debug-block">';
+        html += '<div class="debug-block-title">📥 ブラウザ取得</div>';
+        if (browserDebug.requested_url !== undefined)  html += _kv('要求URL',       browserDebug.requested_url);
+        if (browserDebug.current_origin !== undefined) html += _kv('現在のorigin', browserDebug.current_origin);
+        if (browserDebug.cross_origin !== undefined)   html += _kv('クロスオリジン', browserDebug.cross_origin === true ? 'はい' : (browserDebug.cross_origin === false ? 'いいえ' : browserDebug.cross_origin));
+        if (browserDebug.final_url !== undefined)      html += _kv('最終URL',       browserDebug.final_url);
+        if (browserDebug.content_type !== undefined)   html += _kv('Content-Type',  browserDebug.content_type);
+        if (browserDebug.content_length !== undefined) html += _kv('サイズ',         browserDebug.content_length + ' bytes');
+        if (browserDebug.error !== undefined)          html += _kv('エラー',         browserDebug.error);
+        if (browserDebug.error_name)                   html += _kv('エラー種別',     browserDebug.error_name);
+        if (browserDebug.hex_dump)                     html += _hex('先頭バイト',    browserDebug.hex_dump);
+        html += '</div>';
+    }
+
+    if (serverDebug) {
+        html += '<div class="debug-block">';
+        const phase = serverDebug.phase || '';
+        html += '<div class="debug-block-title">🖥️ サーバ' + (phase ? '（' + escHtml(phase) + '）' : '') + '</div>';
+        if (serverDebug.requested_url !== undefined) html += _kv('要求URL',      serverDebug.requested_url);
+        if (serverDebug.source_url !== undefined)    html += _kv('元URL',         serverDebug.source_url);
+        if (serverDebug.final_url !== undefined)     html += _kv('最終URL',       serverDebug.final_url);
+        if (serverDebug.status_code !== undefined && serverDebug.status_code !== null)
+            html += _kv('HTTPステータス', serverDebug.status_code);
+        if (serverDebug.content_type !== undefined)  html += _kv('Content-Type',  serverDebug.content_type);
+        if (serverDebug.parsed_mimetype !== undefined) html += _kv('解析MIME',     serverDebug.parsed_mimetype);
+        if (serverDebug.detected_charset !== undefined) html += _kv('charset',     serverDebug.detected_charset);
+        if (serverDebug.classification !== undefined)  html += _kv('分類',         serverDebug.classification);
+        if (serverDebug.content_length !== undefined)  html += _kv('サイズ',       serverDebug.content_length + ' bytes');
+        if (serverDebug.auth_detected !== undefined)   html += _kv('認証要求検知', serverDebug.auth_detected ? 'はい' : 'いいえ');
+        if (serverDebug.auth_reason)                   html += _kv('検知理由',     serverDebug.auth_reason);
+        if (serverDebug.extracted_count !== undefined) html += _kv('抽出候補数',   serverDebug.extracted_count);
+
+        // リダイレクトチェイン
+        if (serverDebug.history && serverDebug.history.length > 0) {
+            html += '<div class="debug-kv">';
+            html += '<div class="debug-k">リダイレクトチェイン</div>';
+            html += '<div class="debug-v"><ol style="margin:0;padding-left:18px;">';
+            serverDebug.history.forEach(function(h) {
+                html += '<li>' + escHtml(h.status) + ' ' + escHtml(h.url || '') +
+                        (h.location ? ' → ' + escHtml(h.location) : '') + '</li>';
+            });
+            html += '</ol></div></div>';
+        }
+
+        if (serverDebug.hex_dump) html += _hex('先頭バイト', serverDebug.hex_dump);
+        if (serverDebug.error) html += _kv('エラー', serverDebug.error);
+        html += '</div>';
+    }
+
+    html += '</div>';
+    html += '</details>';
+    return html;
+}
+
+function _kv(k, v) {
+    return '<div class="debug-kv"><div class="debug-k">' + escHtml(k) +
+           '</div><div class="debug-v">' + escHtml(String(v == null ? '' : v)) + '</div></div>';
+}
+
+function _hex(k, dump) {
+    return '<div class="debug-kv"><div class="debug-k">' + escHtml(k) +
+           '</div><div class="debug-v"><pre class="debug-hex">' + escHtml(dump) + '</pre></div></div>';
+}
+
+function openConfirmModal(id, analyzeResp, opts) {
+    _confirmItemId = id;
+    _confirmViaBrowser = !!(opts && opts.viaBrowser);
+    const browserDebug = opts ? opts.browserDebug : null;
+    const serverDebug  = (opts && opts.serverDebug) ? opts.serverDebug : analyzeResp.debug;
+    const cands = analyzeResp.candidates || [];
+
+    let bodyHtml = '';
+
+    // 解析サマリ
+    if (analyzeResp.source_type === 'binary') {
+        bodyHtml += '<div class="confirm-summary">';
+        bodyHtml += '✅ このURLは<strong>ファイル本体</strong>を返しました（';
+        bodyHtml += escHtml(analyzeResp.source_mimetype || '不明');
+        bodyHtml += '）。下のファイルを保存します。';
+        if (_confirmViaBrowser) {
+            bodyHtml += '<br><span style="color:#1e40af;font-size:0.85rem;">🔐 ブラウザのログインセッションで取得済み</span>';
+        }
+        bodyHtml += '</div>';
+    } else if (analyzeResp.source_type === 'html') {
+        bodyHtml += '<div class="confirm-summary">';
+        bodyHtml += '🔎 このURLはHTMLページでした。ページ内に埋め込まれている下記の';
+        bodyHtml += '<strong>' + cands.length + '件</strong>のリソースが保存候補です。';
+        bodyHtml += 'どれを保存するか選んでください。';
+        if (_confirmViaBrowser) {
+            bodyHtml += '<br><span style="color:#1e40af;font-size:0.85rem;">🔐 ブラウザのログインセッションで取得済み</span>';
+        }
+        bodyHtml += '</div>';
+    }
+
+    // 候補リスト
+    bodyHtml += '<div class="confirm-candidates">';
+    cands.forEach(function(c, i) {
+        const checked = (i === 0) ? 'checked' : '';
+        const kindLabel = {
+            'direct': '📄 本体ファイル',
+            'iframe': '🖼️ 埋め込み(iframe)',
+            'embed':  '🖼️ 埋め込み(embed)',
+            'object': '🖼️ 埋め込み(object)',
+            'link':   '🔗 リンク先',
+        }[c.kind] || c.kind;
+
+        bodyHtml += '<label class="confirm-cand">';
+        bodyHtml += '<input type="radio" name="cand" value="' + escHtml(c.url) + '" ' + checked + '>';
+        bodyHtml += '<div class="confirm-cand-info">';
+        bodyHtml += '<div class="confirm-cand-kind">' + escHtml(kindLabel) + '</div>';
+        bodyHtml += '<div class="confirm-cand-label">' + escHtml(c.label) + '</div>';
+        bodyHtml += '<div class="confirm-cand-url">' + escHtml(c.url) + '</div>';
+        bodyHtml += '</div>';
+        bodyHtml += '</label>';
+    });
+    bodyHtml += '</div>';
+
+    // デバッグ情報セクション
+    bodyHtml += _buildDebugSection(serverDebug, browserDebug);
+
+    $('#confirm-body').html(bodyHtml);
+    $('#confirm-modal').addClass('active');
+}
+
+// 候補が無い／エラー時にもデバッグ情報だけを見せるための変種
+function openDebugOnlyModal(id, browserDebug, serverDebug) {
+    _confirmItemId = id;
+    _confirmViaBrowser = false;
+    let bodyHtml = '<div class="confirm-summary" style="background:#fee2e2;color:#991b1b;">';
+    bodyHtml += '⚠️ 保存候補が見つかりませんでした。下のデバッグ情報をClaudeに共有してください。';
+    bodyHtml += '</div>';
+    bodyHtml += _buildDebugSection(serverDebug, browserDebug);
+    $('#confirm-body').html(bodyHtml);
+    // 保存ボタンは無効化したいので、隠す＋キャンセルのみに
+    $('#confirm-modal .modal-footer button').last().hide();
+    $('#confirm-modal').addClass('active');
+}
+
+function closeConfirmModal() {
+    $('#confirm-modal').removeClass('active');
+    $('#confirm-modal .modal-footer button').show();   // 次回のために戻す
+    _confirmItemId = null;
+    _confirmViaBrowser = false;
+}
+
+function executeConfirmSave() {
+    const targetUrl = $('input[name="cand"]:checked').val();
+    if (!targetUrl) {
+        showFlash('保存対象が選択されていません', true);
+        return;
+    }
+    const id = _confirmItemId;
+    const viaBrowser = _confirmViaBrowser;
+    closeConfirmModal();
+    if (viaBrowser) {
+        executeDriveSaveViaBrowser(id, targetUrl);
+    } else {
+        executeDriveSave(id, targetUrl);
+    }
+}
+
+// ─── ファイルアップロードモーダル ───
+
+function openUploadModal() {
+    // フォームを初期化
+    $('#upload-file').val('');
+    $('#upload-title').val('');
+    $('#upload-community').val('');
+    $('#upload-tags').val('');
+    $('#upload-memo').val('');
+    $('#upload-file-info').removeClass('active').text('');
+    $('#upload-progress').hide();
+    $('#upload-submit-btn').prop('disabled', false).text('📤 アップロード');
+    $('#upload-modal').addClass('active');
+}
+
+function closeUploadModal() {
+    $('#upload-modal').removeClass('active');
+}
+
+function onUploadFileSelected() {
+    const fileInput = document.getElementById('upload-file');
+    if (!fileInput.files || fileInput.files.length === 0) {
+        $('#upload-file-info').removeClass('active').text('');
+        return;
+    }
+    const f = fileInput.files[0];
+    const sizeKb = (f.size / 1024).toFixed(1);
+    const sizeStr = f.size > 1024 * 1024
+        ? (f.size / 1024 / 1024).toFixed(2) + ' MB'
+        : sizeKb + ' KB';
+    $('#upload-file-info')
+        .addClass('active')
+        .html(
+            '📎 <strong>' + escHtml(f.name) + '</strong><br>' +
+            'サイズ: ' + sizeStr + ' / 種別: ' + escHtml(f.type || '不明')
+        );
+    // タイトルが空ならファイル名を初期値に
+    if (!$('#upload-title').val().trim()) {
+        // 拡張子を除いたファイル名
+        const baseName = f.name.replace(/\.[^.]+$/, '');
+        $('#upload-title').val(baseName);
+    }
+}
+
+function submitUpload() {
+    const fileInput = document.getElementById('upload-file');
+    if (!fileInput.files || fileInput.files.length === 0) {
+        showFlash('ファイルを選択してください', true);
+        return;
+    }
+    const f = fileInput.files[0];
+
+    const formData = new FormData();
+    formData.append('file',      f);
+    formData.append('title',     $('#upload-title').val().trim());
+    formData.append('community', $('#upload-community').val().trim());
+    formData.append('tags',      $('#upload-tags').val().trim());
+    formData.append('memo',      $('#upload-memo').val().trim());
+
+    $('#upload-submit-btn').prop('disabled', true).text('⏳ アップロード中…');
+    $('#upload-progress').show();
+    $('#upload-progress-text').text('⏳ ファイルをDriveにアップロード中... ('
+        + (f.size > 1024 * 1024 ? (f.size / 1024 / 1024).toFixed(2) + ' MB' : Math.round(f.size / 1024) + ' KB')
+        + ')');
+
+    $.ajax({
+        url: '/urls/upload_pdf',
+        method: 'POST',
+        data: formData,
+        processData: false,
+        contentType: false,
+        success: function(resp) {
+            if (resp.success) {
+                showFlash('📤 アップロード成功: ' + resp.filename, false);
+                closeUploadModal();
+                // 一覧をリロードして新しいアイテムを表示
+                setTimeout(function() { location.reload(); }, 800);
+            } else {
+                $('#upload-submit-btn').prop('disabled', false).text('📤 アップロード');
+                $('#upload-progress').hide();
+                showFlash('アップロード失敗: ' + resp.error, true);
+            }
+        },
+        error: function(xhr) {
+            $('#upload-submit-btn').prop('disabled', false).text('📤 アップロード');
+            $('#upload-progress').hide();
+            let msg = '通信エラー: ' + xhr.status;
+            if (xhr.status === 413) {
+                msg = 'ファイルサイズが大きすぎます（サーバ上限を超えています）';
+            }
+            showFlash(msg, true);
+        }
+    });
+}
+
+// ─── Slackモーダル ───
+
+function openSlack(url, title) {
+    $('#modal-title').text(title || 'Slackメッセージ');
+    $('#modal-body').html('<div class="modal-loading"><div class="spinner"></div><p>Slack APIに接続中...</p></div>');
+    $('#modal-footer').text('');
+    $('#slack-modal').addClass('active');
+
+    $.ajax({
+        url: '{{ url_for("urls.slack_messages") }}',
+        method: 'POST',
+        contentType: 'application/json',
+        data: JSON.stringify({ url: url }),
+        success: function(resp) {
+            if (!resp.ok) {
+                $('#modal-body').html('<div class="modal-error">⚠️ ' + resp.error + '</div>');
+                return;
+            }
+            renderMessages(resp.messages, resp.target_ts);
+            $('#modal-footer').text('チャンネル: ' + resp.channel_id + '　取得件数: ' + resp.messages.length + '件');
+        },
+        error: function(xhr) {
+            $('#modal-body').html('<div class="modal-error">⚠️ 通信エラー: ' + xhr.status + '</div>');
+        }
+    });
+}
+
+function renderMessages(messages, targetTs) {
+    if (!messages || messages.length === 0) {
+        $('#modal-body').html('<div class="modal-error">メッセージが見つかりませんでした</div>');
+        return;
+    }
+    let html = '<div class="slack-messages">';
+    messages.forEach(function(msg) {
+        html += '<div class="slack-msg' + (msg.is_target ? ' target' : '') + '">';
+        html += '<div class="slack-msg-header">';
+        html += '<span class="slack-msg-user">@' + escHtml(msg.user) + '</span>';
+        html += '<span class="slack-msg-time">' + escHtml(msg.datetime) + '</span>';
+        if (msg.is_target) html += '<span class="slack-msg-target-badge">★ 対象</span>';
+        html += '</div>';
+        html += '<div class="slack-msg-text">' + escHtml(msg.text) + '</div>';
+        html += '</div>';
+    });
+    html += '</div>';
+    $('#modal-body').html(html);
+    const $target = $('#modal-body .target');
+    if ($target.length) {
+        $('#modal-body').scrollTop($target.offset().top - $('#modal-body').offset().top - 20);
+    }
+}
+
+function closeModal() { $('#slack-modal').removeClass('active'); }
+function escHtml(str) {
+    return String(str || '')
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+$('#slack-modal').on('click', function(e) { if ($(e.target).is('#slack-modal')) closeModal(); });
+$('#confirm-modal').on('click', function(e) { if ($(e.target).is('#confirm-modal')) closeConfirmModal(); });
+$('#upload-modal').on('click', function(e) { if ($(e.target).is('#upload-modal')) closeUploadModal(); });
+$(document).on('keydown', function(e) {
+    if (e.key === 'Escape') {
+        closeModal();
+        closeConfirmModal();
+        closeUploadModal();
+    }
+});
+</script>
+</body>
+</html>

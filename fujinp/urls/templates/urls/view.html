@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{ item.title or 'アイテム' }} - ウラルス</title>
+    <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        html, body { height: 100%; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Hiragino Sans", sans-serif;
+            background: #0f4c75;
+            display: flex; flex-direction: column;
+            min-height: 100vh;
+        }
+
+        /* ヘッダ */
+        .top-bar {
+            background: white;
+            padding: 10px 16px;
+            box-shadow: 0 2px 6px rgba(0,0,0,0.2);
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            flex-wrap: wrap;
+        }
+        .top-bar .logo {
+            font-size: 1.1rem; font-weight: 700; color: #0f4c75;
+            text-decoration: none; white-space: nowrap;
+        }
+        .top-bar .logo:hover { text-decoration: underline; }
+        .top-bar .title {
+            flex: 1; font-size: 0.95rem; color: #1f2937; font-weight: 500;
+            overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+            min-width: 180px;
+        }
+
+        .short-url-box {
+            display: flex; align-items: center; gap: 8px;
+            background: #f0f7ff; border: 1px solid #1b6ca8;
+            border-radius: 6px; padding: 6px 10px;
+            font-size: 0.85rem;
+        }
+        .short-url-box .label {
+            font-weight: 700; color: #0f4c75; white-space: nowrap;
+        }
+        .short-url-box .url-text {
+            color: #1f2937; font-family: ui-monospace, Consolas, monospace;
+            word-break: break-all;
+        }
+        .copy-btn {
+            padding: 5px 12px; background: #1b6ca8; color: white;
+            border: none; border-radius: 4px; cursor: pointer;
+            font-size: 0.82rem; white-space: nowrap;
+        }
+        .copy-btn:hover { background: #0f4c75; }
+        .copy-btn.copied { background: #10b981; }
+
+        .open-drive-btn {
+            padding: 6px 12px; background: #34a853; color: white;
+            border: none; border-radius: 6px; cursor: pointer;
+            font-size: 0.85rem; text-decoration: none; white-space: nowrap;
+        }
+        .open-drive-btn:hover { background: #1e7e34; }
+
+        /* メタ情報行 */
+        .meta-bar {
+            background: #1b6ca8; color: white;
+            padding: 7px 16px; font-size: 0.82rem;
+            display: flex; gap: 16px; flex-wrap: wrap;
+        }
+        .meta-bar .meta-item { display: flex; gap: 5px; }
+        .meta-bar .meta-key { opacity: 0.75; }
+        .meta-bar .meta-val { font-weight: 500; }
+
+        /* プレビュー本体 */
+        .preview-area {
+            flex: 1;
+            background: #1f2937;
+            min-height: 600px;
+            display: flex;
+        }
+        .preview-area iframe {
+            width: 100%; height: 100%;
+            border: none;
+            min-height: 600px;
+        }
+        .preview-fallback {
+            color: white; text-align: center; padding: 60px 20px;
+            margin: auto;
+        }
+        .preview-fallback a { color: #38bdf8; }
+
+        #copy-toast {
+            position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%);
+            background: #1f2937; color: white; padding: 10px 20px;
+            border-radius: 8px; font-size: 0.88rem; display: none; z-index: 999;
+        }
+    </style>
+</head>
+<body>
+
+<div class="top-bar">
+    <a href="{{ url_for('urls.index') }}" class="logo">🏔️ ウラルス</a>
+    <span class="title">{{ item.title or '（タイトルなし）' }}</span>
+
+    <div class="short-url-box">
+        <span class="label">🔗</span>
+        <span class="url-text" id="short-url">{{ short_url }}</span>
+        <button class="copy-btn" id="copy-btn" onclick="copyShortUrl()">📋 コピー</button>
+    </div>
+</div>
+
+{% if item.community or item.tags or item.captured_at %}
+<div class="meta-bar">
+    {% if item.community %}
+    <div class="meta-item">
+        <span class="meta-key">コミュニティ:</span>
+        <span class="meta-val">{{ item.community }}</span>
+    </div>
+    {% endif %}
+    {% if item.tags %}
+    <div class="meta-item">
+        <span class="meta-key">タグ:</span>
+        <span class="meta-val">{{ item.tags }}</span>
+    </div>
+    {% endif %}
+    {% if item.captured_at %}
+    <div class="meta-item">
+        <span class="meta-key">取得日時:</span>
+        <span class="meta-val">{{ item.captured_at }}</span>
+    </div>
+    {% endif %}
+</div>
+{% endif %}
+
+<div class="preview-area">
+    {% if preview_url %}
+        <iframe src="{{ preview_url }}"
+                allow="autoplay"
+                allowfullscreen></iframe>
+    {% else %}
+        <div class="preview-fallback">
+            <p>📄 このアイテムのプレビューは表示できません。</p>
+            <p style="margin-top:12px;">
+                <a href="{{ drive_path }}" target="_blank" rel="noopener noreferrer">
+                    Driveで開く →
+                </a>
+            </p>
+        </div>
+    {% endif %}
+</div>
+
+<div id="copy-toast">📋 コピーしました</div>
+
+<script>
+const SHORT_URL = '{{ short_url }}';
+
+function copyShortUrl() {
+    navigator.clipboard.writeText(SHORT_URL).then(function() {
+        const $btn = $('#copy-btn');
+        $btn.text('✅ コピー済み').addClass('copied');
+        $('#copy-toast').fadeIn(200).delay(2000).fadeOut(400);
+        setTimeout(() => $btn.text('📋 コピー').removeClass('copied'), 2500);
+    });
+}
+</script>
+</body>
+</html>

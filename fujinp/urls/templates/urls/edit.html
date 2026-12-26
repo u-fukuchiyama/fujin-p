@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% if mode == 'add' %}URL追加{% else %}備考（閲覧・編集）{% endif %} - ウラルス</title>
+    <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Hiragino Sans", sans-serif;
+            background: linear-gradient(135deg, #0f4c75 0%, #1b6ca8 100%);
+            min-height: 100vh; padding: 15px;
+        }
+        .container { max-width: 800px; margin: 0 auto; }
+
+        .header {
+            background: white; padding: 14px 20px; border-radius: 10px;
+            margin-bottom: 15px; box-shadow: 0 2px 6px rgba(0,0,0,0.15);
+            display: flex; align-items: center; gap: 12px;
+        }
+        .header h1 { font-size: 1.3rem; color: #0f4c75; flex: 1; }
+        .back-btn {
+            padding: 7px 14px; background: #6b7280; color: white;
+            border: none; border-radius: 6px; cursor: pointer;
+            text-decoration: none; font-size: 0.9rem;
+        }
+
+        .card { background: white; padding: 28px 30px; border-radius: 10px; box-shadow: 0 2px 6px rgba(0,0,0,0.1); }
+
+        .form-group { margin-bottom: 16px; }
+        .form-group label {
+            display: block; margin-bottom: 5px;
+            font-weight: 600; color: #374151; font-size: 0.9rem;
+        }
+        .form-group label .required { color: #ef4444; margin-left: 3px; }
+        .form-group input[type="text"],
+        .form-group input[type="url"],
+        .form-group input[type="datetime-local"],
+        .form-group select,
+        .form-group textarea {
+            width: 100%; padding: 10px 12px;
+            border: 1.5px solid #d1d5db; border-radius: 6px;
+            font-size: 0.92rem; outline: none; font-family: inherit;
+            transition: border-color 0.2s;
+        }
+        .form-group input:focus,
+        .form-group select:focus,
+        .form-group textarea:focus { border-color: #1b6ca8; }
+        .form-group textarea { resize: vertical; min-height: 80px; }
+        .form-group .hint { font-size: 0.8rem; color: #9ca3af; margin-top: 4px; }
+
+        /* URLグループ */
+        .url-group {
+            background: #f8fafc;
+            border: 1px solid #e2e8f0;
+            border-radius: 8px;
+            padding: 16px 18px;
+            margin-bottom: 16px;
+        }
+        .url-group-title {
+            font-size: 0.85rem; font-weight: 700; color: #64748b;
+            margin-bottom: 10px; text-transform: uppercase; letter-spacing: 0.05em;
+        }
+        .url-row { display: flex; gap: 8px; align-items: flex-start; margin-bottom: 8px; }
+        .url-row:last-child { margin-bottom: 0; }
+        .url-badge {
+            display: inline-flex; align-items: center; justify-content: center;
+            width: 24px; height: 36px; border-radius: 4px;
+            font-size: 0.78rem; font-weight: 700; flex-shrink: 0; margin-top: 1px;
+        }
+        .url-badge.b1 { background: #dbeafe; color: #1d4ed8; }
+        .url-badge.b2 { background: #e0f2fe; color: #0369a1; }
+        .url-badge.b3 { background: #cffafe; color: #0e7490; }
+        .url-row input { flex: 1; }
+        .url-preview {
+            font-size: 0.78rem; color: #6b7280; margin-top: 3px;
+            padding-left: 32px; word-break: break-all;
+        }
+        .url-preview a { color: #1b6ca8; }
+
+        .btn-row { display: flex; gap: 10px; margin-top: 24px; }
+        .btn-save {
+            padding: 10px 28px; background: #10b981; color: white;
+            border: none; border-radius: 6px; cursor: pointer;
+            font-size: 0.95rem; font-weight: 700;
+        }
+        .btn-save:hover { background: #059669; }
+        .btn-cancel {
+            padding: 10px 20px; background: #9ca3af; color: white;
+            border: none; border-radius: 6px; cursor: pointer;
+            font-size: 0.95rem; text-decoration: none;
+        }
+
+        #result {
+            padding: 12px 16px; border-radius: 6px; margin-bottom: 16px;
+            display: none; font-weight: 500;
+        }
+        #result.success { background: #d1fae5; color: #065f46; }
+        #result.error   { background: #fee2e2; color: #991b1b; }
+    </style>
+</head>
+<body>
+<div class="container">
+
+    <div class="header">
+        <a href="{{ url_for('urls.index') }}" class="back-btn">← 一覧へ</a>
+        <h1>{% if mode == 'add' %}🏔️ URL追加{% else %}📝 備考（閲覧・編集）{% endif %}</h1>
+    </div>
+
+    <div id="result"></div>
+
+    <div class="card">
+
+        <!-- URL グループ -->
+        <div class="url-group">
+            <div class="url-group-title">🔗 URL</div>
+
+            <div class="url-row">
+                <span class="url-badge b1">1</span>
+                <input type="url" id="f-url" placeholder="https://（必須）"
+                       value="{{ item.url if item else '' }}" oninput="updatePreview('f-url','prev1')">
+            </div>
+            <div class="url-preview" id="prev1">
+                {% if item and item.url %}<a href="{{ item.url }}" target="_blank">{{ item.url }}</a>{% endif %}
+            </div>
+
+            <div class="url-row" style="margin-top:10px">
+                <span class="url-badge b2">2</span>
+                <input type="url" id="f-url2" placeholder="https://（任意）"
+                       value="{{ item.url2 if item and item.url2 else '' }}" oninput="updatePreview('f-url2','prev2')">
+            </div>
+            <div class="url-preview" id="prev2">
+                {% if item and item.url2 %}<a href="{{ item.url2 }}" target="_blank">{{ item.url2 }}</a>{% endif %}
+            </div>
+
+            <div class="url-row" style="margin-top:10px">
+                <span class="url-badge b3">3</span>
+                <input type="url" id="f-url3" placeholder="https://（任意）"
+                       value="{{ item.url3 if item and item.url3 else '' }}" oninput="updatePreview('f-url3','prev3')">
+            </div>
+            <div class="url-preview" id="prev3">
+                {% if item and item.url3 %}<a href="{{ item.url3 }}" target="_blank">{{ item.url3 }}</a>{% endif %}
+            </div>
+        </div>
+
+        <div class="form-group">
+            <label>タイトル・件名</label>
+            <input type="text" id="f-title" placeholder="記事タイトル、メールの件名など"
+                   value="{{ item.title if item and item.title else '' }}">
+        </div>
+
+        <div class="form-group">
+            <label>情報源種別</label>
+            <select id="f-source-type">
+                {% set st = item.source_type if item and item.source_type else 'other' %}
+                <option value="web"      {% if st=='web'      %}selected{% endif %}>🌐 web</option>
+                <option value="slack"    {% if st=='slack'    %}selected{% endif %}>💬 slack</option>
+                <option value="evernote" {% if st=='evernote' %}selected{% endif %}>🐘 evernote</option>
+                <option value="email"    {% if st=='email'    %}selected{% endif %}>✉️ email</option>
+                <option value="minutes"  {% if st=='minutes'  %}selected{% endif %}>📋 minutes（議事録）</option>
+                <option value="gdrive"   {% if st=='gdrive'   %}selected{% endif %}>📁 gdrive</option>
+                <option value="other"    {% if st=='other'    %}selected{% endif %}>📎 other</option>
+            </select>
+        </div>
+
+        <div class="form-group">
+            <label>コミュニティ・組織</label>
+            <input type="text" id="f-community" placeholder="例: 福知山公立大学、情報処理学会"
+                   value="{{ item.community if item and item.community else '' }}">
+        </div>
+
+        <div class="form-group">
+            <label>タグ</label>
+            <input type="text" id="f-tags" placeholder="例: AI, 議事録, 2024年度（カンマ区切り）"
+                   value="{{ item.tags if item and item.tags else '' }}">
+        </div>
+
+        <div class="form-group">
+            <label>取得日時</label>
+            <input type="datetime-local" id="f-captured-at"
+                   value="{{ item.captured_at[:16].replace(' ','T') if item and item.captured_at else '' }}">
+            <div class="hint">空欄の場合は現在日時が自動設定されます</div>
+        </div>
+
+        <div class="form-group">
+            <label>メモ</label>
+            <textarea id="f-memo" placeholder="補足メモ、要約など">{{ item.memo if item and item.memo else '' }}</textarea>
+        </div>
+
+        <div class="form-group">
+            <label>Google Drive格納先URL</label>
+            <input type="url" id="f-drive-path" placeholder="https://drive.google.com/...（第2弾で使用）"
+                   value="{{ item.drive_path if item and item.drive_path else '' }}">
+        </div>
+
+        <div class="btn-row">
+            <button class="btn-save" onclick="saveForm()">
+                {% if mode == 'add' %}💾 保存{% else %}💾 更新{% endif %}
+            </button>
+            <a href="{{ url_for('urls.index') }}" class="btn-cancel">キャンセル</a>
+        </div>
+    </div>
+
+</div>
+<script>
+const MODE    = '{{ mode }}';
+const ITEM_ID = {{ item.id if item else 'null' }};
+
+function updatePreview(inputId, previewId) {
+    const url = $('#' + inputId).val().trim();
+    const $p = $('#' + previewId);
+    $p.html(url ? '<a href="' + url + '" target="_blank" rel="noopener noreferrer">' + url + '</a>' : '');
+}
+
+function showResult(msg, isError) {
+    const $r = $('#result');
+    $r.text(msg).removeClass('success error')
+      .addClass(isError ? 'error' : 'success').show();
+    if (!isError) setTimeout(() => $r.fadeOut(), 4000);
+}
+
+function saveForm() {
+    const url = $('#f-url').val().trim();
+    if (!url) { showResult('URL（1番）は必須です', true); return; }
+
+    const data = {
+        url:          url,
+        url2:         $('#f-url2').val().trim(),
+        url3:         $('#f-url3').val().trim(),
+        title:        $('#f-title').val().trim(),
+        source_type:  $('#f-source-type').val(),
+        community:    $('#f-community').val().trim(),
+        tags:         $('#f-tags').val().trim(),
+        captured_at:  $('#f-captured-at').val(),
+        memo:         $('#f-memo').val().trim(),
+        drive_path:   $('#f-drive-path').val().trim(),
+    };
+
+    const endpoint = MODE === 'add'
+        ? '{{ url_for("urls.save") }}'
+        : '/urls/update/' + ITEM_ID;
+
+    $.ajax({
+        url: endpoint, method: 'POST',
+        contentType: 'application/json',
+        data: JSON.stringify(data),
+        success: function(resp) {
+            if (resp.success) {
+                showResult(MODE === 'add' ? '保存しました' : '更新しました', false);
+                setTimeout(() => { location.href = '{{ url_for("urls.index") }}'; }, 1200);
+            } else {
+                showResult('エラー: ' + resp.error, true);
+            }
+        },
+        error: function(xhr) { showResult('通信エラー: ' + xhr.status, true); }
+    });
+}
+</script>
+</body>
+</html>
