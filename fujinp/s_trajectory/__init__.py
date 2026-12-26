@@ -33,3 +33,4 @@ s_trajectory_bp = Blueprint(
 )
 
 from . import routes
+from . import ledgers  # noqa: E402,F401  3つの台帳（公認団体・学生プロジェクト・STL）2026-12-21

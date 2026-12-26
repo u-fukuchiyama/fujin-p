@@ -1,0 +1,33 @@
+{# SPDX-FileCopyrightText: 2024-2026 Toyoaki Nishida / SPDX-License-Identifier: AGPL-3.0-or-later / This file is part of FUJIN-P. Source: https://github.com/u-fukuchiyama/fujin-p #}
+<style>
+  * { box-sizing: border-box; }
+  body { font-family: -apple-system, "Hiragino Sans", "Meiryo", sans-serif; margin: 0; background: #f6f7fb; color: #222; font-size: 14px; }
+  .wrap { max-width: 1400px; margin: 0 auto; padding: 14px; }
+  .header { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
+  .header h1 { font-size: 20px; margin: 0 10px 0 4px; }
+  .muted { color: #666; font-size: 12px; }
+  .btn { display: inline-block; padding: 5px 11px; border-radius: 6px; border: 1px solid #c9cddb; background: #fff;
+         color: #223; text-decoration: none; font-size: 13px; cursor: pointer; }
+  .btn:hover { background: #eef1f8; }
+  .btn.fujin { background: #c62828; color: #fff; border-color: #c62828; }
+  .btn.primary { background: #3657a8; color: #fff; border-color: #3657a8; }
+  .btn.small { padding: 2px 7px; font-size: 12px; }
+  .btn[disabled] { opacity: .5; cursor: default; }
+  .tabs { display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 2px solid #3657a8; margin-bottom: 12px; }
+  .tab { padding: 7px 16px; border-radius: 8px 8px 0 0; background: #e3e7f2; color: #223; text-decoration: none; font-size: 14px; white-space: nowrap; }
+  .tab.on { background: #3657a8; color: #fff; }
+  .card { background: #fff; border-radius: 10px; padding: 14px; box-shadow: 0 1px 3px rgba(0,0,0,.08); margin-bottom: 12px; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }
+  input[type=text], input[type=number], select { padding: 5px 7px; border: 1px solid #c9cddb; border-radius: 6px; font-size: 13px; }
+  table.t { border-collapse: collapse; width: 100%; font-size: 13px; }
+  table.t th, table.t td { border-bottom: 1px solid #eceef4; padding: 5px 7px; vertical-align: top; }
+  table.t th { background: #f1f3f9; text-align: left; white-space: nowrap; position: sticky; top: 0; }
+  td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  tr.gone td { color: #aaa; text-decoration: line-through; }
+  .badge { display: inline-block; font-size: 11px; padding: 1px 6px; border-radius: 8px; background: #e3e7f2; color: #3657a8; }
+  .badge.warn { background: #fdecea; color: #b71c1c; }
+  .msg { padding: 7px 10px; border-radius: 6px; font-size: 13px; margin: 6px 0; }
+  .msg.ok { background: #e8f5e9; color: #1b5e20; } .msg.err { background: #fdecea; color: #b71c1c; }
+  td.sum, th.sum { background: #f6f7fd; font-weight: 700; }
+  .clip { max-width: 360px; }
+</style>

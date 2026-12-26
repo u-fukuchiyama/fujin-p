@@ -1,0 +1,116 @@
+{# SPDX-FileCopyrightText: 2024-2026 Toyoaki Nishida / SPDX-License-Identifier: AGPL-3.0-or-later / This file is part of FUJIN-P. Source: https://github.com/u-fukuchiyama/fujin-p #}
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{{ L.label }}台帳 - Sトラ - FUJIN-P</title>
+  {% include 's_trajectory/_ledger_style.html' %}
+</head>
+<body>
+<div class="wrap">
+  <div class="header">
+    <a class="btn" href="{{ url_for('s_trajectory.index') }}">🎓 Sトラのトップ</a>
+    <a class="btn fujin" href="{{ url_for('s_trajectory.return_to_fujin') }}">FUJIN-P</a>
+    <h1>📚 3つの台帳</h1>
+    <span class="muted">公式データ集の表を行ごとに写した台帳（公式の表が正本．取り込みで合わせる）</span>
+  </div>
+
+  <div class="tabs">
+    {% for k in kind_order %}{% set D = ledgers[k] %}
+    <a class="tab {{ 'on' if k == kind }}" href="{{ url_for('s_trajectory.ledgers_page', kind=k) }}">{{ D.icon }} {{ D.label }}台帳（{{ counts[k] }}）</a>
+    {% endfor %}
+    <a class="tab" href="{{ url_for('s_trajectory.ledgers_summary_page', kind=kind) }}">📋 集約結果</a>
+  </div>
+
+  {% if can_edit %}
+  <div class="card">
+    <div class="row"><b>公式テーブルから取り込む</b>
+      <span class="muted">3つの公式の表（{{ ledgers.clubs.official }}・{{ ledgers.proj.official }}・{{ ledgers.stl.official }}）に台帳を合わせます．まず「点検」で何が変わるかを確かめてください．公式の表から消えた行は台帳から消さず「公式の表に無い」にします．</span></div>
+    <div class="row">
+      <button class="btn" id="imp-check">点検（台帳は変えない）</button>
+      <button class="btn primary" id="imp-run" disabled>取り込む</button>
+      <span id="imp-msg" class="muted"></span>
+    </div>
+    <div id="imp-report"></div>
+  </div>
+  {% endif %}
+
+  <div class="card">
+    <form class="row" method="get">
+      <input type="hidden" name="kind" value="{{ kind }}">
+      <span>年度：<select name="fy" onchange="this.form.submit()"><option value="">すべて</option>
+        {% for y in years %}<option value="{{ y }}" {{ 'selected' if y == fy }}>{{ y }}年度</option>{% endfor %}</select></span>
+      <input type="text" name="q" value="{{ word }}" placeholder="語句で絞る">
+      <label class="muted"><input type="checkbox" name="gone" value="1" {{ 'checked' if show_gone }} onchange="this.form.submit()"> 公式の表に無い行も出す</label>
+      <button class="btn" type="submit">絞る</button>
+      <span class="muted" style="margin-left:auto">{{ rows|length }} 行 · 人数 計 {{ n_members }} 人 · {{ L.amount_label }} 計 {{ '{:,}'.format(n_amount) }} 円</span>
+    </form>
+    {% if not rows %}
+      <div class="muted" style="padding:10px">行がありません．{% if can_edit %}上の「公式テーブルから取り込む」で公式の表から写してください．{% endif %}</div>
+    {% else %}
+    <div style="overflow-x:auto">
+    <table class="t">
+      <thead><tr><th>ID</th>
+        {% for c, src, t in L.cols %}<th class="{{ 'n' if t in ('int', 'dec') }}">{{ src }}</th>{% endfor %}
+        <th>団体台帳</th><th>Sトラのメモ</th></tr></thead>
+      <tbody>
+      {% for r in rows %}
+        <tr class="{{ 'gone' if r.is_gone }}" id="r-{{ r.id }}"><td class="muted">{{ r.id }}</td>
+          {% for c, src, t in L.cols %}
+            {% if t == 'int' and c != 'fiscal_year' and c != 'src_no' %}<td class="n">{{ '{:,}'.format(r[c]) if r[c] is number else (r[c] or '') }}</td>
+            {% elif t in ('int', 'dec') %}<td class="n">{{ r[c] if r[c] is not none else '' }}</td>
+            {% else %}<td class="{{ 'clip' if c in ('activity', 'summary', 'note') }}">{{ r[c] or '' }}</td>{% endif %}
+          {% endfor %}
+          <td>{% if r.org_label %}{{ r.org_label }}{% else %}<span class="badge warn" title="団体台帳の名前・別名と照合できませんでした（Sトラの「名前の照合」で結び付けられます）">未照合</span>{% endif %}
+              {% if r.is_gone %}<span class="badge warn">公式の表に無い</span>{% endif %}</td>
+          <td>{% if can_edit %}<input type="text" class="memo" data-id="{{ r.id }}" value="{{ r.memo }}" placeholder="メモ" style="width:12em">{% else %}{{ r.memo }}{% endif %}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    </div>
+    {% endif %}
+  </div>
+</div>
+<script>
+const KIND = {{ kind|tojson }};
+function post(url, body) {
+  return fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(r => r.json());
+}
+function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+function imp(dry) {
+  const msg = document.getElementById('imp-msg'), run = document.getElementById('imp-run');
+  msg.textContent = dry ? '点検しています…' : '取り込んでいます…';
+  run.disabled = true;
+  post('{{ url_for("s_trajectory.api_ledgers_import") }}', { kind: 'all', dry_run: dry }).then(j => {
+    if (!j.success) { msg.textContent = j.error; return; }
+    let h = '<table class="t" style="margin-top:6px"><thead><tr><th>台帳</th><th>公式の表</th><th class="n">行</th><th class="n">新しい行</th><th class="n">書き直す</th><th class="n">戻ってきた</th><th class="n">公式の表に無くなった</th><th class="n">同じ</th><th class="n">団体台帳と未照合の名前</th></tr></thead><tbody>';
+    let changes = 0;
+    j.reports.forEach(r => {
+      if (r.error) { h += `<tr><td>${esc(r.label)}</td><td colspan="8" style="color:#b71c1c">${esc(r.error)}</td></tr>`; return; }
+      changes += r.created + r.updated + r.revived + r.gone;
+      h += `<tr><td>${esc(r.label)}</td><td>${esc(r.official)}</td><td class="n">${r.rows}</td><td class="n">${r.created}</td><td class="n">${r.updated}</td><td class="n">${r.revived}</td><td class="n">${r.gone}</td><td class="n">${r.unchanged}</td><td class="n">${r.unmatched}</td></tr>`;
+      if (r.duplicates && r.duplicates.length) h += `<tr><td></td><td colspan="8" class="muted">公式の表で鍵が重なった行（番号を付けて別の行にしました）：${esc(r.duplicates.join('，'))}</td></tr>`;
+    });
+    h += '</tbody></table>';
+    document.getElementById('imp-report').innerHTML = h;
+    if (j.dry_run) { msg.textContent = changes ? '点検の結果（まだ変えていません）' : '変わるところはありません'; run.disabled = !changes; }
+    else { msg.textContent = '取り込みました．表示を新しくします…'; setTimeout(() => location.reload(), 800); }
+  }).catch(() => { msg.textContent = '通信エラー'; });
+}
+const ck = document.getElementById('imp-check');
+if (ck) {
+  ck.addEventListener('click', () => imp(true));
+  document.getElementById('imp-run').addEventListener('click', () => { if (confirm('点検の結果のとおり，3つの台帳を公式の表に合わせます．よろしいですか．')) imp(false); });
+}
+document.querySelectorAll('input.memo').forEach(el => {
+  el.dataset.old = el.value;
+  el.addEventListener('change', () => {
+    post('{{ url_for("s_trajectory.ledgers_page") }}'.replace(/ledgers$/, 'api/ledgers/') + KIND + '/' + el.dataset.id + '/memo', { memo: el.value })
+      .then(j => { el.style.background = j.success ? '#e8f5e9' : '#fdecea'; if (j.success) el.dataset.old = el.value; });
+  });
+});
+</script>
+</body>
+</html>

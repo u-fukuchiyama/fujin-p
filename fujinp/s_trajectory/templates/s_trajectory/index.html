@@ -65,6 +65,7 @@
     <a class="btn" href="{{ url_for('s_trajectory.index') }}">🎓 トップ</a>
     <a class="btn fujin" href="{{ url_for('s_trajectory.return_to_fujin') }}">FUJIN-P</a>
     <h1>🎓 Sトラ</h1>
+    <a class="btn primary" href="{{ url_for('s_trajectory.ledgers_page') }}" title="公認団体・学生プロジェクト・STL の台帳（2026-12-21 追加）">📚 3つの台帳</a>
     <span class="muted">学生団体の軌跡（公認団体の活動援助金・学生プロジェクト・STL）</span>
     <span class="who">
       {{ user_name }}{% if can_edit %}（編集できます）{% endif %}

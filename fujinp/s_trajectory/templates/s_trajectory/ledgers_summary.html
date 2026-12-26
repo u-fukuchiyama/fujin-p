@@ -1,0 +1,137 @@
+{# SPDX-FileCopyrightText: 2024-2026 Toyoaki Nishida / SPDX-License-Identifier: AGPL-3.0-or-later / This file is part of FUJIN-P. Source: https://github.com/u-fukuchiyama/fujin-p #}
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>集約結果（{{ L.label }} {{ lo }}～{{ hi }}年度）- Sトラ - FUJIN-P</title>
+  {% include 's_trajectory/_ledger_style.html' %}
+  <style>
+    .ysec { margin-top: 14px; }
+    .ysec table.t { table-layout: fixed; }
+    .ysec h3 { font-size: 15px; margin: 0 0 6px; color: #3657a8; display: flex; gap: 12px; align-items: baseline; }
+    .ysec h3 span { font-size: 12px; color: #666; font-weight: 400; }
+    .cont { font-size: 11px; padding: 0 5px; border-radius: 6px; background: #e8f5e9; color: #1b5e20; margin-right: 4px; white-space: nowrap; }
+    .cont.lost { background: #fff8e1; color: #8d6e00; }
+    #sankey { overflow-x: auto; }
+    #sankey text { font-size: 11px; fill: #333; }
+    #tip { position: fixed; pointer-events: none; background: rgba(30,30,40,.9); color: #fff; font-size: 12px; padding: 4px 8px; border-radius: 5px; display: none; z-index: 9; }
+    @media print { .tabs, form.row, .header .btn { display: none; } body { background: #fff; } .card { box-shadow: none; } }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <div class="header">
+    <a class="btn" href="{{ url_for('s_trajectory.index') }}">🎓 Sトラのトップ</a>
+    <a class="btn fujin" href="{{ url_for('s_trajectory.return_to_fujin') }}">FUJIN-P</a>
+    <h1>📋 集約結果（{{ L.label }}・{{ lo }}～{{ hi }}年度）</h1>
+  </div>
+  <div class="tabs">
+    {% for k in kind_order %}{% set D = ledgers[k] %}
+    <a class="tab" href="{{ url_for('s_trajectory.ledgers_page', kind=k) }}">{{ D.icon }} {{ D.label }}台帳</a>
+    {% endfor %}
+    <a class="tab on" href="#">📋 集約結果</a>
+  </div>
+  <div class="card">
+    <form class="row" method="get">
+      <span>台帳：<select name="kind" onchange="this.form.submit()">{% for k in kind_order %}<option value="{{ k }}" {{ 'selected' if k == kind }}>{{ ledgers[k].label }}</option>{% endfor %}</select></span>
+      <input type="number" name="from" value="{{ lo or '' }}" style="width:6em"> 年度～
+      <input type="number" name="to" value="{{ hi or '' }}" style="width:6em"> 年度
+      <span>図の帯の太さ：<select name="v" onchange="this.form.submit()"><option value="amount" {{ 'selected' if measure == 'amount' }}>{{ L.amount_label }}</option><option value="members" {{ 'selected' if measure == 'members' }}>人数</option></select></span>
+      <button class="btn" type="submit">表示</button>
+      <span class="muted" style="margin-left:auto">この URL で同じ一覧と図を開けます．</span>
+    </form>
+  </div>
+
+  {% if not sections %}<div class="card muted">この範囲の行はありません．</div>{% else %}
+  <div class="card">
+    <b>年度をまたぐ変遷</b> <span class="muted">{{ rule }}．箱の高さは{{ L.amount_label if measure == 'amount' else '人数' }}（値の無い行は細い箱）．</span>
+    <div id="sankey" style="margin-top:8px"></div>
+  </div>
+
+  <div class="card">
+    {% for s in sections %}
+    <div class="ysec">
+      <h3>{{ s.year }}年度 <span>{{ s.n }} 件 · 人数 計 {{ s.members }} 人 · {{ L.amount_label }} 計 {{ '{:,}'.format(s.amount) }} 円</span></h3>
+      {% if not s.items %}<div class="muted">この年度の行はありません．</div>{% else %}
+      <table class="t">
+        {% set W = {'project_name': '26%', 'org_name': '20%', 'summary': '34%', 'activity': '44%', 'term': '14%', 'members': '8%', 'grant_amount': '12%'} %}
+        <thead><tr>{% for c, lab in cols %}<th class="{{ 'n' if c in ('members', 'grant_amount') }}" style="width:{{ W[c] if not (kind == 'proj' and c == 'project_name') else '50%' }}">{{ lab }}</th>{% endfor %}</tr></thead>
+        <tbody>
+        {% for it in s['items'] %}
+          <tr class="{{ 'gone' if it.gone }}">{% for v in it.cells %}{% set c = cols[loop.index0][0] %}
+            {% if c == 'grant_amount' %}<td class="n">{{ '{:,}'.format(v) if v is number else '—' }}</td>
+            {% elif c == 'members' %}<td class="n">{{ v if v is not none else '—' }}</td>
+            {% else %}<td>{% if loop.first and it.cont %}<span class="cont {{ '' if it.linked else 'lost' }}" title="{{ '前の年度の行につないでいます' if it.linked else '前の年度に同じ団体の行が見つかりません' }}">継続</span>{% endif %}{{ v or '' }}</td>{% endif %}
+          {% endfor %}</tr>
+        {% endfor %}
+        </tbody>
+      </table>
+      {% endif %}
+    </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+</div>
+<div id="tip"></div>
+<script>
+const YEARS = {{ years|tojson }}, NODES = {{ nodes|tojson }}, LINKS = {{ links|tojson }};
+const UNIT = {{ ('円' if measure == 'amount' else '人')|tojson }};
+(function () {
+  const box = document.getElementById('sankey');
+  if (!box || !YEARS.length || !NODES.length) return;
+  const byId = {}; NODES.forEach(n => byId[n.id] = n);
+  // 年度ごとに並べる：前の年度とつながる行を，つながる先の順に上から．新しい行はその下に序列の順
+  const cols = YEARS.map(y => NODES.filter(n => n.year === y));
+  const pos = {};
+  const maxSum = Math.max(1, ...cols.map(c => c.reduce((s, n) => s + n.value, 0)));
+  const maxCount = Math.max(1, ...cols.map(c => c.length));
+  const H = Math.max(320, maxCount * 26 + 60), top = 20, gap = 6, minH = 4, nodeW = 12;
+  const k = (H - top - 40 - gap * maxCount - minH * maxCount) / maxSum;
+  const W = Math.max(760, 230 * YEARS.length), left = 20, right = 200;
+  const xs = YEARS.map((_, j) => YEARS.length === 1 ? left : left + j * (W - left - right - nodeW) / (YEARS.length - 1));
+  cols.forEach((c, j) => {
+    // 下から積むので，前の年度で下にある行につながるものほど先に（帯が交差しないように）．新しい行はその上
+    const prevY = n => n.prev && pos[n.prev] ? pos[n.prev].y : -Infinity;
+    const sorted = c.slice().sort((a, b) => prevY(b) - prevY(a));
+    // 積み上げ：下にそろえて上へ積む（前の年度から続く行が下，その年度に始まる行が上）
+    let y = H - 40;
+    sorted.forEach(n => { const h = Math.max(minH, n.value * k); y -= h; pos[n.id] = { x: xs[j], y, h }; y -= gap; });
+  });
+  const ns = 'http://www.w3.org/2000/svg', svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('width', W); svg.setAttribute('height', H);
+  const tip = document.getElementById('tip');
+  const hover = (el, t) => { el.addEventListener('mousemove', e => { tip.style.display = 'block'; tip.textContent = t; tip.style.left = e.clientX + 12 + 'px'; tip.style.top = e.clientY + 12 + 'px'; });
+                             el.addEventListener('mouseleave', () => tip.style.display = 'none'); };
+  const fmt = v => v.toLocaleString() + ' ' + UNIT;
+  LINKS.forEach(l => {
+    const a = pos[l.from], b = pos[l.to]; if (!a || !b) return;
+    const ha = Math.min(a.h, b.h), x0 = a.x + nodeW, x1 = b.x, mx = (x0 + x1) / 2;
+    const p = document.createElementNS(ns, 'path');
+    // 帯は両端の箱の下端にそろえる（積み上げに合わせる）
+    const a0 = a.y + a.h - ha, b0 = b.y + b.h - Math.min(b.h, ha);
+    p.setAttribute('d', `M${x0},${a0} C${mx},${a0} ${mx},${b0} ${x1},${b0} L${x1},${b.y + b.h} C${mx},${b.y + b.h} ${mx},${a.y + a.h} ${x0},${a.y + a.h} Z`);
+    p.setAttribute('fill', '#3657a8'); p.setAttribute('fill-opacity', '0.22');
+    hover(p, `${byId[l.to].label}：${byId[l.from].year}年度 ${fmt(byId[l.from].value)} → ${byId[l.to].year}年度 ${fmt(byId[l.to].value)}（継続）`);
+    svg.appendChild(p);
+  });
+  NODES.forEach(n => {
+    const p = pos[n.id]; const r = document.createElementNS(ns, 'rect');
+    r.setAttribute('x', p.x); r.setAttribute('y', p.y); r.setAttribute('width', nodeW); r.setAttribute('height', p.h);
+    r.setAttribute('fill', n.prev ? '#3657a8' : '#f59e0b');
+    hover(r, `${n.year}年度 ${n.label}${n.sub ? '「' + n.sub + '」' : ''}：${n.value ? fmt(n.value) : '値なし'}${n.prev ? '（継続）' : ''}`);
+    svg.appendChild(r);
+    const t = document.createElementNS(ns, 'text');
+    t.setAttribute('x', p.x + nodeW + 4); t.setAttribute('y', p.y + Math.min(p.h, 14) / 2 + 4);
+    t.textContent = n.label.length > 16 ? n.label.slice(0, 15) + '…' : n.label; svg.appendChild(t);
+  });
+  YEARS.forEach((y, j) => { const t = document.createElementNS(ns, 'text'); t.setAttribute('x', xs[j]); t.setAttribute('y', H - 10);
+    t.setAttribute('font-weight', '700'); t.textContent = `${y}年度（${cols[j].length}）`; svg.appendChild(t); });
+  box.appendChild(svg);
+  const lg = document.createElement('div'); lg.className = 'muted'; lg.style.marginTop = '4px';
+  lg.innerHTML = '<span style="display:inline-block;width:10px;height:10px;background:#3657a8"></span> 前の年度から続く　<span style="display:inline-block;width:10px;height:10px;background:#f59e0b"></span> その年度に始まる（またはつながりの無い）行';
+  box.appendChild(lg);
+})();
+</script>
+</body>
+</html>
