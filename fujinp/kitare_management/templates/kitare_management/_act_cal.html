@@ -1,0 +1,16 @@
+{#
+  This file is part of FUJIN-P.
+  SPDX-FileCopyrightText: 2024-2026 Toyoaki Nishida
+  SPDX-License-Identifier: AGPL-3.0-or-later
+  Source: https://github.com/u-fukuchiyama/fujin-p
+#}
+{# アクティビティそのものの日時（カレンダーに出す）．2026-12-19 から，足す・直すはカレンダー台帳で行う．ここは見せるだけ #}
+<div class="act-cal" data-band="{{ band.id }}">
+  <span class="act-cal-h">📅 カレンダーの日時</span>
+  {% for d in dates %}
+    <span class="act-cal-d" data-did="{{ d.id }}" {% if d.memo %}title="{{ d.memo }}"{% endif %}><span class="v">{{ d.at_label }}{% if d.label %}　{{ d.label }}{% endif %}{% if d.memo %} 📝{% endif %}</span>{% if editable %}<a class="x" href="{{ url_for('kitare_management.cal_ledger', band=band.id, edit=d.id) }}#c-{{ d.id }}" title="カレンダー台帳で直す" style="text-decoration:none">✎</a>{% endif %}</span>
+  {% else %}
+    <span class="muted">（まだありません）</span>
+  {% endfor %}
+  <a class="btn sm light" href="{{ url_for('kitare_management.cal_ledger', band=band.id) }}{{ '#add' if editable else '' }}" title="この帯の日時をカレンダー台帳で見る・足す">{{ '＋ カレンダー台帳で足す・直す' if editable else 'カレンダー台帳で見る' }}</a>
+</div>

@@ -1,0 +1,105 @@
+{#
+  This file is part of FUJIN-P.
+  SPDX-FileCopyrightText: 2024-2026 Toyoaki Nishida
+  SPDX-License-Identifier: AGPL-3.0-or-later
+  Source: https://github.com/u-fukuchiyama/fujin-p
+#}
+{# アクティビティ台帳の設定（admin・設定ビュー）：帯の登録・改名・並び・削除，帯ごとの権限，JSON 入出力 #}
+{% extends 'kitare_management/_base.html' %}
+{% block title %}帯の設定 - キターレ_管理運営{% endblock %}
+{% block head %}
+<style>
+.band { border: 1px solid #e5e7eb; border-radius: 8px; padding: 10px 12px; margin-bottom: 12px; }
+.band .row { display: grid; grid-template-columns: 110px 1fr 90px auto; gap: 8px; align-items: center; }
+.acc { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 6px; }
+.acc .chip { display: inline-flex; align-items: center; gap: 4px; border: 1px solid #d1d5db; border-radius: 999px;
+             padding: 2px 4px 2px 10px; font-size: .8rem; background: #fff; }
+.acc .chip.edit { border-color: #3b2f66; background: #eef0f6; }
+.acc .chip button { border: none; background: none; cursor: pointer; color: #9ca3af; font-size: .9rem; padding: 0 4px; }
+.addacc { display: grid; grid-template-columns: 140px 1fr 110px auto; gap: 6px; align-items: center; }
+</style>
+{% endblock %}
+{% block body %}
+<div class="bar">
+  <h2>帯の設定</h2>
+  <a class="btn back" href="{{ url_for('kitare_management.activities') }}">アクティビティ台帳（とりまとめ）へ戻る</a>
+</div>
+<p class="lead">帯は活動の系列（事業・連携先・打合せの相手など）1つ分の記録の連なりです．並び順は優先順位数（小さい順）です．帯ごとに，閲覧できる（読むだけ）・編集できる（記録を足す・直す・消す）ユーザグループまたはカテゴリを決めます．admin はすべての帯を見て直せます．</p>
+
+<datalist id="dl-groups">{% for n in groups %}<option value="{{ n }}">{% endfor %}</datalist>
+<datalist id="dl-cats">{% for n in cats %}<option value="{{ n }}">{% endfor %}</datalist>
+
+{% for b in bands %}
+<div class="band" id="band-{{ b.id }}">
+  <form method="post" action="{{ url_for('kitare_management.act_band_save') }}" class="row">
+    <input type="hidden" name="id" value="{{ b.id }}">
+    <input type="number" step="0.01" name="priority" value="{{ b.priority }}" aria-label="優先順位数">
+    <input type="text" name="name" value="{{ b.name }}" required aria-label="帯の名称">
+    <span class="muted num">{{ b.n }} 件</span>
+    <span style="white-space:nowrap">
+      <button class="btn sm light" type="submit">保存</button>
+      <a class="btn sm light" href="{{ b.url }}">開く</a>
+      <a class="btn sm light" href="{{ url_for('kitare_management.act_export', b=b.id) }}">書き出す</a>
+      <button class="btn sm danger" type="submit" formaction="{{ url_for('kitare_management.act_band_delete', bid=b.id) }}" formnovalidate
+              onclick="return confirm({{ ('帯「' ~ b.name ~ '」を削除します．記録 ' ~ b.n ~ ' 件もいっしょに消え，元に戻せません．よろしいですか？')|tojson|forceescape }});">削除</button>
+    </span>
+    <details class="about" style="grid-column: 1 / -1"{% if edit_id == b.id %} open{% endif %}>
+      <summary>概要と関係（MD）{% if b.about_md %}　<span class="muted">{{ b.about_md|length }} 字</span>{% endif %}　<span class="muted">ID：{{ b.url }}</span></summary>
+      <textarea name="about_md" rows="8" style="width:100%;font-family:inherit" placeholder="例）上位：[2024年度市民講座](/kitare_management/activities?a=2024年度市民講座)">{{ b.about_md }}</textarea>
+      <p class="muted" style="margin:2px 0 0;font-size:.8rem">ほかのアクティビティの ID（/kitare_management/activities?a=名称）へのリンクを書くと関係になり，相手の帯には「参照元」として出ます．</p>
+    </details>
+  </form>
+  <div class="acc">
+    {% for a in b.access %}
+      <form class="inline" method="post" action="{{ url_for('kitare_management.act_access_delete', aid=a.id) }}">
+        <span class="chip {{ 'edit' if a.can_edit }}">{{ '編集' if a.can_edit else '閲覧' }}・{{ kinds[a.principal_kind] }}「{{ a.principal_name }}」
+          <button type="submit" title="外す" aria-label="{{ a.principal_name }} を外す">×</button></span></form>
+    {% else %}
+      <span class="muted">まだ誰にも見せていません（admin だけが見られます）．</span>
+    {% endfor %}
+  </div>
+  <form method="post" action="{{ url_for('kitare_management.act_access_add', bid=b.id) }}" class="addacc">
+    <select name="principal_kind" aria-label="種類" onchange="this.form.principal_name.setAttribute('list', this.value=='category' ? 'dl-cats' : 'dl-groups')">
+      {% for k, v in kinds.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select>
+    <input type="text" name="principal_name" list="dl-groups" placeholder="ユーザグループ名／カテゴリ名" required aria-label="名前">
+    <select name="can_edit" aria-label="権限"><option value="0">閲覧</option><option value="1">編集</option></select>
+    <button class="btn sm" type="submit">＋ 権限</button>
+  </form>
+</div>
+{% else %}
+<p class="muted" style="margin-bottom:12px">帯はまだありません．</p>
+{% endfor %}
+
+<h3>＋ 帯を足す</h3>
+<form method="post" action="{{ url_for('kitare_management.act_band_save') }}" class="band" style="margin-top:0">
+  <div class="row">
+    <input type="number" step="0.01" name="priority" value="100.00" aria-label="新しい帯の優先順位数">
+    <input type="text" name="name" placeholder="帯の名称（例：北近畿コラボスペース）" required aria-label="新しい帯の名称">
+    <span></span>
+    <button class="btn sm" type="submit">＋ 帯を足す</button>
+  </div>
+</form>
+
+<h3>JSON の書き出しと取り込み</h3>
+<div class="band">
+  <p class="muted" style="margin-bottom:8px">書き出しは全部の帯（各帯の「書き出す」はその帯だけ）を1つの JSON にします．取り込みでは，帯は名称で照合して無ければ作り，記録は日時で照合して，あれば書かれている項目だけを上書き，無ければ足します．消すことはしません．「全部を入れ替える」にチェックすると，いまの帯・記録・権限・帯に結びつく日時をすべて消してから，ファイルの内容だけにします（帯に結びつかない日時は残ります．先に「全部を書き出す」で控えを取ってください）．誤りが1つでもあれば何も書き込みません．形式は export_type が kitare_management_activity_bands のものです．</p>
+  <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+    <a class="btn light" href="{{ url_for('kitare_management.act_export') }}">⬇ 全部を書き出す</a>
+    <form method="post" action="{{ url_for('kitare_management.act_import') }}" enctype="multipart/form-data" style="display:flex;gap:6px;align-items:center"
+          onsubmit="return confirm(this.replace_all.checked ? 'いまのアクティビティ台帳をすべて消して，ファイルの内容に入れ替えます．控えの書き出しは済んでいますか？' : 'JSON の内容をアクティビティ台帳に取り込みます．よろしいですか？');">
+      <input type="file" name="file" accept=".json,application/json" required aria-label="取り込むファイル">
+      <label style="display:inline-flex;gap:4px;align-items:center;margin:0;white-space:nowrap"><input type="checkbox" name="replace_all" value="1" style="width:auto"> 全部を入れ替える</label>
+      <button class="btn" type="submit">⬆ 取り込む</button>
+    </form>
+  </div>
+</div>
+
+<h3>カレンダーの日時</h3>
+<div class="card" style="padding:12px 14px">
+  <p class="muted" style="margin-bottom:8px">カレンダーには，各帯の「カレンダーの日時」と，「カレンダーに出す」にチェックした記録が出ます．日時をまだ1つも持たない帯に，ひとまず最初の記録の日を入れます（ラベル「最初の記録の日」）．日時を持つ帯には触りません．入れた日時は各帯の頭で直したり外したりできます．</p>
+  <form method="post" action="{{ url_for('kitare_management.act_dates_fill') }}"
+        onsubmit="return confirm('日時のない帯に，最初の記録の日を入れます．よろしいですか？');">
+    <button class="btn" type="submit">📅 日時のない帯に最初の記録の日を入れる</button>
+  </form>
+</div>
+{% endblock %}

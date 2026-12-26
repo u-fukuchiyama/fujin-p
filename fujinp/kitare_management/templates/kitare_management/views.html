@@ -1,0 +1,58 @@
+{#
+  This file is part of FUJIN-P.
+  SPDX-FileCopyrightText: 2024-2026 Toyoaki Nishida
+  SPDX-License-Identifier: AGPL-3.0-or-later
+  Source: https://github.com/u-fukuchiyama/fujin-p
+#}
+{% set tab = 'views' %}
+{% extends 'kitare_management/_base.html' %}
+{% block title %}ビュー - キターレ_管理運営{% endblock %}
+{% block body %}
+<div style="display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:8px">
+  <h2 style="flex:1">ビュー（admin）</h2>
+  <form class="inline" method="post" action="{{ url_for('kitare_management.views_seed') }}">
+    <button class="btn light" type="submit">初期ビューを入れる</button></form>
+</div>
+<p class="muted" style="margin-bottom:6px">ユーザグループまたはカテゴリごとに，このアプリをどう見せるかを決めます．役割は「編集者」（会議台帳・宿題・レガシー台帳・カードと区画を書き換えられ，「編集者だけ」のものも見える）か「閲覧者」（「閲覧者全員」のものだけを見る）です．</p>
+<p class="muted" style="margin-bottom:6px">複数のビューに当たる人は強いほう（編集者）で見ます．どのビューにも当たらない人はこのアプリを使えません．カテゴリ admin の人はつねに設定ビューで見ます．</p>
+<p class="muted" style="margin-bottom:14px">ここに並ぶ「出す」のビューごとに，上の「表示：」にボタンができます．押すとその人たちに見える画面になります（確認ビューでは書き込めません）．</p>
+
+<datalist id="dl-groups">{% for n in group_names %}<option value="{{ n }}">{% endfor %}</datalist>
+<datalist id="dl-cats">{% for n in categories %}<option value="{{ n }}">{% endfor %}</datalist>
+
+<table class="t">
+  <thead><tr><th>ボタンの名前</th><th>種類</th><th>ユーザグループ名／カテゴリ名</th><th>役割</th><th>優先順位数</th><th>表示</th><th></th></tr></thead>
+  <tbody>
+  {% for v in items %}
+  <tr><td colspan="7">
+    <form method="post" action="{{ url_for('kitare_management.view_save') }}" style="display:grid;grid-template-columns:1.4fr 1fr 2.4fr .9fr .9fr .8fr auto;gap:8px;align-items:center">
+      <input type="hidden" name="id" value="{{ v.id }}">
+      <input type="text" name="label" value="{{ v.label }}" aria-label="ボタンの名前">
+      <select name="principal_kind" aria-label="種類">{% for k, lb in kinds.items() %}<option value="{{ k }}" {{ 'selected' if v.principal_kind==k }}>{{ lb }}</option>{% endfor %}</select>
+      <span><input type="text" name="principal_name" value="{{ v.principal_name }}" list="{{ 'dl-cats' if v.principal_kind=='category' else 'dl-groups' }}" aria-label="ユーザグループ名／カテゴリ名" required>
+        {% if v.n_users is not none %}<span class="muted">{{ v.n_users }}人</span>{% endif %}</span>
+      <select name="role" aria-label="役割">{% for k, lb in roles.items() %}<option value="{{ k }}" {{ 'selected' if v.role==k }}>{{ lb }}</option>{% endfor %}</select>
+      <input type="number" step="0.01" name="priority" value="{{ v.priority }}" aria-label="優先順位数">
+      <select name="is_active" aria-label="表示"><option value="1" {{ 'selected' if v.is_active }}>出す</option><option value="0" {{ 'selected' if not v.is_active }}>止める</option></select>
+      <span style="white-space:nowrap"><button class="btn light" type="submit">保存</button>
+        <button class="btn danger" type="submit" formaction="{{ url_for('kitare_management.view_delete', vid=v.id) }}" formnovalidate onclick="return confirm('このビューを削除します．');">削除</button></span>
+    </form>
+  </td></tr>
+  {% else %}
+  <tr><td colspan="7" class="muted">ビューはまだありません．このままでは admin 以外の人はこのアプリを使えません．</td></tr>
+  {% endfor %}
+  <tr><td colspan="7">
+    <form method="post" action="{{ url_for('kitare_management.view_save') }}" style="display:grid;grid-template-columns:1.4fr 1fr 2.4fr .9fr .9fr .8fr auto;gap:8px;align-items:center">
+      <input type="text" name="label" placeholder="ボタンの名前（空なら名前）" aria-label="新しいボタンの名前">
+      <select name="principal_kind" aria-label="新しい種類" onchange="this.form.principal_name.setAttribute('list', this.value=='category' ? 'dl-cats' : 'dl-groups')">{% for k, lb in kinds.items() %}<option value="{{ k }}">{{ lb }}</option>{% endfor %}</select>
+      <input type="text" name="principal_name" list="dl-groups" placeholder="ユーザグループ名／カテゴリ名" aria-label="新しいユーザグループ名／カテゴリ名" required>
+      <select name="role" aria-label="新しい役割"><option value="viewer">閲覧者</option><option value="editor">編集者</option></select>
+      <input type="number" step="0.01" name="priority" value="100.00" aria-label="新しい優先順位数">
+      <select name="is_active" aria-label="新しい表示"><option value="1">出す</option><option value="0">止める</option></select>
+      <button class="btn" type="submit">＋ ビュー</button>
+    </form>
+  </td></tr>
+  </tbody>
+</table>
+<p class="muted" style="margin-top:10px">ユーザグループ名は「ユーザとグループ」の名前と一字一句同じにしてください．カテゴリは users.category の値です（入力欄で候補が出ます）．</p>
+{% endblock %}

@@ -1,0 +1,137 @@
+{#
+  This file is part of FUJIN-P.
+  SPDX-FileCopyrightText: 2024-2026 Toyoaki Nishida
+  SPDX-License-Identifier: AGPL-3.0-or-later
+  Source: https://github.com/u-fukuchiyama/fujin-p
+#}
+{# 会議台帳・アクティビティ台帳の帯（共通．ふぁいんだの _cols_js.html を下敷きにした複製）．
+   帯を選ぶと全回をつなげて右に出し，中央の日時は目次として働く．
+   日時を押すとその回まで右が動き，右を動かすといま読んでいる回の日時が光る．
+   編集できる帯では，その場で回を直す・足す・消す（保存したら帯を読み直してその回へ戻る） #}
+<script>
+(function (cfg) {
+  const paneD = document.getElementById('pane-d'), paneM = document.getElementById('pane-m');
+  const H = {'X-Requested-With': 'fetch'};
+  let cur = {b: cfg.b, m: cfg.m}, jumping = 0, ticking = false;
+  const get = url => fetch(url, {credentials: 'same-origin', headers: H}).then(r => { if (!r.ok) throw new Error(r.status); return r.text(); });
+  const url = () => { const q = new URLSearchParams(); if (cur.b) q.set('b', cur.b); if (cur.m) q.set('m', cur.m);
+                      return cfg.base + (q.toString() ? '?' + q : ''); };
+  const sections = () => [...paneM.querySelectorAll('section.mt')];
+  const withId = (tpl, id) => tpl.replace(/\/0(\/|$)/, '/' + id + '$1');
+  function mark(id) {
+    paneD.querySelectorAll('.dt').forEach(a => a.classList.toggle('active', a.dataset.id == id));
+    const a = paneD.querySelector('.dt.active'); if (a) a.scrollIntoView({block: 'nearest'});
+  }
+  function offset() { const b = paneM.querySelector('.fy-band'); return b ? b.offsetHeight + 10 : 0; }
+  // 目次から本文へ飛ぶ
+  function jump(id, smooth = true, doPush = true) {
+    const sec = document.getElementById('m-' + id); if (!sec) return;
+    cur.m = +id; mark(id); jumping = Date.now();
+    paneM.scrollTo({top: Math.max(sec.offsetTop - offset(), 0), behavior: smooth ? 'smooth' : 'auto'});
+    if (doPush) history.pushState({...cur}, '', url());
+  }
+  // 本文のスクロールに目次を追従させる
+  function spy() {
+    ticking = false;
+    if (Date.now() - jumping < 900) return;
+    const line = paneM.scrollTop + offset() + 24;
+    let hit = null;
+    for (const s of sections()) { if (s.offsetTop <= line) hit = s; else break; }
+    if (!hit) hit = sections()[0];
+    if (hit && +hit.dataset.id !== cur.m) { cur.m = +hit.dataset.id; mark(cur.m); history.replaceState({...cur}, '', url()); }
+  }
+  paneM.addEventListener('scroll', () => { if (!ticking) { ticking = true; requestAnimationFrame(spy); } }, {passive: true});
+  paneM.addEventListener('scrollend', () => { jumping = 0; });
+  const dirty = f => f && [...f.elements].some(el => el.name && el.type !== 'hidden' && el.value !== el.defaultValue);
+  const anyDirty = () => [...paneM.querySelectorAll('form.minute-edit')].some(dirty);
+  async function selectB(b, doPush = true, toId = null) {
+    if (doPush && anyDirty() && !confirm('編集中の記録があります．書いた内容を捨てて移りますか？')) return;
+    cur = {b: +b, m: null};
+    document.querySelectorAll('.cm').forEach(a => a.classList.toggle('active', +a.dataset.b === +b));
+    paneD.innerHTML = '<div class="muted" style="padding:10px">読み込み中…</div>';
+    paneM.innerHTML = '<p class="muted" style="padding:10px">読み込み中…</p>';
+    const q = '?b=' + encodeURIComponent(b);
+    let d, m;
+    try { [d, m] = await Promise.all([get(cfg.datesUrl + q), get(cfg.streamUrl + q)]); }
+    catch (e) { paneM.innerHTML = '<p class="muted" style="padding:10px">読み込めませんでした（' + e.message + '）</p>'; return; }
+    if (cur.b !== +b) return;
+    paneD.innerHTML = d; paneD.scrollTop = 0;
+    paneM.innerHTML = m; paneM.scrollTop = 0;
+    if (doPush) history.pushState({...cur}, '', url());
+    if (toId) jump(toId, false, false);
+    else { const s = sections()[0]; if (s) { cur.m = +s.dataset.id; mark(cur.m); history.replaceState({...cur}, '', url()); } }
+  }
+  document.getElementById('pane-c').addEventListener('click', e => {
+    const a = e.target.closest('.cm'); if (!a || e.ctrlKey || e.metaKey) return; e.preventDefault(); selectB(a.dataset.b);
+  });
+  paneD.addEventListener('click', e => {
+    const a = e.target.closest('.dt'); if (!a || e.ctrlKey || e.metaKey) return; e.preventDefault(); jump(a.dataset.id);
+  });
+  document.addEventListener('keydown', e => {
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    if (/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) || e.altKey || e.shiftKey) return;
+    const list = [...paneD.querySelectorAll('.dt')]; if (!list.length) return;
+    let i = list.findIndex(a => a.classList.contains('active'));
+    i = i < 0 ? 0 : i + (e.key === 'ArrowDown' ? 1 : -1);
+    if (i < 0 || i >= list.length) return;
+    e.preventDefault(); jump(list[i].dataset.id);
+  });
+  // ── 編集（編集できる帯だけ） ──
+  async function swap(sec, u) {
+    try { sec.innerHTML = await get(u); } catch (e) { alert('読み込めませんでした（' + e.message + '）'); }
+  }
+  async function post(u, f) {
+    const r = await fetch(u, {method: 'POST', credentials: 'same-origin', headers: H, body: new FormData(f)});
+    return r.json().catch(() => ({ok: false, error: '応答を読めません（' + r.status + '）'}));
+  }
+  paneM.addEventListener('click', async e => {
+    const ed = e.target.closest('[data-edit]'), ca = e.target.closest('[data-cancel]'),
+          rm = e.target.closest('[data-remove]'), nw = e.target.closest('[data-new]');
+    if (ed) {
+      const sec = document.getElementById('m-' + ed.dataset.edit);
+      await swap(sec, withId(cfg.editUrl, ed.dataset.edit));
+      const ta = sec.querySelector('textarea'); if (ta) ta.focus({preventScroll: true});
+    } else if (nw) {
+      if (document.getElementById('m-new')) { paneM.scrollTo({top: 0}); return; }
+      const sec = document.createElement('section'); sec.className = 'mt'; sec.id = 'm-new';
+      const tools = paneM.querySelector('.tools'); tools.after(sec);
+      await swap(sec, cfg.newUrl + '?b=' + encodeURIComponent(nw.dataset.new));
+      paneM.scrollTo({top: 0}); const i = sec.querySelector('input[name=held_at]'); if (i) i.focus();
+    } else if (ca) {
+      const f = ca.closest('form');
+      if (dirty(f) && !confirm('書いた内容を捨てます．よろしいですか？')) return;
+      if (ca.dataset.cancel === 'new') { document.getElementById('m-new').remove(); return; }
+      await swap(document.getElementById('m-' + ca.dataset.cancel), withId(cfg.minuteUrl, ca.dataset.cancel));
+    } else if (rm) {
+      if (!confirm('この記録を消します．元に戻せません．よろしいですか？')) return;
+      const j = await post(withId(cfg.deleteUrl, rm.dataset.remove), rm.closest('form'));
+      if (!j.ok) { alert(j.error || '消せませんでした'); return; }
+      await selectB(cur.b, false);
+    }
+  });
+  async function save(f) {
+    const err = f.querySelector('.err'); err.textContent = '保存中…';
+    const j = await post(cfg.saveUrl, f);
+    if (!j.ok) { err.textContent = j.error || '保存できませんでした'; return; }
+    f.querySelectorAll('input,textarea').forEach(el => el.defaultValue = el.value);
+    await selectB(j.band_id, false, j.id);
+    history.replaceState({...cur}, '', url());
+  }
+  paneM.addEventListener('submit', e => { const f = e.target.closest('form.minute-edit'); if (!f) return; e.preventDefault(); save(f); });
+  paneM.addEventListener('keydown', e => {
+    const f = e.target.closest('form.minute-edit'); if (!f) return;
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); save(f); }
+    else if (e.key === 'Escape') { e.preventDefault(); const b = f.querySelector('[data-cancel]'); if (b) b.click(); }
+  });
+  window.addEventListener('beforeunload', e => { if (anyDirty()) { e.preventDefault(); e.returnValue = ''; } });
+  window.addEventListener('popstate', async e => {
+    const s = e.state || {b: null, m: null};
+    if (s.b && s.b !== cur.b) await selectB(s.b, false, s.m);
+    else if (s.m) jump(s.m, false, false);
+  });
+  history.replaceState({...cur}, '');
+  if (cfg.m) jump(cfg.m, false, false);
+  else { const s = sections()[0]; if (s) { cur.m = +s.dataset.id; mark(cur.m); } }
+  const act = document.querySelector('.cm.active'); if (act) act.scrollIntoView({block: 'center'});
+})(KM_CFG);
+</script>

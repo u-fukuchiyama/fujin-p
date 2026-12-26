@@ -1,0 +1,61 @@
+{#
+  This file is part of FUJIN-P.
+  SPDX-FileCopyrightText: 2024-2026 Toyoaki Nishida
+  SPDX-License-Identifier: AGPL-3.0-or-later
+  Source: https://github.com/u-fukuchiyama/fujin-p
+#}
+{% set tab = 'activities' %}
+{% extends 'kitare_management/_base.html' %}
+{% block title %}{{ a.title if a else 'アクティビティの登録' }} - キターレ_管理運営{% endblock %}
+{% block body %}
+{% if edit %}
+<h2>{{ 'アクティビティの記録を直す' if a else 'アクティビティを登録する' }}</h2>
+<form method="post" action="{{ url_for('kitare_management.activity_save') }}">
+  {% if a %}<input type="hidden" name="id" value="{{ a.id }}"><input type="hidden" name="updated_at" value="{{ a.updated_at }}">{% endif %}
+  <div class="grid">
+    <div><label for="f-kind">種類</label><select id="f-kind" name="kind">
+      {% for k in kinds %}<option value="{{ k }}" {{ 'selected' if a and a.kind==k }}>{{ k }}</option>{% endfor %}</select></div>
+    <div><label for="f-start">日時（はじめ）</label><input id="f-start" type="datetime-local" name="started_at" value="{{ a.started_at_input if a else '' }}" required></div>
+    <div><label for="f-end">日時（おわり，任意）</label><input id="f-end" type="datetime-local" name="ended_at" value="{{ a.ended_at_input if a else '' }}"></div>
+    <div><label for="f-fy">年度（空なら日時から）</label><input id="f-fy" type="number" name="fiscal_year" value="{{ a.fiscal_year if a else '' }}"></div>
+    <div><label for="f-status">状態</label><select id="f-status" name="status">
+      {% for k, v in statuses.items() %}<option value="{{ k }}" {{ 'selected' if a and a.status==k }}>{{ v }}</option>{% endfor %}</select></div>
+  </div>
+  <div class="grid" style="margin-top:10px">
+    <div style="grid-column:span 2"><label for="f-title">名称</label><input id="f-title" type="text" name="title" value="{{ a.title if a else '' }}" required></div>
+    <div><label for="f-place">場所</label><input id="f-place" type="text" name="place" value="{{ a.place if a else '' }}"></div>
+    <div><label for="f-partner">相手先</label><input id="f-partner" type="text" name="partner" value="{{ a.partner if a else '' }}"></div>
+    <div><label for="f-owner">担当</label><input id="f-owner" type="text" name="owner" value="{{ a.owner if a else '' }}"></div>
+    <div><label for="f-aud">公開範囲</label><select id="f-aud" name="audience">
+      {% for k, v in audiences.items() %}<option value="{{ k }}" {{ 'selected' if a and a.audience==k }}>{{ v }}</option>{% endfor %}</select></div>
+  </div>
+  <div style="margin-top:10px"><label for="f-sum">概要（一覧に出る短い説明）</label><input id="f-sum" type="text" name="summary" value="{{ a.summary if a else '' }}"></div>
+  <div style="margin-top:10px"><label for="f-min">記録・議事録（Markdown．ここで書く場合）</label><textarea id="f-min" name="minutes_md" style="min-height:220px">{{ a.minutes_md if a else '' }}</textarea></div>
+  <div style="margin-top:10px"><label for="f-url">記録・議事録の原本（URL．すでにあるものにリンクする場合）</label><input id="f-url" type="url" name="minutes_url" value="{{ a.minutes_url if a else '' }}"></div>
+  <div style="margin-top:14px;display:flex;gap:8px">
+    <button class="btn" type="submit">保存</button>
+    <a class="btn back" href="{{ url_for('kitare_management.activity', vid=a.id) if a else url_for('kitare_management.activities') }}">やめる</a>
+  </div>
+</form>
+{% else %}
+<div style="display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:8px">
+  <h2 style="flex:1">{{ a.title }}</h2>
+  <div style="display:flex;gap:6px">
+    {% if role in ('admin','editor') %}
+    <a class="btn" href="{{ url_for('kitare_management.activity', vid=a.id, edit=1) }}">直す</a>
+    <form class="inline" method="post" action="{{ url_for('kitare_management.activity_delete', vid=a.id) }}" onsubmit="return confirm('このアクティビティを削除します．よろしいですか．');">
+      <button class="btn danger" type="submit">削除</button></form>
+    {% endif %}
+    <a class="btn back" href="{{ url_for('kitare_management.activities', fy=a.fiscal_year) }}">一覧へ</a>
+  </div>
+</div>
+<p class="muted"><span class="badge">{{ a.kind }}</span> {{ a.started_at }}{% if a.ended_at %}〜{{ a.ended_at }}{% endif %}
+  {% if a.place %} · {{ a.place }}{% endif %}{% if a.partner %} · 相手先 {{ a.partner }}{% endif %}{% if a.owner %} · 担当 {{ a.owner }}{% endif %}
+  · {{ a.status_label }}{% if a.audience=='business' %} <span class="badge biz">編集者だけ</span>{% endif %}
+  {% if a.minutes_url %} · <a href="{{ a.minutes_url }}" target="_blank" rel="noopener">記録の原本</a>{% endif %}</p>
+{% if a.summary %}<p style="margin:8px 0">{{ a.summary }}</p>{% endif %}
+<h3>記録・議事録</h3>
+<div class="md">{{ a.minutes_html|safe if a.minutes_md else ('<p class="muted">（ここには書かれていません．原本のリンクをご覧ください）</p>' if a.minutes_url else '<p class="muted">（未記入）</p>')|safe }}</div>
+{% with mats = a.materials, owner_kind = 'activity', owner_id = a.id %}{% include 'kitare_management/_materials.html' %}{% endwith %}
+{% endif %}
+{% endblock %}

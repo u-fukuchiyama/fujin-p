@@ -1,0 +1,188 @@
+{#
+  This file is part of FUJIN-P.
+  SPDX-FileCopyrightText: 2024-2026 Toyoaki Nishida
+  SPDX-License-Identifier: AGPL-3.0-or-later
+  Source: https://github.com/u-fukuchiyama/fujin-p
+#}
+{# アクティビティ台帳：帯の一覧｜日時の目次｜帯（全回の通し読み）．ふぁいんだの記録画面と同じ構造 #}
+{% extends 'kitare_management/_base.html' %}
+{% block title %}アクティビティ台帳 - キターレ_管理運営{% endblock %}
+{% block head %}
+<style>
+.cols { display: grid; grid-template-columns: minmax(11rem, 16rem) minmax(9rem, 11rem) 1fr; gap: 12px;
+        height: calc(100vh - 250px); min-height: 420px; }
+.col-pane { overflow: auto; background: #fff; border: 1px solid #e5e7eb; border-radius: 6px; }
+.col-pane.body { background: #fafbfc; padding: 0 8px 0 10px; position: relative; }
+.cm { display: flex; justify-content: space-between; gap: 6px; padding: 6px 10px; font-size: .88rem; color: #1f2937;
+      text-decoration: none; border-bottom: 1px solid #f1f3f5; }
+.cm:hover, .dt:hover { background: #f1f5ff; }
+.cm.active, .dt.active { background: #3b2f66; color: #fff; }
+.cm .n { color: #9ca3af; font-size: .78rem; white-space: nowrap; }
+.cm.active .n { color: #ddd6fe; }
+.cm .lk { font-size: .7rem; color: #9a3412; }
+.cm.active .lk { color: #fed7aa; }
+.fy { position: sticky; top: 0; background: #f8fafc; font-size: .78rem; font-weight: 700; padding: 3px 10px;
+      border-bottom: 1px solid #e5e7eb; }
+.dt { display: block; padding: 4px 10px; font-size: .86rem; color: #1f2937; text-decoration: none;
+      font-variant-numeric: tabular-nums; }
+.dt .nob { margin-left: 6px; font-size: .7rem; color: #b91c1c; }
+.dt.active .nob { color: #fecaca; }
+#pane-m .fy-band { position: sticky; top: 0; z-index: 2; background: #e9e5f5; border-radius: 4px; font-size: .8rem;
+                   font-weight: 700; padding: 4px 10px; margin: 8px 0 8px; color: #3b2f66; }
+#pane-m .mt { margin-bottom: 22px; }
+#pane-m .mhead { background: #fff; border: 1px solid #e5e7eb; border-radius: 6px; padding: 8px 12px; margin-bottom: 6px; }
+#pane-m .mhead .t { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+#pane-m .mbody { background: #fff; border: 1px solid #e5e7eb; border-radius: 6px; padding: 12px 16px; }
+#pane-m .stream-end { text-align: center; padding: 16px 0 40vh; color: #9ca3af; font-size: .8rem; }
+#pane-m .tools { display: flex; justify-content: flex-end; padding: 6px 0 0; }
+form.minute-edit { background: #fff; border: 2px solid #3b2f66; border-radius: 6px; padding: 10px 12px; }
+form.minute-edit textarea { min-height: 22rem; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .86rem; }
+form.minute-edit .err { color: #b91c1c; font-size: .82rem; }
+@media (max-width: 800px) { .cols { grid-template-columns: 1fr; height: auto; } .col-pane { max-height: 45vh; } }
+.act-about { border: 1px solid #d8d2ea; background: #faf9fd; border-radius: 6px; padding: 8px 10px; margin: 6px 0 10px; font-size: .9rem; }
+.act-about .act-id { font-size: .8rem; color: #555; word-break: break-all; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.act-about .act-about-body { margin-top: 6px; }
+.act-about .act-back { margin-top: 6px; font-size: .85rem; color: #444; }
+.act-cal { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; border: 1px solid #a7f3d0; background: #f0fdf9;
+           border-radius: 6px; padding: 6px 10px; margin: 0 0 10px; font-size: .86rem; }
+.act-cal-h { font-weight: 700; color: #065f46; margin-right: 4px; }
+.act-cal-d { background: #fff; border: 1px solid #6ee7b7; border-radius: 12px; padding: 1px 4px 1px 10px; }
+.act-cal-d .x { border: none; background: none; color: #9ca3af; cursor: pointer; font-size: .9rem; padding: 0 4px; }
+.act-cal-d .x:hover { color: #b91c1c; }
+.act-cal-add { display: inline-flex; flex-wrap: wrap; gap: 4px; align-items: center; margin-left: auto; }
+.act-cal-add input { padding: 2px 6px; font-size: .82rem; border: 1px solid #d1d5db; border-radius: 4px; }
+.act-cal-add input[name=label] { width: 10rem; }
+.act-cal-add .err, .act-cal-edit .err { color: #b91c1c; font-size: .78rem; }
+.act-cal-edit { display: inline-flex; flex-wrap: wrap; gap: 4px; align-items: center; background: #fff;
+                border: 2px solid #059669; border-radius: 6px; padding: 3px 6px; }
+.act-cal-edit[hidden] { display: none; }
+.act-about-edit { margin-top: 8px; }
+.act-about-edit[hidden] { display: none; }
+.act-about-edit textarea { width: 100%; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .85rem;
+                           line-height: 1.5; padding: 8px; border: 1px solid #c4b5fd; border-radius: 4px; resize: vertical; }
+.act-about-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; }
+.act-about-tools .act-link-name { width: 18rem; padding: 3px 6px; font-size: .84rem; border: 1px solid #d1d5db; border-radius: 4px; }
+.act-about-tools .err { color: #b91c1c; font-size: .8rem; }
+.act-cal-edit input { padding: 2px 6px; font-size: .82rem; border: 1px solid #d1d5db; border-radius: 4px; }
+.act-cal-edit input[name=label] { width: 10rem; }
+.mtools { display: flex; align-items: center; gap: 8px; }
+.cal-optin-l { font-size: .78rem; color: #374151; display: inline-flex; align-items: center; gap: 3px; cursor: pointer; white-space: nowrap; }
+</style>
+{% endblock %}
+{% block body %}
+<div class="bar">
+  <h2>アクティビティ台帳</h2>
+  {% if setting_admin %}<a class="btn light" href="{{ url_for('kitare_management.act_settings') }}">帯の設定・入出力</a>{% endif %}
+</div>
+<div class="cols">
+  <div class="col-pane" id="pane-c" aria-label="帯の一覧">
+    {% for x in bands %}
+      <a class="cm{{ ' active' if band and x.id == band.id }}" data-b="{{ x.id }}" href="{{ url_for('kitare_management.activities', b=x.id) }}">
+        <span>{{ x.name }}{% if x.perm == 'edit' and role != 'admin' %} <span class="lk">編集可</span>{% endif %}</span><span class="n">{{ x.n }}</span></a>
+    {% else %}
+      <div class="muted" style="padding:10px">{{ '帯がありません．「帯の設定・入出力」で作ってください．' if setting_admin else '見られる帯がありません．' }}</div>
+    {% endfor %}
+  </div>
+  <div class="col-pane" id="pane-d" aria-label="日時の目次">{% with minutes = minutes, m_id = m_id %}{% include 'kitare_management/_act_dates.html' %}{% endwith %}</div>
+  <div class="col-pane body" id="pane-m" aria-label="記録">{% include 'kitare_management/_act_stream.html' %}</div>
+</div>
+<script>
+const KM_CFG = {
+  base: {{ url_for('kitare_management.activities')|tojson }},
+  datesUrl: {{ url_for('kitare_management.act_pane_dates')|tojson }},
+  streamUrl: {{ url_for('kitare_management.act_pane_stream')|tojson }},
+  minuteUrl: {{ url_for('kitare_management.act_pane_entry', mid=0)|tojson }},
+  editUrl: {{ url_for('kitare_management.act_pane_edit', mid=0)|tojson }},
+  newUrl: {{ url_for('kitare_management.act_pane_edit')|tojson }},
+  saveUrl: {{ url_for('kitare_management.act_entry_save')|tojson }},
+  deleteUrl: {{ url_for('kitare_management.act_entry_delete', mid=0)|tojson }},
+  b: {{ (band.id if band else none)|tojson }}, m: {{ m_id|tojson }}
+};
+</script>
+{% include 'kitare_management/_band_js.html' %}
+<script>
+/* アクティビティのカレンダー：帯の日時（足す・外す）と，記録のオプトイン */
+(function () {
+  const H = {'X-Requested-With': 'fetch'};
+  const U = {
+    optin: {{ url_for('kitare_management.act_entry_calendar', mid=0)|tojson }},
+    add: {{ url_for('kitare_management.act_date_add', bid=0)|tojson }},
+    del: {{ url_for('kitare_management.act_date_delete', did=0)|tojson }},
+    save: {{ url_for('kitare_management.act_date_save', did=0)|tojson }},
+    about: {{ url_for('kitare_management.act_about_save', bid=0)|tojson }},
+    actBase: {{ url_for('kitare_management.activities')|tojson }},
+  };
+  const withId = (u, id) => u.replace('/0/', '/' + id + '/');
+  async function post(u, data) {
+    const r = await fetch(u, {method: 'POST', credentials: 'same-origin', headers: H, body: data});
+    return r.json().catch(() => ({ok: false, error: '応答を読めません（' + r.status + '）'}));
+  }
+  const pane = document.getElementById('pane-m');
+  pane.addEventListener('change', async e => {
+    const cb = e.target.closest('.cal-optin'); if (!cb) return;
+    const fd = new FormData(); fd.append('on', cb.checked ? '1' : '0');
+    cb.disabled = true;
+    const j = await post(withId(U.optin, cb.dataset.id), fd);
+    cb.disabled = false;
+    if (!j.ok) { cb.checked = !cb.checked; alert(j.error || '変えられませんでした'); }
+  });
+  pane.addEventListener('submit', async e => {
+    const fa = e.target.closest('form.act-about-edit');
+    if (fa) {
+      e.preventDefault();
+      const box = fa.closest('.act-about');
+      const j = await post(withId(U.about, box.dataset.band), new FormData(fa));
+      if (!j.ok) { fa.querySelector('.err').textContent = j.error || '保存できませんでした'; return; }
+      box.outerHTML = j.html;
+      return;
+    }
+    const f = e.target.closest('form.act-cal-add, form.act-cal-edit'); if (!f) return;
+    e.preventDefault();
+    const box = f.closest('.act-cal');
+    const u = f.classList.contains('act-cal-edit') ? withId(U.save, f.dataset.did) : withId(U.add, box.dataset.band);
+    const j = await post(u, new FormData(f));
+    if (!j.ok) { f.querySelector('.err').textContent = j.error || '保存できませんでした'; return; }
+    box.outerHTML = j.html;
+  });
+  pane.addEventListener('click', async e => {
+    const ae = e.target.closest('[data-about-edit]'), ac = e.target.closest('[data-about-cancel]'),
+          al = e.target.closest('[data-about-link]');
+    if (ae || ac) {
+      const box = (ae || ac).closest('.act-about'), f = box.querySelector('form.act-about-edit');
+      if (ae) { box.querySelector('.act-about-view').hidden = true; f.hidden = false; f.querySelector('textarea').focus(); }
+      else {
+        const ta = f.querySelector('textarea');
+        if (ta.value !== ta.defaultValue && !confirm('直した内容を捨てます．よろしいですか？')) return;
+        f.reset(); f.querySelector('.err').textContent = ''; f.hidden = true; box.querySelector('.act-about-view').hidden = false;
+      }
+      return;
+    }
+    if (al) {
+      const f = al.closest('form'), name = f.querySelector('.act-link-name').value.trim();
+      if (!name) { f.querySelector('.act-link-name').focus(); return; }
+      const ta = f.querySelector('textarea');
+      const link = `[${name}](${U.actBase}?a=${encodeURIComponent(name)})`;
+      const a = ta.selectionStart, b = ta.selectionEnd;
+      ta.value = ta.value.slice(0, a) + link + ta.value.slice(b);
+      ta.focus(); ta.selectionStart = ta.selectionEnd = a + link.length;
+      f.querySelector('.act-link-name').value = '';
+      return;
+    }
+    const ed = e.target.closest('[data-date-edit]'), ca = e.target.closest('[data-date-cancel]');
+    if (ed || ca) {
+      const id = (ed || ca).dataset[ed ? 'dateEdit' : 'dateCancel'];
+      const box = (ed || ca).closest('.act-cal');
+      const chip = box.querySelector(`.act-cal-d[data-did="${id}"]`), f = box.querySelector(`form.act-cal-edit[data-did="${id}"]`);
+      if (ed) { chip.hidden = true; f.hidden = false; f.querySelector('input[name=date]').focus(); }
+      else { f.reset(); f.querySelector('.err').textContent = ''; f.hidden = true; chip.hidden = false; }
+      return;
+    }
+    const b = e.target.closest('[data-date-del]'); if (!b) return;
+    if (!confirm('この日時をカレンダーから外します．よろしいですか？')) return;
+    const j = await post(withId(U.del, b.dataset.dateDel), new FormData());
+    if (!j.ok) { alert(j.error || '外せませんでした'); return; }
+    b.closest('.act-cal').outerHTML = j.html;
+  });
+})();
+</script>
+{% endblock %}

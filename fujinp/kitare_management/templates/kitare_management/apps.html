@@ -1,0 +1,83 @@
+{#
+  This file is part of FUJIN-P.
+  SPDX-FileCopyrightText: 2024-2026 Toyoaki Nishida
+  SPDX-License-Identifier: AGPL-3.0-or-later
+  Source: https://github.com/u-fukuchiyama/fujin-p
+#}
+{% set tab = 'apps' %}
+{% extends 'kitare_management/_base.html' %}
+{% block title %}アプリ台帳 - キターレ_管理運営{% endblock %}
+{% block body %}
+{% macro fields(e, areas, statuses, audiences) %}
+<div class="grid">
+  <div><label>アイコン<input type="text" name="icon" value="{{ e.icon if e else '' }}"></label></div>
+  <div style="grid-column:span 2"><label>名前<input type="text" name="label" value="{{ e.label if e else '' }}" required></label></div>
+  <div><label>区分<select name="area">{% for a in areas %}<option value="{{ a }}" {{ 'selected' if e and e.area==a }}>{{ a }}</option>{% endfor %}</select></label></div>
+  <div><label>状態<select name="status">{% for k, v in statuses.items() %}<option value="{{ k }}" {{ 'selected' if e and e.status==k }}>{{ v }}</option>{% endfor %}</select></label></div>
+  <div><label>優先順位数<input type="number" step="0.01" name="priority" value="{{ e.priority if e else '100.00' }}"></label></div>
+</div>
+<div class="grid" style="margin-top:8px">
+  <div style="grid-column:span 3"><label>用途<input type="text" name="purpose" value="{{ e.purpose if e else '' }}"></label></div>
+  <div><label>所管・担当<input type="text" name="owner" value="{{ e.owner if e else '' }}"></label></div>
+  <div><label>公開範囲<select name="audience">{% for k, v in audiences.items() %}<option value="{{ k }}" {{ 'selected' if e and e.audience==k }}>{{ v }}</option>{% endfor %}</select></label></div>
+</div>
+<div class="grid" style="margin-top:8px">
+  <div><label>飛び先の種類<select name="link_kind">
+    <option value="endpoint" {{ 'selected' if not e or e.link_kind=='endpoint' }}>FUJIN-P のアプリ（endpoint）</option>
+    <option value="url" {{ 'selected' if e and e.link_kind=='url' }}>外のURL</option></select></label></div>
+  <div><label>endpoint（例：finder.index）<input type="text" name="endpoint" value="{{ e.endpoint if e else '' }}"></label></div>
+  <div><label>パラメータ<input type="text" name="params" value="{{ e.params if e else '' }}"></label></div>
+  <div style="grid-column:span 2"><label>URL（外のURLのとき）<input type="url" name="url" value="{{ e.url if e else '' }}"></label></div>
+</div>
+<div style="margin-top:8px"><label>メモ<input type="text" name="note" value="{{ e.note if e else '' }}"></label></div>
+{% endmacro %}
+
+<div style="display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:8px">
+  <h2 style="flex:1">アプリ台帳</h2>
+  {% if role in ('admin','editor') %}
+  <form class="inline" method="post" action="{{ url_for('kitare_management.apps_seed') }}">
+    <button class="btn light" type="submit">初期のアプリを入れる</button></form>{% endif %}
+</div>
+<p class="muted" style="margin-bottom:12px">キターレの管理運営に関わる FUJIN-P のアプリと外のサービスの目録です．このサイトに入っていない endpoint は「未導入」と出ます．並び順は優先順位数（小さい順）です．</p>
+<form method="get" style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin-bottom:14px">
+  <div><label for="area">区分</label><select id="area" name="area"><option value="">すべて</option>
+    {% for a in areas %}<option value="{{ a }}" {{ 'selected' if a==area }}>{{ a }}</option>{% endfor %}</select></div>
+  <div><label for="st">状態</label><select id="st" name="status"><option value="">すべて</option>
+    {% for k, v in statuses.items() %}<option value="{{ k }}" {{ 'selected' if k==st }}>{{ v }}</option>{% endfor %}</select></div>
+  <button class="btn light" type="submit">表示</button>
+</form>
+{% if items %}
+<table class="t">
+  <thead><tr><th class="num">順</th><th>区分</th><th>アプリ</th><th>所管・担当</th><th>状態</th><th>公開範囲</th>{% if role in ('admin','editor') %}<th></th>{% endif %}</tr></thead>
+  <tbody>
+  {% for r in items %}
+  {% if role in ('admin','editor') and edit_id == r.id %}
+    <tr><td colspan="7"><form method="post" action="{{ url_for('kitare_management.app_save') }}">
+      <input type="hidden" name="id" value="{{ r.id }}">{{ fields(r, areas, statuses, audiences) }}
+      <div style="margin-top:8px;display:flex;gap:8px"><button class="btn" type="submit">保存</button>
+        <a class="btn back" href="{{ url_for('kitare_management.apps') }}">やめる</a></div></form></td></tr>
+  {% else %}
+    <tr><td class="num">{{ r.priority }}</td><td>{{ r.area }}</td>
+      <td>{{ r.icon }} {% if r.ok %}<a href="{{ r.href }}" {% if r.link_kind=='url' %}target="_blank" rel="noopener"{% endif %}>{{ r.label }}</a>{% else %}{{ r.label }} <span class="badge warn">未導入</span>{% endif %}
+        {% if r.purpose %}<div class="muted">{{ r.purpose }}</div>{% endif %}
+        {% if r.note %}<div class="muted">メモ：{{ r.note }}</div>{% endif %}</td>
+      <td>{{ r.owner }}</td><td>{{ r.status_label }}</td>
+      <td>{% if r.audience=='business' %}<span class="badge biz">{{ r.audience_label }}</span>{% else %}{{ r.audience_label }}{% endif %}</td>
+      {% if role in ('admin','editor') %}<td style="white-space:nowrap">
+        <a class="btn light" href="{{ url_for('kitare_management.apps', edit=r.id, area=area, status=st) }}">直す</a>
+        <form class="inline" method="post" action="{{ url_for('kitare_management.app_delete', aid=r.id) }}" onsubmit="return confirm('この行を削除します．');"><button class="btn danger" type="submit">削除</button></form>
+      </td>{% endif %}</tr>
+  {% endif %}
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}<p class="muted">該当するアプリはありません．</p>{% endif %}
+
+{% if role in ('admin','editor') %}
+<h3 style="margin-top:20px">＋ アプリを足す</h3>
+<form method="post" action="{{ url_for('kitare_management.app_save') }}">
+  {{ fields(None, areas, statuses, audiences) }}
+  <div style="margin-top:8px"><button class="btn" type="submit">足す</button></div>
+</form>
+{% endif %}
+{% endblock %}

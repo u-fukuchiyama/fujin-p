@@ -1,0 +1,75 @@
+{#
+  This file is part of FUJIN-P.
+  SPDX-FileCopyrightText: 2024-2026 Toyoaki Nishida
+  SPDX-License-Identifier: AGPL-3.0-or-later
+  Source: https://github.com/u-fukuchiyama/fujin-p
+#}
+{# アプリ台帳・文書台帳（名称・URL・説明の表）．kind = apps | documents #}
+{% extends 'kitare_management/_base.html' %}
+{% block title %}{{ L.title }} - キターレ_管理運営{% endblock %}
+{% block body %}
+{% set ed = role in ('admin','editor') and not kmgmt_ro %}
+<div class="bar">
+  <h2>{{ L.title }}</h2>
+  <form method="get" style="display:flex;gap:6px;align-items:center">
+    <input type="search" name="q" value="{{ word }}" placeholder="語句で絞る" aria-label="語句で絞る" style="width:220px">
+    <button class="btn light" type="submit">絞る</button>
+    {% if word %}<a class="btn light" href="{{ url_for('kitare_management.' ~ kind) }}">すべて</a>{% endif %}
+    {% if kind == 'apps' and ed %}<a class="btn" href="{{ url_for('kitare_management.apps_pick') }}">アプシャの一覧から選ぶ</a>{% endif %}
+    {% if kind == 'documents' %}<a class="btn" href="{{ url_for('kitare_management.documents_find') }}">🔎 文書を探す</a>{% endif %}
+  </form>
+</div>
+<p class="lead">{{ L.intro }}{% if ed %}　並び順は優先順位数（小さい順）です．{% endif %}</p>
+
+<table class="t">
+  <thead><tr>
+    {% if ed %}<th class="num" style="width:96px">順</th>{% endif %}
+    <th style="width:24%">名称</th><th>説明</th><th style="width:28%">URL</th>
+    {% if ed %}<th style="width:260px"></th>{% endif %}
+  </tr></thead>
+  <tbody>
+  {% for r in items %}
+    {% if ed and edit_id == r.id %}
+    <tr>
+      <td><input type="number" step="0.01" name="priority" value="{{ r.priority }}" form="f-edit" aria-label="優先順位数"></td>
+      <td><input type="text" name="name" value="{{ r.name }}" form="f-edit" required aria-label="名称"></td>
+      <td><input type="text" name="description" value="{{ r.description }}" form="f-edit" aria-label="説明"></td>
+      <td><input type="text" name="url" value="{{ r.url }}" form="f-edit" required aria-label="URL"></td>
+      <td style="white-space:nowrap"><button class="btn sm" type="submit" form="f-edit">保存</button>
+        <a class="btn sm back" href="{{ url_for('kitare_management.' ~ kind, q=word or None) }}">やめる</a></td>
+    </tr>
+    {% else %}
+    <tr id="l-{{ r.id }}">
+      {% if ed %}<td class="num">{{ r.priority }}</td>{% endif %}
+      <td>{{ r.name }}</td>
+      <td>{{ r.description }}</td>
+      <td class="url">{% if r.url %}<a href="{{ r.url }}" {% if r.external %}target="_blank" rel="noopener"{% endif %}>{{ r.url }}</a>{% else %}（URL未設定）{% endif %}</td>
+      {% if ed %}<td style="white-space:nowrap">
+        {% if r.card_id %}<a class="btn sm light" href="{{ url_for('kitare_management.widgets', edit=r.card_id) }}#w-{{ r.card_id }}" title="この行から作った入口リンクのカード（カード台帳で直す）">🃏 カードあり</a>
+        {% elif r.url %}<form class="inline" method="post" action="{{ url_for('kitare_management.link_to_card', kind=kind, lid=r.id) }}">
+          <button class="btn sm" type="submit" title="この行を入口リンクのカードにしてカード台帳に登録する">🃏 カードにする</button></form>{% endif %}
+        <a class="btn sm light" href="{{ url_for('kitare_management.' ~ kind, edit=r.id, q=word or None) }}">直す</a>
+        <form class="inline" method="post" action="{{ url_for('kitare_management.link_delete', kind=kind, lid=r.id) }}" onsubmit="return confirm('この行を削除します．');"><button class="btn sm danger" type="submit">削除</button></form>
+      </td>{% endif %}
+    </tr>
+    {% endif %}
+  {% else %}
+    <tr><td colspan="{{ 5 if ed else 3 }}" class="muted">{{ '該当するものはありません．' if word else 'まだ登録されていません．' }}</td></tr>
+  {% endfor %}
+  {% if ed %}
+    <tr class="add">
+      <td><input type="number" step="0.01" name="priority" value="100.00" form="f-new" aria-label="新しい行の優先順位数"></td>
+      <td><input type="text" name="name" placeholder="名称" form="f-new" required aria-label="新しい行の名称"></td>
+      <td><input type="text" name="description" placeholder="説明" form="f-new" aria-label="新しい行の説明"></td>
+      <td><input type="text" name="url" placeholder="https://… または /…" form="f-new" required aria-label="新しい行のURL"></td>
+      <td><button class="btn sm" type="submit" form="f-new">＋ 足す</button></td>
+    </tr>
+  {% endif %}
+  </tbody>
+</table>
+{% if ed %}
+<form id="f-new" method="post" action="{{ url_for('kitare_management.link_save', kind=kind) }}"></form>
+{% if edit_id %}<form id="f-edit" method="post" action="{{ url_for('kitare_management.link_save', kind=kind) }}"><input type="hidden" name="id" value="{{ edit_id }}"></form>{% endif %}
+<p class="muted" style="margin-top:8px">URL は https:// で始まるもの，またはこのサイトの中のパス（例：/finder/?c=北近畿地域連携機構運営委員会）を入れます．</p>
+{% endif %}
+{% endblock %}

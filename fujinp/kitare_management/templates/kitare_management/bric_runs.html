@@ -1,0 +1,27 @@
+{#
+  This file is part of FUJIN-P.
+  SPDX-FileCopyrightText: 2024-2026 Toyoaki Nishida
+  SPDX-License-Identifier: AGPL-3.0-or-later
+  Source: https://github.com/u-fukuchiyama/fujin-p
+#}
+{% extends 'kitare_management/_base.html' %}
+{% block title %}実行記録 - {{ b.name }} - キターレ_管理運営{% endblock %}
+{% block body %}
+<div class="bar">
+  <h2>実行記録：{{ b.name }}</h2>
+  <a class="btn back" href="{{ url_for('kitare_management.bricoleurs') }}">コレクターたちへ</a>
+</div>
+<p class="lead">新しい順に最大200件です．「全部」は，その実行がリソースを全部見たこと（出てこなかったピンを「見当たらない」にする）を表します．</p>
+<table class="t">
+  <thead><tr><th>日時</th><th>種類</th><th>全部</th><th class="num">新規</th><th class="num">変化</th><th class="num">同じ</th><th class="num">見当たらない</th><th class="num">戻った</th><th>メモ</th></tr></thead>
+  <tbody>
+  {% for r in runs %}
+    <tr><td>{{ r.started }}</td><td>{{ '実行' if r.mode == 'run' else '持ち込み' }}</td><td>{{ '○' if r.complete else '' }}</td>
+      <td class="num">{{ r.n_new }}</td><td class="num">{{ r.n_changed }}</td><td class="num">{{ r.n_same }}</td>
+      <td class="num">{{ r.n_missing }}</td><td class="num">{{ r.n_back }}</td><td class="muted">{{ r.message or '' }}</td></tr>
+  {% else %}
+    <tr><td colspan="9" class="muted">まだ実行していません．</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endblock %}

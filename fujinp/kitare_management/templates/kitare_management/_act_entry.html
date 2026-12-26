@@ -1,0 +1,26 @@
+{#
+  This file is part of FUJIN-P.
+  SPDX-FileCopyrightText: 2024-2026 Toyoaki Nishida
+  SPDX-License-Identifier: AGPL-3.0-or-later
+  Source: https://github.com/u-fukuchiyama/fujin-p
+#}
+{# 記録1件分．本文は MD をレンダリングして見せる（markdown_converter で無害化済み） #}
+<div class="mhead">
+  <div class="t">
+    <div><b>{{ m.held_label }}</b>　<span class="muted">{{ m.fy }}年度　ID {{ m.id }}</span></div>
+    <div class="mtools">
+      {% if editable %}<label class="cal-optin-l" title="この記録をカレンダーに出す（初めは出さない）"><input type="checkbox" class="cal-optin" data-id="{{ m.id }}"{{ ' checked' if m.on_calendar }}> 📅 カレンダーに出す</label>
+      <button type="button" class="btn sm light" data-edit="{{ m.id }}">直す</button>
+      {% elif m.on_calendar %}<span class="muted" style="font-size:.78rem">📅 カレンダーに表示</span>{% endif %}
+    </div>
+  </div>
+  {% if m.note %}<div class="muted" style="margin-top:4px">{{ m.note }}</div>{% endif %}
+  {% if m.source_url %}
+  <div class="url" style="margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">原本：<a href="{{ m.source_url }}" target="_blank" rel="noopener">{{ m.source_url }}</a></div>
+  {% endif %}
+</div>
+{% if m.body_md %}
+<div class="mbody md">{{ m.body_html|safe }}</div>
+{% else %}
+<p class="muted" style="padding:2px 4px">本文はまだありません．{% if m.source_url %}原本をご覧ください．{% endif %}</p>
+{% endif %}

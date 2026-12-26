@@ -1,0 +1,233 @@
+{#
+  This file is part of FUJIN-P.
+  SPDX-FileCopyrightText: 2024-2026 Toyoaki Nishida
+  SPDX-License-Identifier: AGPL-3.0-or-later
+  Source: https://github.com/u-fukuchiyama/fujin-p
+#}
+{# カード1枚の描き方（ダッシュボードとカード台帳で共用）．w は render_widget_data の結果，cf/ct は区画の色 #}
+{% macro widget_css() %}
+<style>
+/* 区画の並べ方（2026-12-19）：横並び（dir-row）と縦並び（dir-col）．寄せは al-start / al-end / al-center / al-between．
+   横並びの中の幅は「区画の列数（--c）のうち何列ぶんか（--s）」で決める．あふれたら次の行に回る．縦並びの中は区画の幅いっぱい． */
+.dgrid { --g: 12px; display: flex; gap: var(--g); min-width: 0; }
+.dgrid.dir-row { flex-direction: row; flex-wrap: wrap; align-items: stretch; }
+.dgrid.dir-col { flex-direction: column; }
+.dgrid.dir-row > * { flex: 0 0 calc((100% - (var(--c, 4) - 1) * var(--g)) / var(--c, 4) * var(--s, 1) + (var(--s, 1) - 1) * var(--g));
+  max-width: 100%; min-width: 0; box-sizing: border-box; }
+.dgrid.dir-col > * { flex: 0 0 auto; width: 100%; min-width: 0; box-sizing: border-box; }
+.dgrid.al-start { justify-content: flex-start; } .dgrid.al-end { justify-content: flex-end; }
+.dgrid.al-center { justify-content: center; } .dgrid.al-between { justify-content: space-between; }
+.dsec { display: flex; flex-direction: column; }
+.wcalclock { display: flex; gap: 12px; align-items: center; text-decoration: none; color: #1f2937; padding: 10px 12px; }
+.wcalclock:hover { background: #faf8ff; }
+.wcalclock .ana { width: 84px; height: 84px; flex: 0 0 auto; }
+.wcalclock .cc-t { line-height: 1.25; min-width: 0; }
+.wcalclock .cc-y { font-size: .8rem; color: #6b7280; }
+.wcalclock .cc-d { font-size: 1.35rem; font-weight: 700; color: #3b2f66; white-space: nowrap; }
+.wcalclock .cc-w { font-size: .85rem; color: #6b7280; }
+.wcalclock .cc-hm { font-size: 1.05rem; font-variant-numeric: tabular-nums; margin-top: 2px; }
+.dsec > .dgrid { flex: 1 1 auto; }
+@media (max-width: 1000px) { .dgrid.dir-row > * { flex-basis: calc(50% - var(--g) / 2) !important; } .dgrid.dir-row > .wide { flex-basis: 100% !important; } }
+@media (max-width: 640px) { .dgrid.dir-row > * { flex-basis: 100% !important; } }
+.dsec { min-width: 0; }
+.dtext { min-width: 0; font-size: .92rem; line-height: 1.7; color: #1f2937; padding: 2px 4px; }
+.dtext .md > :first-child { margin-top: 0; } .dtext .md > :last-child { margin-bottom: 0; }
+.dtext .md h1, .dtext .md h2, .dtext .md h3 { color: #3b2f66; margin: .4em 0 .3em; }
+.dtext .md a { color: #4f46e5; }
+.dsec > .dsec-t { font-size: .9rem; font-weight: 700; color: #374151; margin: 2px 0 6px; }
+.dsec.d0 > .dsec-t { font-size: 1.05rem; color: #3b2f66; border-bottom: 2px solid #ede9fe; padding-bottom: 3px; margin-bottom: 10px; }
+.dsec.d0 { margin-bottom: 8px; }
+.wbox { min-width: 0; border: 1px solid #e5e7eb; border-radius: 10px; padding: 12px 14px; background: #fff; height: 100%; }
+.wbox h2 { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; font-size: 1rem; margin-bottom: 8px; }
+.wbox h2 a { font-size: .78rem; font-weight: 400; }
+.wlink { display: block; border-radius: 9px; padding: 12px 14px; color: #fff; text-decoration: none; min-height: 78px; height: 100%; }
+.wlink .lb { font-weight: 700; font-size: .95rem; }
+.wlink .ds { font-size: .76rem; opacity: .92; margin-top: 4px; line-height: 1.45; }
+.wlink.off { background: #e5e7eb !important; color: #6b7280; pointer-events: none; }
+.wlink:hover { filter: brightness(1.08); }
+.wmetric .lab { font-size: .8rem; color: #6b7280; }
+.wmetric .v { font-size: 1.7rem; font-weight: 700; color: #3b2f66; line-height: 1.2; }
+.wmetric .v small { font-size: .85rem; font-weight: 400; color: #6b7280; }
+.wclock .d { font-size: .85rem; color: #6b7280; }
+.wclock .t { font-size: 1.9rem; font-weight: 700; color: #3b2f66; font-variant-numeric: tabular-nums; line-height: 1.2; }
+.wmd { font-size: .9rem; }
+.werr { color: #6b7280; font-size: .84rem; background: #f8fafc; padding: 10px; border-radius: 6px; }
+.wchips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.wbars { display: flex; flex-direction: column; gap: 5px; font-size: .82rem; }
+.wbar-row { display: grid; grid-template-columns: 70px 1fr 120px; gap: 8px; align-items: center; }
+.wbar { height: 12px; background: #eef0f6; border-radius: 6px; overflow: hidden; }
+.wbar > div { height: 12px; background: #5b4fa0; }
+.wtl { list-style: none; font-size: .85rem; padding: 0; margin: 0; }
+.wtl li { display: grid; grid-template-columns: 112px 90px 1fr; gap: 8px; padding: 5px 0; border-bottom: 1px dashed #e5e7eb; }
+.wtl li.today { background: #f5f3ff; }
+.wtl .badge { justify-self: start; align-self: start; }
+.wup { list-style: none; padding: 0; margin: 0; font-size: .85rem; }
+.wup li { padding: 4px 0; border-bottom: 1px dashed #e5e7eb; }
+.wup .k-meeting { color: #7c3aed; } .wup .k-activity { color: #059669; }
+.wart .by { font-size: .72rem; color: #9ca3af; margin-top: 6px; display: flex; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
+.wart .svgbox svg { max-width: 100%; height: auto; display: block; }
+.wart .htmlbox { overflow: auto; max-height: 640px; }
+.wart iframe { width: 100%; border: 0; border-radius: 6px; background: #fff; }
+.wart img { max-width: 100%; height: auto; }
+.wart table.t td.n, .wart table.t th.n { text-align: right; font-variant-numeric: tabular-nums; }
+.wart .tbl { overflow: auto; max-height: 520px; }
+</style>
+{% endmacro %}
+
+{% macro widget_js() %}
+<script>
+(function () {
+  const fmtD = new Intl.DateTimeFormat('ja-JP', {timeZone: 'Asia/Tokyo', year: 'numeric', month: 'long', day: 'numeric', weekday: 'short'});
+  function tick() {
+    const now = new Date();
+    document.querySelectorAll('.wclock').forEach(el => {
+      const sec = el.dataset.seconds === '1';
+      const t = new Intl.DateTimeFormat('ja-JP', {timeZone: 'Asia/Tokyo', hour: '2-digit', minute: '2-digit', second: sec ? '2-digit' : undefined, hour12: false}).format(now);
+      el.querySelector('.d').textContent = fmtD.format(now);
+      el.querySelector('.t').textContent = t;
+    });
+  }
+  if (document.querySelector('.wclock')) { tick(); setInterval(tick, 1000); }
+  // カレンダー時計（日本時間．アナログの針は秒ごとに動く）
+  function jst() { const n = new Date(); return new Date(n.getTime() + (n.getTimezoneOffset() + 540) * 60000); }
+  function calTick() {
+    const t = jst(), h = t.getHours(), m = t.getMinutes(), s = t.getSeconds();
+    document.querySelectorAll('.wcalclock').forEach(el => {
+      el.querySelector('.hh').setAttribute('transform', `rotate(${(h % 12) * 30 + m * 0.5} 50 50)`);
+      el.querySelector('.mh').setAttribute('transform', `rotate(${m * 6 + s * 0.1} 50 50)`);
+      el.querySelector('.sh').setAttribute('transform', `rotate(${s * 6} 50 50)`);
+      el.querySelector('.cc-y').textContent = t.getFullYear() + '年';
+      el.querySelector('.cc-d').textContent = (t.getMonth() + 1) + '月' + t.getDate() + '日';
+      el.querySelector('.cc-w').textContent = '（' + '日月火水木金土'[t.getDay()] + '曜日）';
+      el.querySelector('.cc-hm').textContent = String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0');
+    });
+  }
+  if (document.querySelector('.wcalclock')) { calTick(); setInterval(calTick, 1000); }
+})();
+</script>
+{% endmacro %}
+
+{% macro widget(w, cf='#2b4c7e', ct='#1b3358') %}
+{% if w.kind == 'link' %}
+  {% if w.ok %}
+  <a class="wlink" href="{{ w.href }}" {% if w.external %}target="_blank" rel="noopener"{% endif %}
+     style="background:linear-gradient(135deg,{{ cf }},{{ ct }})">
+    <div class="lb">{{ w.icon }} {{ w.title or w.name }}{% if w.audience=='business' %} <span class="badge biz">編集者</span>{% endif %}</div>
+    <div class="ds">{{ w.description }}</div></a>
+  {% else %}
+  <div class="wlink off" title="このサイトにはまだ入っていないか，URLが未設定です">
+    <div class="lb">{{ w.icon }} {{ w.title or w.name }}</div><div class="ds">未導入・未設定</div></div>
+  {% endif %}
+{% elif w.kind == 'clock' %}
+  <div class="wbox wclock" data-seconds="{{ '1' if w.cfg.seconds else '0' }}">
+    <div class="lab muted" style="font-size:.8rem">{{ w.icon }} {{ w.title or w.name }}</div>
+    <div class="d">　</div><div class="t">--:--</div></div>
+{% elif w.kind == 'metric' %}
+  <div class="wbox wmetric"><div class="lab">{{ w.icon }} {{ w.label }}</div>
+    <div class="v">{{ w.value if w.value is not none else '—' }}<small> {{ w.unit }}</small></div></div>
+{% elif w.kind == 'md' %}
+  <div class="wbox wmd">{% if w.title %}<h2>{{ w.icon }} {{ w.title }}</h2>{% endif %}
+    {% if w.html %}<div class="md">{{ w.html|safe }}</div>{% else %}<div class="muted">（本文がありません）</div>{% endif %}</div>
+{% elif w.kind == 'kitare' %}{% set d = w.d %}
+  <section class="wbox"><h2>{{ w.icon }} {{ w.title or w.name }}{% if w.link %}<a href="{{ w.link }}">開く</a>{% endif %}</h2>
+    {% if d.error %}<div class="werr">{{ d.error }}</div>{% else %}
+    <div class="wchips">{% for s in d.summary %}<span class="badge">{{ s.label }} {{ s.n }}</span>{% endfor %}<span class="badge">{{ d.fy }}年度 計 {{ d.total }}</span></div>
+    {% if d.active %}<table class="t"><thead><tr><th>案件</th><th>件名</th><th>状態</th><th>期日</th></tr></thead><tbody>
+    {% for c in d.active %}<tr><td>{{ c.display_id }}</td><td>{{ c.title }}</td><td>{{ c.status }}</td>
+      <td>{% if c.deadline %}{{ c.deadline }} {% if c.overdue %}<span class="badge warn">{{ -c.days }}日超過</span>{% else %}<span class="badge">あと{{ c.days }}日</span>{% endif %}{% endif %}</td></tr>{% endfor %}
+    </tbody></table>{% else %}<div class="muted">動いている案件はありません</div>{% endif %}{% endif %}</section>
+{% elif w.kind == 'ext' %}{% set d = w.d %}
+  <section class="wbox"><h2>{{ w.icon }} {{ w.title or w.name }}{% if w.link %}<a href="{{ w.link }}">開く</a>{% endif %}</h2>
+    {% if d.error %}<div class="werr">{{ d.error }}</div>{% else %}
+    <div class="wchips">{% for s in d.types %}<span class="badge">{{ s.label }} {{ s.n }}</span>{% endfor %}</div>
+    <div class="wchips">{% for s in d.status %}<span class="badge">{{ s.label }} {{ s.n }}</span>{% endfor %}</div>
+    {% for c in d.reviewing %}<div style="border-top:1px dashed #e5e7eb;padding:6px 0;font-size:.85rem"><b>{{ c.type }}</b> {{ c.title }}<br>
+      <span class="muted">{{ c.org }} · 期限 {{ c.review_end }}</span>{% if c.overdue %} <span class="badge warn">超過</span>{% endif %}</div>
+    {% else %}<div class="muted">審議中の申請はありません</div>{% endfor %}{% endif %}</section>
+{% elif w.kind == 'meetings' %}{% set d = w.d %}
+  <section class="wbox"><h2>{{ w.icon }} {{ w.title or w.name }}<a href="{{ w.link }}">会議台帳へ</a></h2>
+    {% if d.error %}<div class="werr">{{ d.error }}</div>{% else %}
+    <h3>これからの会議</h3>
+    {% for m in d.upcoming %}<div style="font-size:.86rem;padding:3px 0"><b>{{ m.held_label }}</b>
+      <a href="{{ url_for('kitare_management.meetings', b=m.band_id, m=m.id) }}#m-{{ m.id }}">{{ m.band }}</a></div>
+    {% else %}<div class="muted">登録された予定はありません</div>{% endfor %}
+    <h3>最近の会議</h3>
+    {% for m in d.recent %}<div style="font-size:.86rem;padding:3px 0">{{ m.held_label }}
+      <a href="{{ url_for('kitare_management.meetings', b=m.band_id, m=m.id) }}#m-{{ m.id }}">{{ m.band }}</a>
+      {% if not m.has_minutes %}<span class="badge warn">議事録なし</span>{% endif %}</div>
+    {% else %}<div class="muted">まだありません</div>{% endfor %}{% endif %}</section>
+{% elif w.kind == 'timeline' %}
+  <section class="wbox"><h2>{{ w.icon }} {{ w.title or w.name }}</h2>
+    {% if w.rows %}<ul class="wtl">{% for e in w.rows %}
+      <li class="{{ 'today' if e.today }}"><span>{{ e.date }}（{{ e.wd }}）{{ e.time }}</span>
+        <span class="badge {{ 'warn' if e.past else '' }}">{{ e.kind }}</span><span>{{ e.text }}</span></li>{% endfor %}</ul>
+    {% else %}<div class="muted">これから{{ w.days }}日の予定・期日はありません</div>{% endif %}</section>
+{% elif w.kind == 'upcoming' %}
+  <section class="wbox"><h2>{{ w.icon }} {{ w.title or w.name }}<a href="{{ url_for('kitare_management.calendar_view', v='flow') }}">カレンダーへ</a></h2>
+    {% if w.rows %}<ul class="wup">{% for e in w.rows %}
+      <li><span class="muted">{{ e.date }}{% if e.time %} {{ e.time }}{% endif %}</span>
+        <a class="k-{{ e.kind }}" href="{{ e.url }}">{{ e.band }}</a>{% if e.note %} <span class="muted">{{ e.note[:40] }}</span>{% endif %}</li>{% endfor %}</ul>
+      {% if w.more %}<div class="muted" style="font-size:.8rem;margin-top:4px">ほか {{ w.more }} 件</div>{% endif %}
+    {% else %}<div class="muted">これから{{ w.days }}日の予定はありません</div>{% endif %}</section>
+{% elif w.kind == 'funding' %}{% set d = w.d %}
+  <section class="wbox"><h2>{{ w.icon }} {{ w.title or w.name }}</h2>
+    {% if d.error %}<div class="werr">{{ d.error }}</div>{% else %}
+    <div class="wbars">{% for y in d.years %}<div class="wbar-row"><span>{{ y.fy }}年度</span><div class="wbar"><div style="width:{{ y.pct }}%"></div></div>
+      <span class="num">{{ '{:,}'.format(y.man) }}万円（{{ y.n }}件）</span></div>{% endfor %}</div>
+    <div class="muted" style="margin-top:6px;font-size:.78rem">出所：公式データ集 T_06_04_受託共同研究事業費受入実績（委託年度ごとの経費の合計）</div>{% endif %}</section>
+{% elif w.kind == 'calclock' %}
+  <a class="wbox wcalclock" href="{{ w.link }}" title="カレンダーを開く">
+    <svg class="ana" viewBox="0 0 100 100" aria-hidden="true">
+      <circle cx="50" cy="50" r="46" fill="#fff" stroke="#3b2f66" stroke-width="3"/>
+      {% for i in range(12) %}<line x1="50" y1="{{ 8 if i % 3 == 0 else 10 }}" x2="50" y2="15" stroke="#3b2f66" stroke-width="{{ 3 if i % 3 == 0 else 1.5 }}" transform="rotate({{ i * 30 }} 50 50)"/>{% endfor %}
+      <line class="hh" x1="50" y1="50" x2="50" y2="27" stroke="#1f2937" stroke-width="4.5" stroke-linecap="round"/>
+      <line class="mh" x1="50" y1="50" x2="50" y2="16" stroke="#1f2937" stroke-width="3" stroke-linecap="round"/>
+      <line class="sh" x1="50" y1="56" x2="50" y2="13" stroke="#dc2626" stroke-width="1.3" stroke-linecap="round"/>
+      <circle cx="50" cy="50" r="3" fill="#dc2626"/>
+    </svg>
+    <div class="cc-t">
+      <div class="cc-y">----年</div>
+      <div class="cc-d">--月--日</div>
+      <div class="cc-w">（-）</div>
+      <div class="cc-hm">--:--</div>
+    </div>
+  </a>
+{% elif w.kind == 'docfind' %}
+  {# 2026-12-21：入口はほかの入口カードと同じ大きさ．探すのは「文書を探す」のページ（/documents/find）で #}
+  <a class="wlink" href="{{ w.link }}" style="background:linear-gradient(135deg,{{ cf }},{{ ct }})">
+    <div class="lb">{{ w.icon }} {{ w.title or w.name }}</div>
+    <div class="ds">{{ w.description }}{% if w.total %}（{{ w.total }} 件）{% endif %}</div></a>
+{% elif w.kind == 'art' %}{% set r = w.art %}
+  <section class="wbox wart">
+    <h2>{{ w.icon or r.artist_icon }} {{ w.title or r.title or w.name }}{% if r.link %}<a href="{{ r.link }}">{{ r.link_label or '開く' }}</a>{% endif %}</h2>
+    {% if r.type == 'error' %}<div class="werr">{{ r.message }}</div>
+    {% elif r.type == 'denied' %}<div class="werr">{{ r.message or 'このカードの中身を見る権限がありません' }}</div>
+    {% elif r.type == 'metric' %}<div class="wmetric">{% if r.label %}<div class="lab">{{ r.label }}</div>{% endif %}<div class="v">{{ r.value if r.value is not none else '—' }}<small> {{ r.unit }}</small></div></div>
+    {% elif r.type == 'table' %}<div class="tbl"><table class="t">{% if r.columns %}<thead><tr>{% for c in r.columns %}<th>{{ c }}</th>{% endfor %}</tr></thead>{% endif %}
+      <tbody>{% for row in r.rows %}<tr>{% for v in row %}<td class="{{ 'n' if v is number and v is not boolean }}">{{ '{:,}'.format(v) if v is number and v is not boolean else v }}</td>{% endfor %}</tr>{% endfor %}</tbody></table></div>
+    {% elif r.type == 'list' %}<ul class="wup">{% for it in r['items'] %}<li>{% if it.badge %}<span class="badge">{{ it.badge }}</span> {% endif %}{% if it.url %}<a href="{{ it.url }}">{{ it.text }}</a>{% else %}{{ it.text }}{% endif %}{% if it.sub %} <span class="muted">{{ it.sub }}</span>{% endif %}</li>{% else %}<li class="muted">（ありません）</li>{% endfor %}</ul>
+    {% elif r.type == 'svg' %}<div class="svgbox">{{ r.svg|safe }}</div>
+    {% elif r.type == 'html' %}<div class="htmlbox">{{ r.html|safe }}</div>
+    {% elif r.type == 'md' %}<div class="md">{{ r.html|safe }}</div>
+    {% elif r.type == 'iframe' %}<iframe src="{{ r.url }}" style="height:{{ r.height }}px" loading="lazy" title="{{ w.title or r.title or w.name }}"></iframe>
+    {% elif r.type == 'image' %}<img src="{{ r.url }}" alt="{{ r.alt or '' }}" loading="lazy">
+    {% endif %}
+    {% if r.type not in ('error',) %}<div class="by"><span>{{ r.note or '' }}</span><span>{{ r.artist_icon }} {{ r.artist }}{% if r.as_of %} · {{ r.as_of }}{% endif %}</span></div>{% endif %}
+  </section>
+{% else %}
+  <div class="wbox werr">種類「{{ w.kind }}」のカードは描けません</div>
+{% endif %}
+{% endmacro %}
+
+{% macro node(n) %}
+{% if n.type == 'section' %}
+  <div class="dsec d{{ n.depth }}{% if n.vspan > 1 %} wide{% endif %}" style="--s: {{ n.vspan }}">
+    {# 区画の見出しは出さない（2026-12-19．呼び名は設定ビューの名札だけ） #}
+    <div class="dgrid dir-{{ n.dir }} al-{{ n.align }}" style="--c: {{ n.cols }}">{% for c in n.children %}{{ node(c) }}{% endfor %}</div>
+  </div>
+{% elif n.type == 'text' %}
+  <div class="dtext{% if n.vspan > 1 %} wide{% endif %}" style="--s: {{ n.vspan }}{% if n.font_pt %}; font-size: {{ n.font_pt }}pt{% endif %}"><div class="md">{{ n.html|safe }}</div></div>
+{% else %}
+  <div class="{% if n.vspan > 1 %}wide{% endif %}" style="min-width:0; --s: {{ n.vspan }}">{{ widget(n.w, n.cf, n.ct) }}</div>
+{% endif %}
+{% endmacro %}

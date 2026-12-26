@@ -1,0 +1,41 @@
+{#
+  This file is part of FUJIN-P.
+  SPDX-FileCopyrightText: 2024-2026 Toyoaki Nishida
+  SPDX-License-Identifier: AGPL-3.0-or-later
+  Source: https://github.com/u-fukuchiyama/fujin-p
+#}
+{# アーティストたち（2026-12-19）：カード1枚分を描いて渡すアプリ（artapi.py を持つアプリ）と描ける作品 #}
+{% extends 'kitare_management/_base.html' %}
+{% block title %}アーティストたち - キターレ_管理運営{% endblock %}
+{% block head %}
+<style>
+.art-app { border: 1px solid #e5e7eb; border-radius: 10px; padding: 12px 16px; margin-bottom: 14px; background: #fff; }
+.art-app h3 { margin: 0 0 4px; font-size: 1.05rem; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.art-app .ds { color: #6b7280; font-size: .85rem; margin-bottom: 8px; }
+table.pc { width: 100%; border-collapse: collapse; font-size: .85rem; }
+table.pc th { text-align: left; color: #6b7280; font-weight: 600; font-size: .76rem; border-bottom: 1px solid #e5e7eb; padding: 4px 6px; }
+table.pc td { border-bottom: 1px solid #f3f4f6; padding: 5px 6px; vertical-align: top; }
+table.pc .pm { font-size: .78rem; color: #4b5563; }
+</style>
+{% endblock %}
+{% block body %}
+<div class="bar"><h2>🎨 アーティストたち</h2>
+  <a class="btn light" href="{{ url_for('kitare_management.widgets', kind='art') }}">カード台帳（アート）</a></div>
+<p class="lead">アーティストは，ダッシュボードのカード1枚分を描いて渡すアプリです（アプリに artapi.py があると現れます）．
+  ここには，このサイトのアーティストと描ける作品を並べます．カードにするときは「このアーティストのカードを足す」から作ります．</p>
+{% for a in arts %}
+<div class="art-app">
+  <h3><span>{{ a.icon }} {{ a.name }} <small class="muted" style="font-weight:400">（{{ a.app }}）</small></span>
+    {% if not kmgmt_ro %}<a class="btn sm" href="{{ url_for('kitare_management.widgets', kind='art', add=a.app) }}">＋ このアーティストのカードを足す</a>{% endif %}</h3>
+  <div class="ds">{{ a.description }}</div>
+  <table class="pc"><thead><tr><th style="width:24%">作品</th><th>説明</th><th style="width:30%">引数</th><th style="width:60px">幅</th></tr></thead>
+  <tbody>{% for p in a.pieces %}
+    <tr><td>{{ p.label }}</td><td>{{ p.description }}</td>
+      <td class="pm">{% for pr in p.params %}{{ pr.label }}{% if pr.type == 'select' %}（{{ pr.options|length }} 択）{% endif %}{% if not loop.last %}，{% endif %}{% else %}—{% endfor %}</td>
+      <td>{{ p.span }} 列</td></tr>
+  {% else %}<tr><td colspan="4" class="muted">作品の一覧を読めませんでした．</td></tr>{% endfor %}</tbody></table>
+</div>
+{% else %}
+<p class="muted">このサイトにはまだアーティストがいません．</p>
+{% endfor %}
+{% endblock %}

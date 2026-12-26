@@ -1,0 +1,36 @@
+{#
+  This file is part of FUJIN-P.
+  SPDX-FileCopyrightText: 2024-2026 Toyoaki Nishida
+  SPDX-License-Identifier: AGPL-3.0-or-later
+  Source: https://github.com/u-fukuchiyama/fujin-p
+#}
+{# 関連資料（会議台帳・アクティビティ台帳）．mats, owner_kind, owner_id, role を受け取る #}
+<h3>関連資料</h3>
+{% set ed = role in ('admin','editor') %}
+<table class="t">
+  <thead><tr><th>資料</th><th style="width:80px">種類</th><th class="num" style="width:90px">大きさ</th><th style="width:140px">登録</th>{% if ed %}<th style="width:70px"></th>{% endif %}</tr></thead>
+  <tbody>
+  {% for f in mats %}
+    <tr><td><a href="{{ f.href }}" target="_blank" rel="noopener">{{ f.title }}</a>
+        {% if f.orig_name and f.orig_name != f.title %}<div class="muted">{{ f.orig_name }}</div>{% endif %}</td>
+      <td>{{ 'ファイル' if f.kind == 'file' else 'URL' }}</td><td class="num">{{ f.size }}</td><td>{{ f.created_at }}</td>
+      {% if ed %}<td><form class="inline" method="post" action="{{ url_for('kitare_management.material_delete', fid=f.id) }}" onsubmit="return confirm('この資料を削除します．ファイルも消えます．');"><button class="btn sm danger" type="submit">削除</button></form></td>{% endif %}</tr>
+  {% else %}
+    <tr><td colspan="{{ 5 if ed else 4 }}" class="muted">関連資料はありません．</td></tr>
+  {% endfor %}
+  {% if ed %}
+    <tr class="add"><td colspan="5">
+      <form method="post" action="{{ url_for('kitare_management.material_add') }}" enctype="multipart/form-data"
+            style="display:grid;grid-template-columns:1.2fr 1.4fr auto 1.4fr auto;gap:8px;align-items:center">
+        <input type="hidden" name="owner_kind" value="{{ owner_kind }}"><input type="hidden" name="owner_id" value="{{ owner_id }}">
+        <input type="text" name="title" placeholder="題名（空ならファイル名）" aria-label="資料の題名">
+        <input type="file" name="file" aria-label="ファイル">
+        <span class="muted">または</span>
+        <input type="text" name="url" placeholder="URL（https://… または /…）" aria-label="資料のURL">
+        <button class="btn sm" type="submit">＋ 足す</button>
+      </form>
+    </td></tr>
+  {% endif %}
+  </tbody>
+</table>
+{% if ed %}<p class="muted" style="margin-top:6px">ファイルは 20MB まで（pdf・画像・Office文書・txt・md・csv・zip）．ファイルを選んだときはファイルを，選ばなかったときは URL を登録します．</p>{% endif %}

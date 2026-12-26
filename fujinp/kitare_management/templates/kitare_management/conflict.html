@@ -1,0 +1,18 @@
+{#
+  This file is part of FUJIN-P.
+  SPDX-FileCopyrightText: 2024-2026 Toyoaki Nishida
+  SPDX-License-Identifier: AGPL-3.0-or-later
+  Source: https://github.com/u-fukuchiyama/fujin-p
+#}
+{% set tab = 'activities' if what == 'アクティビティ' else 'meetings' %}
+{% extends 'kitare_management/_base.html' %}
+{% block body %}
+<h2>保存できませんでした</h2>
+<p>あなたが開いたあとで，この{{ what }}の記録をほかの人が書き換えました．上書きはしていません．</p>
+<p class="muted" style="margin:8px 0 14px">下の書きかけを写しておき，最新の記録を開いて入れ直してください．</p>
+<h3>あなたの書きかけ：{{ first_label|default('議案') }}</h3>
+<textarea readonly aria-label="あなたの書きかけの{{ first_label|default('議案') }}">{{ mine.agenda_md }}</textarea>
+<h3>あなたの書きかけ：議事録</h3>
+<textarea readonly style="min-height:220px" aria-label="あなたの書きかけの議事録">{{ mine.minutes_md }}</textarea>
+<div style="margin-top:12px"><a class="btn" href="{{ back_url }}" target="_blank" rel="noopener">最新の記録を別のタブで開く</a></div>
+{% endblock %}

@@ -1,0 +1,72 @@
+{#
+  This file is part of FUJIN-P.
+  SPDX-FileCopyrightText: 2024-2026 Toyoaki Nishida
+  SPDX-License-Identifier: AGPL-3.0-or-later
+  Source: https://github.com/u-fukuchiyama/fujin-p
+#}
+{# 文書を探す（2026-12-19）：文書台帳を語句と置き場で探す．入口はダッシュボードのカード「文書さがし」 #}
+{% extends 'kitare_management/_base.html' %}
+{% block title %}文書を探す - キターレ_管理運営{% endblock %}
+{% block head %}
+<style>
+.df-form { display: flex; gap: 8px; align-items: center; flex-wrap: nowrap; margin: 4px 0 12px; }
+.df-form select, .df-form .btn { width: auto; flex: 0 0 auto; }
+.df-form input[type=search] { flex: 1 1 auto; width: auto; min-width: 0; padding: 9px 12px; font-size: 1rem; border: 1.5px solid #c4b5fd; border-radius: 8px; }
+.df-places { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+.df-places a { text-decoration: none; border: 1px solid #ddd6fe; border-radius: 999px; padding: 3px 11px; font-size: .85rem; color: #4c1d95; background: #fff; }
+.df-places a.on { background: #3b2f66; color: #fff; border-color: #3b2f66; }
+.df-places a small { opacity: .75; margin-left: 3px; }
+.df-list { list-style: none; padding: 0; margin: 0; }
+.df-list li { padding: 10px 6px; border-bottom: 1px solid #f0f0f0; display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; }
+.df-list .nm { font-weight: 600; font-size: .98rem; }
+.df-list .nm a { color: #312e81; text-decoration: none; } .df-list .nm a:hover { text-decoration: underline; }
+.df-list .ds { grid-column: 1; font-size: .85rem; color: #4b5563; }
+.df-list .pl { grid-row: span 2; align-self: center; font-size: .75rem; color: #6b7280; white-space: nowrap; background: #f5f3ff; border-radius: 4px; padding: 1px 7px; }
+.df-list mark { background: #fef08a; padding: 0 1px; border-radius: 2px; }
+.df-meta { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px; font-size: .85rem; color: #6b7280; margin-bottom: 4px; }
+</style>
+{% endblock %}
+{% block body %}
+{% set ed = role in ('admin','editor') and not kmgmt_ro %}
+<div class="bar">
+  <h2>🔎 文書を探す</h2>
+  <div style="display:flex; gap:6px; align-items:center">
+    {% if ed and card %}<a class="btn light" href="{{ url_for('kitare_management.widgets', edit=card.id) }}#w-{{ card.id }}" title="ダッシュボードに置く入口のカード（カード台帳で直す）">🃏 入口のカード</a>{% endif %}
+    <a class="btn light" href="{{ url_for('kitare_management.documents') }}">文書台帳</a>
+  </div>
+</div>
+<p class="lead">文書台帳（全 {{ total }} 件）を語句と置き場で探します．語句は空白で区切ると，全部を含むものだけが出ます．</p>
+
+<form class="df-form" method="get">
+  <input type="search" name="q" value="{{ word }}" placeholder="例：協定　2025　／　規程　連携" aria-label="探す語句" autofocus>
+  {% if place %}<input type="hidden" name="p" value="{{ place }}">{% endif %}
+  <select name="s" aria-label="並べ方" onchange="this.form.submit()">
+    <option value="pr" {{ 'selected' if sort == 'pr' }}>台帳の並び</option>
+    <option value="name" {{ 'selected' if sort == 'name' }}>名称の順</option>
+  </select>
+  <button class="btn" type="submit">探す</button>
+  {% if word or place %}<a class="btn light" href="{{ url_for('kitare_management.documents_find') }}">はじめから</a>{% endif %}
+</form>
+
+{% if places %}
+<div class="df-places">
+  <a href="{{ url_for('kitare_management.documents_find', q=word or None, s=sort if sort != 'pr' else None) }}" class="{{ 'on' if not place }}">すべて<small>{{ n_hits }}</small></a>
+  {% for k, lab, ic, n in places %}
+  <a href="{{ url_for('kitare_management.documents_find', q=word or None, p=k, s=sort if sort != 'pr' else None) }}" class="{{ 'on' if place == k }}">{{ ic }} {{ lab }}<small>{{ n }}</small></a>
+  {% endfor %}
+</div>
+{% endif %}
+
+<div class="df-meta"><span>{{ rows|length }} 件{% if word %}（「{{ word }}」）{% endif %}</span></div>
+<ul class="df-list">
+  {% for d in rows %}
+  <li>
+    <div class="nm">{% if d.url %}<a href="{{ d.url }}" {% if d.external %}target="_blank" rel="noopener"{% endif %}>{{ d.name_h }}</a>{% else %}{{ d.name_h }}{% endif %}</div>
+    <span class="pl">{{ d.place_icon }} {{ d.place_label }}</span>
+    {% if d.description %}<div class="ds">{{ d.desc_h }}</div>{% endif %}
+  </li>
+  {% else %}
+  <li class="muted" style="display:block">{{ '当てはまる文書はありません．語句を減らすか，置き場を「すべて」にしてみてください．' if word or place else '文書台帳にまだ文書がありません．' }}</li>
+  {% endfor %}
+</ul>
+{% endblock %}

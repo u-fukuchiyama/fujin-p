@@ -1,0 +1,146 @@
+{#
+  This file is part of FUJIN-P.
+  SPDX-FileCopyrightText: 2024-2026 Toyoaki Nishida
+  SPDX-License-Identifier: AGPL-3.0-or-later
+  Source: https://github.com/u-fukuchiyama/fujin-p
+#}
+{# 会議台帳の構造フロー（2026-12-20 改）：委員会名と XX年度～YY年度で絞り，該当する回を1列に通して読む．
+   並び順は開催日時の日付順か逆順（年度の区切りは年度が変わるところに入れるだけ）．
+   委員会名・XX・YY を指定しなければすべて．年度の既定は 2016～2026 年度．
+   会議台帳の中のタブの1つ（もう1つは台帳．背後の表は同じ kitare_mgmt_minutes） #}
+{% extends 'kitare_management/_base.html' %}
+{% block title %}会議台帳（構造フロー） - キターレ_管理運営{% endblock %}
+{% block head %}
+<style>
+.fl-filter { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
+.fl-filter select { width: auto; min-width: 16rem; }
+.fl-filter input.fy { width: 6.5rem; text-align: right; }
+.fl-filter .sep { color: #6b7280; font-size: .86rem; }
+#pane-m { overflow: auto; background: #fafbfc; border: 1px solid #e5e7eb; border-radius: 6px; padding: 0 10px;
+          height: calc(100vh - 330px); min-height: 420px; position: relative; }
+#pane-m .fy-band { position: sticky; top: 0; z-index: 2; background: #e9e5f5; border-radius: 4px; font-size: .8rem;
+                   font-weight: 700; padding: 4px 10px; margin: 8px 0 8px; color: #3b2f66; }
+#pane-m .mt { margin-bottom: 22px; }
+#pane-m .mt:target .mhead, #pane-m .mt.hit .mhead { border-color: #3b2f66; box-shadow: 0 0 0 2px #ddd6fe; }
+#pane-m .mhead { background: #fff; border: 1px solid #e5e7eb; border-radius: 6px; padding: 8px 12px; margin-bottom: 6px; }
+#pane-m .mhead .t { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+#pane-m .mbody { background: #fff; border: 1px solid #e5e7eb; border-radius: 6px; padding: 12px 16px; }
+#pane-m .stream-end { text-align: center; padding: 16px 0 40vh; color: #9ca3af; font-size: .8rem; }
+#pane-m .tools { display: flex; justify-content: flex-end; padding: 6px 0 0; }
+form.minute-edit { background: #fff; border: 2px solid #3b2f66; border-radius: 6px; padding: 10px 12px; }
+form.minute-edit textarea { min-height: 22rem; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .86rem; }
+form.minute-edit .err { color: #b91c1c; font-size: .82rem; }
+@media (max-width: 800px) { #pane-m { height: auto; } }
+</style>
+{% endblock %}
+{% block body %}
+<h2>会議台帳</h2>
+{% set sub = 'flow' %}{% include 'kitare_management/_meet_tabs.html' %}
+
+<form class="fl-filter" method="get" id="fl-filter">
+  <label for="fl-b" style="margin:0">委員会名</label>
+  <select name="b" id="fl-b">
+    <option value="">すべて</option>
+    {% for x in bands %}<option value="{{ x.id }}" {{ 'selected' if band and x.id == band.id }}>{{ x.name }}（{{ x.n }}）</option>{% endfor %}
+  </select>
+  <input class="fy" type="number" name="fy_from" value="{{ fy_from if fy_from }}" min="1900" max="2999" placeholder="（指定なし）" aria-label="何年度から">
+  <span class="sep">年度～</span>
+  <input class="fy" type="number" name="fy_to" value="{{ fy_to if fy_to }}" min="1900" max="2999" placeholder="（指定なし）" aria-label="何年度まで">
+  <span class="sep">年度</span>
+  <select name="order" id="fl-order" style="min-width:0" aria-label="並び順">
+    <option value="asc" {{ 'selected' if order != 'desc' }}>日付順（古い順）</option>
+    <option value="desc" {{ 'selected' if order == 'desc' }}>逆順（新しい順）</option>
+  </select>
+  <button class="btn light" type="submit">表示</button>
+  <a class="btn light" href="{{ url_for('kitare_management.meetings', b='', fy_from='', fy_to='', order=order) }}" title="委員会・年度を限らずにすべて">すべて</a>
+  <span class="muted" style="margin-left:auto">{{ minutes|length }} 回</span>
+</form>
+
+<div id="pane-m" aria-label="議事録">
+  {% if can_add %}<div class="tools"><button class="btn sm" type="button" data-new="{{ band.id }}">＋ 回を足す</button></div>{% endif %}
+  {% set ns = namespace(y=none) %}
+  {% for m in minutes %}
+    {% if loop.first or m.fy != ns.y %}{% set ns.y = m.fy %}<div class="fy-band">{{ band.name if band else 'すべての委員会' }}　{{ m.fy }}年度</div>{% endif %}
+    <section class="mt" id="m-{{ m.id }}" data-id="{{ m.id }}">{% with editable = m.editable %}{% include 'kitare_management/_minute.html' %}{% endwith %}</section>
+  {% else %}
+    <p class="muted" style="padding:10px">{{ '当てはまる回はありません．' if bands else '見られる委員会がありません．' }}{% if can_add %}「＋ 回を足す」から登録できます．{% endif %}</p>
+  {% endfor %}
+  {% if minutes %}<div class="stream-end">— {{ band.name if band else 'すべての委員会' }}{% if fy_from or fy_to %}　{{ fy_from or '' }}～{{ fy_to or '' }}年度{% endif %}　全 {{ minutes|length }} 回 —</div>{% endif %}
+</div>
+<script>
+(function (cfg) {
+  const paneM = document.getElementById('pane-m'), H = {'X-Requested-With': 'fetch'};
+  const withId = (tpl, id) => tpl.replace(/\/0(\/|$)/, '/' + id + '$1');
+  const get = u => fetch(u, {credentials: 'same-origin', headers: H}).then(r => { if (!r.ok) throw new Error(r.status); return r.text(); });
+  const post = async (u, f) => { const r = await fetch(u, {method: 'POST', credentials: 'same-origin', headers: H, body: new FormData(f)});
+                                 return r.json().catch(() => ({ok: false, error: '応答を読めません（' + r.status + '）'})); };
+  const dirty = f => f && [...f.elements].some(el => el.name && el.type !== 'hidden' && el.value !== el.defaultValue);
+  const anyDirty = () => [...paneM.querySelectorAll('form.minute-edit')].some(dirty);
+  function offset() { const b = paneM.querySelector('.fy-band'); return b ? b.offsetHeight + 10 : 0; }
+  function jump(id) {
+    const sec = document.getElementById('m-' + id); if (!sec) return;
+    paneM.querySelectorAll('.mt.hit').forEach(s => s.classList.remove('hit')); sec.classList.add('hit');
+    paneM.scrollTo({top: Math.max(sec.offsetTop - offset(), 0)});
+  }
+  // 絞り込みを変えたら読み直す（委員会・並び順は選んだらすぐ，年度は「表示」かEnter）
+  const ff = document.getElementById('fl-filter');
+  ff.b.addEventListener('change', () => ff.requestSubmit());
+  ff.order.addEventListener('change', () => ff.requestSubmit());
+  ff.addEventListener('submit', e => { if (anyDirty() && !confirm('編集中の記録があります．書いた内容を捨てて移りますか？')) e.preventDefault(); });
+  // 開いた回の URL（?m=）を保ったまま読み直す
+  function reloadAt(id) {
+    const u = new URL(location.href); if (id) u.searchParams.set('m', id); else u.searchParams.delete('m');
+    u.hash = ''; location.replace(u.toString());
+  }
+  async function swap(sec, u) { try { sec.innerHTML = await get(u); } catch (e) { alert('読み込めませんでした（' + e.message + '）'); } }
+  paneM.addEventListener('click', async e => {
+    const ed = e.target.closest('[data-edit]'), ca = e.target.closest('[data-cancel]'),
+          rm = e.target.closest('[data-remove]'), nw = e.target.closest('[data-new]');
+    if (ed) {
+      const sec = document.getElementById('m-' + ed.dataset.edit);
+      await swap(sec, withId(cfg.editUrl, ed.dataset.edit));
+      const ta = sec.querySelector('textarea'); if (ta) ta.focus({preventScroll: true});
+    } else if (nw) {
+      if (document.getElementById('m-new')) { paneM.scrollTo({top: 0}); return; }
+      const sec = document.createElement('section'); sec.className = 'mt'; sec.id = 'm-new';
+      paneM.querySelector('.tools').after(sec);
+      await swap(sec, cfg.newUrl + '?b=' + encodeURIComponent(nw.dataset.new));
+      paneM.scrollTo({top: 0}); const i = sec.querySelector('input[name=held_at]'); if (i) i.focus();
+    } else if (ca) {
+      const f = ca.closest('form');
+      if (dirty(f) && !confirm('書いた内容を捨てます．よろしいですか？')) return;
+      if (ca.dataset.cancel === 'new') { document.getElementById('m-new').remove(); return; }
+      await swap(document.getElementById('m-' + ca.dataset.cancel), withId(cfg.minuteUrl, ca.dataset.cancel));
+    } else if (rm) {
+      if (!confirm('この記録を消します．元に戻せません．よろしいですか？')) return;
+      const j = await post(withId(cfg.deleteUrl, rm.dataset.remove), rm.closest('form'));
+      if (!j.ok) { alert(j.error || '消せませんでした'); return; }
+      reloadAt(null);
+    }
+  });
+  async function save(f) {
+    const err = f.querySelector('.err'); err.textContent = '保存中…';
+    const j = await post(cfg.saveUrl, f);
+    if (!j.ok) { err.textContent = j.error || '保存できませんでした'; return; }
+    f.querySelectorAll('input,textarea').forEach(el => el.defaultValue = el.value);
+    reloadAt(j.id);
+  }
+  paneM.addEventListener('submit', e => { const f = e.target.closest('form.minute-edit'); if (!f) return; e.preventDefault(); save(f); });
+  paneM.addEventListener('keydown', e => {
+    const f = e.target.closest('form.minute-edit'); if (!f) return;
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); save(f); }
+    else if (e.key === 'Escape') { e.preventDefault(); const b = f.querySelector('[data-cancel]'); if (b) b.click(); }
+  });
+  window.addEventListener('beforeunload', e => { if (anyDirty()) { e.preventDefault(); e.returnValue = ''; } });
+  const h = location.hash.match(/^#m-(\d+)$/);
+  if (cfg.m) jump(cfg.m); else if (h) jump(h[1]);
+})({
+  minuteUrl: {{ url_for('kitare_management.band_pane_minute', mid=0)|tojson }},
+  editUrl: {{ url_for('kitare_management.band_pane_edit', mid=0)|tojson }},
+  newUrl: {{ url_for('kitare_management.band_pane_edit')|tojson }},
+  saveUrl: {{ url_for('kitare_management.band_minute_save')|tojson }},
+  deleteUrl: {{ url_for('kitare_management.band_minute_delete', mid=0)|tojson }},
+  m: {{ m_id|tojson }}
+});
+</script>
+{% endblock %}

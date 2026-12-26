@@ -1,0 +1,23 @@
+{#
+  This file is part of FUJIN-P.
+  SPDX-FileCopyrightText: 2024-2026 Toyoaki Nishida
+  SPDX-License-Identifier: AGPL-3.0-or-later
+  Source: https://github.com/u-fukuchiyama/fujin-p
+#}
+{% set tab = 'data' %}
+{% extends 'kitare_management/_base.html' %}
+{% block title %}データ - キターレ_管理運営{% endblock %}
+{% block body %}
+<h2>データの書き出しと取り込み（admin）</h2>
+<p class="muted" style="margin-bottom:12px">このアプリの表（{{ counts|length }}つ）を1つの JSON に書き出します．書き出したものをそのまま取り込むと，完全に元どおりになります．取り込みは表の中身を置き換えます．他のアプリの表には触れません．</p>
+<table class="t" style="max-width:520px;margin-bottom:16px">
+  <thead><tr><th>表</th><th class="num">行数</th></tr></thead>
+  <tbody>{% for c in counts %}<tr><td>{{ c.table }}</td><td class="num">{{ c.n }}</td></tr>{% endfor %}</tbody>
+</table>
+<p style="margin-bottom:16px"><a class="btn" href="{{ url_for('kitare_management.data_export') }}">⬇ 書き出す（JSON）</a></p>
+<form method="post" action="{{ url_for('kitare_management.data_import') }}" enctype="multipart/form-data" onsubmit="return confirm('このアプリの表の中身を，ファイルの内容で置き換えます．よろしいですか．');">
+  <label for="f">取り込むファイル</label>
+  <input id="f" type="file" name="file" accept=".json" required>
+  <div style="margin-top:8px"><button class="btn danger" type="submit">⬆ 取り込む（置き換え）</button></div>
+</form>
+{% endblock %}

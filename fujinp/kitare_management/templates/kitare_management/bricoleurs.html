@@ -1,0 +1,293 @@
+{#
+  This file is part of FUJIN-P.
+  SPDX-FileCopyrightText: 2024-2026 Toyoaki Nishida
+  SPDX-License-Identifier: AGPL-3.0-or-later
+  Source: https://github.com/u-fukuchiyama/fujin-p
+#}
+{# ブリコルールたち：登録・実行・持ち込み（admin・設定ビュー），閲覧は編集者以上 #}
+{% extends 'kitare_management/_base.html' %}
+{% block title %}コレクターたち - キターレ_管理運営{% endblock %}
+{% block head %}
+<style>
+.bc { border: 1px solid #e5e7eb; border-radius: 8px; padding: 10px 14px; margin-bottom: 12px; }
+.bc .h { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.bc .h b { font-size: .98rem; color: #3b2f66; }
+.bc .meta { font-size: .8rem; color: #6b7280; margin-top: 4px; line-height: 1.6; }
+.bc .acts { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-top: 8px; }
+.bc.off { opacity: .6; }
+.bc pre { background: #f8fafc; border: 1px solid #eef0f3; border-radius: 4px; padding: 4px 8px; font-size: .78rem; white-space: pre-wrap; }
+</style>
+{% endblock %}
+{% block body %}
+{% macro fields(b) %}
+<div class="grid" style="grid-template-columns:2fr 110px 110px">
+  <div><label>名前</label><input type="text" name="name" value="{{ b.name if b else '' }}" required></div>
+  <div><label>優先順位数</label><input type="number" step="0.01" name="priority" value="{{ b.priority if b else '100.00' }}"></div>
+  <div><label>状態</label><select name="is_active"><option value="1" {{ 'selected' if not b or b.is_active }}>動かす</option><option value="0" {{ 'selected' if b and not b.is_active }}>止める</option></select></div>
+</div>
+<div style="margin-top:8px"><label>説明</label><input type="text" name="description" value="{{ b.description if b else '' }}"></div>
+<div style="margin-top:8px"><label>読むリソース</label><input type="text" name="source_desc" value="{{ b.source_desc if b else '' }}" placeholder="例：Drive の旧ホームページ保存版／北近畿コラボスペースの Slack"></div>
+<div style="margin-top:8px"><label>本質の比較で無視する行（正規表現を1行に1つ．例：^記録時刻 ／ ^- 取得日：）</label>
+  <textarea name="ignore_patterns" style="min-height:4.5rem;font-family:ui-monospace,Menlo,Consolas,monospace">{{ b.ignore_patterns if b else '' }}</textarea></div>
+{% endmacro %}
+
+<div class="bar">
+  <h2>コレクターたち</h2>
+  {% if setting_admin and missing_builtins %}
+  <form class="inline" method="post" action="{{ url_for('kitare_management.bricoleurs_seed') }}">
+    <button class="btn light" type="submit">組み込みのコレクターを登録（{{ missing_builtins|length }}）</button></form>{% endif %}
+</div>
+<p class="lead">コレクターは，ありあわせのリソースを読んで「ピン」を作り，ピンナップに積む係です．何度実行しても，すでにあるピンと本質が同じものは確認時刻を進めるだけで，変わったものだけを新しい版にし，新しいものだけを足します．「全部を見た」実行で出てこなかったピンは「見当たらない」にします（消しません）．組み込みはこのアプリの中で実行し，アプリ型は別のコレクターのアプリを呼び，すらくみ型はすらくみに保存した Slack チャンネルを読み，持ち込みは Claude などが外で作った JSON を取り込みます．</p>
+
+{% for b in items %}
+<div class="bc {{ 'off' if not b.is_active }}">
+  {% if setting_admin and edit_id == b.id %}
+  <form method="post" action="{{ url_for('kitare_management.bricoleur_save') }}">
+    <input type="hidden" name="id" value="{{ b.id }}">{{ fields(b) }}
+    <div class="acts"><button class="btn sm" type="submit">保存</button>
+      <a class="btn sm back" href="{{ url_for('kitare_management.bricoleurs') }}">やめる</a></div>
+  </form>
+  {% else %}
+  <div class="h">
+    <div><b>{{ b.name }}</b>　<span class="badge">{{ b.kind_label }}</span>{% if not b.is_active %} <span class="badge warn">止めている</span>{% endif %}
+      <span class="muted">　順 {{ b.priority }}　キー {{ b.bkey }}</span></div>
+    <div class="muted">ピン 現役 {{ b.n_active }}{% if b.n_missing %}・見当たらない {{ b.n_missing }}{% endif %}</div>
+  </div>
+  <div class="meta">{{ b.description }}{% if b.source_desc %}<br>読むリソース：{{ b.source_desc }}{% endif %}
+    <br>最後の実行：{% if b.last %}{{ b.last.at }}（{{ '実行' if b.last.mode == 'run' else '持ち込み' }}）{{ b.last.summary }}{% else %}まだありません{% endif %}</div>
+  {% if b.ignore_patterns %}<div class="meta">無視する行：</div><pre>{{ b.ignore_patterns }}</pre>{% endif %}
+  <div class="acts">
+    <a class="btn sm light" href="{{ url_for('kitare_management.pinup', b=b.id) }}">ピンを見る</a>
+    <a class="btn sm light" href="{{ url_for('kitare_management.bricoleur_runs', bid=b.id) }}">実行記録</a>
+    <a class="btn sm light" href="{{ url_for('kitare_management.pinup_export', b=b.id) }}">ピンを書き出す</a>
+    {% if setting_admin %}
+      {% if b.runnable and b.is_active %}
+      <form class="inline" method="post" action="{{ url_for('kitare_management.bricoleur_run', bid=b.id) }}"
+            onsubmit="this.querySelector('button').disabled=true;this.querySelector('button').textContent='実行しています…'">
+        <button class="btn sm" type="submit">▶ 実行</button></form>
+      {% endif %}
+      {% if b.is_active %}
+      <form class="inline" method="post" action="{{ url_for('kitare_management.bricoleur_import', bid=b.id) }}" enctype="multipart/form-data"
+            style="display:inline-flex;gap:4px;align-items:center" onsubmit="return confirm('JSON のピンを「{{ b.name }}」のピンとして取り込みます．よろしいですか？');">
+        <input type="file" name="file" accept=".json,application/json" required aria-label="持ち込む JSON" style="font-size:.76rem;max-width:210px">
+        <button class="btn sm" type="submit">⬆ 持ち込む</button></form>
+      {% endif %}
+      <a class="btn sm light" href="{{ url_for('kitare_management.bricoleurs', edit=b.id) }}">直す</a>
+      <form class="inline" method="post" action="{{ url_for('kitare_management.bricoleur_delete', bid=b.id) }}"
+            onsubmit="return confirm({{ ('「' ~ b.name ~ '」と，そのピン・版・実行記録をすべて削除します．元に戻せません．よろしいですか？')|tojson|forceescape }});">
+        <button class="btn sm danger" type="submit">削除</button></form>
+    {% endif %}
+  </div>
+  {% endif %}
+</div>
+{% else %}
+<p class="muted" style="margin-bottom:12px">コレクターはまだありません．{% if setting_admin %}「組み込みのコレクターを登録」か，下の「持ち込みのコレクターを足す」から始めてください．{% endif %}</p>
+{% endfor %}
+
+{% if setting_admin %}
+<h3>＋ コレクターのアプリを登録する</h3>
+{% if bric_apps %}
+{% for a in bric_apps %}
+<form method="post" action="{{ url_for('kitare_management.bricoleur_app_add') }}" class="bc">
+  <input type="hidden" name="app_name" value="{{ a.app_name }}">
+  <div><b>{{ a.name }}</b> <span class="muted">（{{ a.app_name }}）</span></div>
+  <div class="muted">{{ a.description }}</div>
+  <div class="acts"><label class="muted">優先順位数 <input type="number" step="0.01" name="priority" value="100.00" style="width:90px"></label>
+    <button class="btn sm" type="submit">＋ 登録する</button></div>
+</form>
+{% endfor %}
+{% else %}
+<p class="muted" style="margin-bottom:12px">登録していないコレクターのアプリはありません．アプリが pinapi.py に BRICOLEUR（名乗り）と pins() を持っていると，ここに出ます．</p>
+{% endif %}
+
+<h3>＋ すらくみのチャンネルをつなぐ</h3>
+{% if slack_channels is none %}
+<p class="muted" style="margin-bottom:12px">このサイトのすらくみにはピンの読み出し口がありません（すらくみ v2.4 以降を入れるとつなげます）．</p>
+{% else %}
+<div class="bc">
+  <button class="btn" type="button" id="sp-open">チャンネルを選ぶ…</button>
+  <span class="muted">　すらくみに保存してあるチャンネルと，Slack にあってまだ保存していないチャンネルを一覧から選べます．
+    まだ保存していないものは，すらくみの完全アーカイブを走らせてからつなぎます．つないだ後「▶ 実行」でピンを積みます．</span>
+</div>
+
+<div class="sp-bg" id="sp-bg" role="dialog" aria-modal="true" aria-labelledby="sp-title">
+  <div class="sp">
+    <div class="sp-h"><b id="sp-title">すらくみのチャンネルを選ぶ</b><span class="muted" id="sp-src"></span></div>
+    <div class="sp-tools">
+      <input type="search" id="sp-q" placeholder="チャンネル名で絞る" aria-label="チャンネル名で絞る">
+      <span class="sp-tabs" role="radiogroup" aria-label="表示するチャンネル">
+        <label><input type="radio" name="sp-f" value="all" checked> すべて</label>
+        <label><input type="radio" name="sp-f" value="saved"> 保存済み</label>
+        <label><input type="radio" name="sp-f" value="unsaved"> まだ保存していない</label>
+        <label><input type="radio" name="sp-f" value="connected"> つないだもの</label>
+      </span>
+      <label class="muted">優先順位数 <input type="number" step="0.01" id="sp-prio" value="100.00" style="width:90px"></label>
+    </div>
+    <div class="sp-note muted" id="sp-note"></div>
+    <div class="sp-list" id="sp-list"><div class="muted" style="padding:16px">読み込んでいます…</div></div>
+    <div class="sp-f">
+      <span class="muted" id="sp-count"></span>
+      <span style="flex:1"></span>
+      <button class="btn light" type="button" id="sp-all">表示中を全部選ぶ</button>
+      <button class="btn light" type="button" id="sp-none">選択を外す</button>
+      <button class="btn" type="button" id="sp-go" disabled>つなぐ</button>
+      <button class="btn back" type="button" id="sp-close">閉じる</button>
+    </div>
+  </div>
+</div>
+<style>
+.sp-bg { display: none; position: fixed; inset: 0; background: rgba(15,23,42,.45); z-index: 100; align-items: center; justify-content: center; }
+.sp-bg.open { display: flex; }
+.sp { background: #fff; border-radius: 10px; width: min(980px, 95vw); height: min(760px, 90vh); display: flex; flex-direction: column; box-shadow: 0 10px 40px rgba(0,0,0,.3); }
+.sp-h { padding: 14px 18px 6px; display: flex; gap: 12px; align-items: baseline; flex-wrap: wrap; }
+.sp-h b { font-size: 1.02rem; color: #3b2f66; }
+.sp-tools { padding: 6px 18px; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; border-bottom: 1px solid #eef0f3; }
+.sp-tools input[type=search] { width: 240px; }
+.sp-tabs { display: inline-flex; gap: 10px; font-size: .84rem; }
+.sp-note { padding: 4px 18px; }
+.sp-list { flex: 1; overflow-y: auto; padding: 0 18px; }
+.sp-row { display: grid; grid-template-columns: 26px 1fr auto; gap: 8px; align-items: start; padding: 7px 4px; border-bottom: 1px solid #f3f4f6; }
+.sp-row:hover { background: #f8faff; }
+.sp-row.dis { opacity: .55; }
+.sp-row .nm { font-weight: 600; color: #1f2937; }
+.sp-row .sub { font-size: .78rem; color: #6b7280; margin-top: 1px; }
+.sp-row .st { font-size: .78rem; white-space: nowrap; text-align: right; min-width: 9em; }
+.sp-row .st.ok { color: #166534; } .sp-row .st.ng { color: #991b1b; } .sp-row .st.run { color: #92400e; }
+.sp-f .btn:disabled { opacity: .45; cursor: default; }
+.sp-f { padding: 10px 18px; display: flex; gap: 8px; align-items: center; border-top: 1px solid #eef0f3; flex-wrap: wrap; }
+</style>
+<script>
+(function () {
+  const H = {'X-Requested-With': 'fetch'};
+  const LIST_URL = {{ url_for('kitare_management.bricoleur_slack_channels')|tojson }};
+  const ADD_URL = {{ url_for('kitare_management.bricoleur_slack_add')|tojson }};
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  let rows = [], urls = {}, running = false, changed = false;
+  const sel = new Set();
+
+  async function load() {
+    $('sp-list').innerHTML = '<div class="muted" style="padding:16px">読み込んでいます…</div>';
+    sel.clear(); rows = []; const byId = {}; const notes = [];
+    try {
+      const r = await fetch(LIST_URL, {credentials: 'same-origin', headers: H}).then(r => r.json());
+      if (!r.ok) throw new Error(r.error);
+      urls = r.urls || {};
+      r.saved.forEach(c => { byId[c.channel_id] = {id: c.channel_id, name: c.name, saved: c, connected: c.connected,
+                                                    is_member: true, is_private: null, members: null}; });
+    } catch (e) { $('sp-list').innerHTML = '<div class="muted" style="padding:16px">読み込めませんでした：' + esc(e.message) + '</div>'; return; }
+    if (urls.channels) {
+      try {
+        const r = await fetch(urls.channels, {credentials: 'same-origin', headers: H}).then(r => r.json());
+        if (!r.success) throw new Error(r.error || '取得できません');
+        r.channels.forEach(c => {
+          const o = byId[c.id] || (byId[c.id] = {id: c.id, name: c.name, saved: null, connected: false});
+          o.is_member = !!c.is_member; o.is_private = !!c.is_private; o.members = c.num_members; o.inslack = true;
+        });
+        $('sp-src').textContent = '　すらくみに保存済み ' + Object.values(byId).filter(o => o.saved).length + '・Slack 上 ' + r.channels.length;
+      } catch (e) { notes.push('Slack のチャンネル一覧は取れませんでした（' + e.message + '）．すらくみに保存済みのものだけを出します．'); }
+    } else { notes.push('すらくみの Slack 取得の口が見つからないので，保存済みのものだけを出します．'); }
+    $('sp-note').textContent = notes.join(' ');
+    rows = Object.values(byId).sort((a, b) => a.name.localeCompare(b.name, 'ja'));
+    render();
+  }
+
+  function selectable(o) { return !o.connected && (o.saved || o.is_member); }
+  function shown(o) {
+    const q = $('sp-q').value.trim().toLowerCase(), f = document.querySelector('input[name=sp-f]:checked').value;
+    if (q && !o.name.toLowerCase().includes(q)) return false;
+    if (f === 'saved') return !!o.saved; if (f === 'unsaved') return !o.saved; if (f === 'connected') return o.connected;
+    return true;
+  }
+  function stateText(o) {
+    if (o.status) return o.status;
+    if (o.connected) return {t: 'つないであります', c: 'ok'};
+    if (o.saved) return {t: '保存済み', c: ''};
+    if (o.is_member) return {t: '未保存（保存してからつなぐ）', c: 'run'};
+    return {t: 'Bot 未参加', c: 'ng'};
+  }
+  function render() {
+    const list = rows.filter(shown);
+    $('sp-list').innerHTML = list.length ? list.map(o => {
+      const s = stateText(o), dis = !selectable(o) || running;
+      const sub = [];
+      if (o.saved && o.saved.parents != null) sub.push('スレッド ' + o.saved.parents + ' 件・' + (o.saved.first_at || '').slice(0, 10) + '〜' + (o.saved.last_at || '').slice(0, 10) + '・すらくみの公開範囲：' + esc(o.saved.visibility_label));
+      if (o.members != null) sub.push('メンバー ' + o.members + ' 人');
+      if (!o.saved && !o.is_member) sub.push('Slack でこのチャンネルに /invite で Bot を招くと選べます');
+      return '<label class="sp-row' + (dis && !sel.has(o.id) ? ' dis' : '') + '">' +
+        '<input type="checkbox" data-id="' + esc(o.id) + '"' + (sel.has(o.id) ? ' checked' : '') + (dis ? ' disabled' : '') + '>' +
+        '<span><span class="nm">' + (o.is_private ? '🔒' : '#') + esc(o.name) + '</span><div class="sub">' + sub.join('　') + '</div></span>' +
+        '<span class="st ' + s.c + '">' + esc(s.t) + '</span></label>';
+    }).join('') : '<div class="muted" style="padding:16px">当てはまるチャンネルはありません．</div>';
+    const nUnsaved = rows.filter(o => sel.has(o.id) && !o.saved).length;
+    $('sp-count').textContent = sel.size ? ('選んだもの ' + sel.size + ' 件' + (nUnsaved ? '（うち保存から始めるもの ' + nUnsaved + ' 件）' : '')) : '';
+    $('sp-go').disabled = !sel.size || running;
+    $('sp-go').textContent = sel.size ? '選んだ ' + sel.size + ' 件をつなぐ' : 'つなぐ';
+  }
+  $('sp-list').addEventListener('change', e => {
+    const id = e.target.dataset.id; if (!id) return;
+    e.target.checked ? sel.add(id) : sel.delete(id); render();
+  });
+  $('sp-q').addEventListener('input', render);
+  document.querySelectorAll('input[name=sp-f]').forEach(r => r.addEventListener('change', render));
+  $('sp-all').onclick = () => { rows.filter(o => shown(o) && selectable(o)).forEach(o => sel.add(o.id)); render(); };
+  $('sp-none').onclick = () => { sel.clear(); render(); };
+  $('sp-open').onclick = () => { $('sp-bg').classList.add('open'); load(); };
+  // 窓は「閉じる」でだけ閉じる（実行中は閉じない）
+  $('sp-close').onclick = () => {
+    if (running) return;
+    $('sp-bg').classList.remove('open');
+    if (changed) location.reload();
+  };
+
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const postJSON = (u, body) => fetch(u, {method: 'POST', credentials: 'same-origin',
+      headers: Object.assign({'Content-Type': 'application/json'}, H), body: JSON.stringify(body || {})}).then(r => r.json());
+
+  async function archive(o) {
+    if (!urls.archive_start || !urls.archive_step) throw new Error('すらくみの完全アーカイブの口が見つかりません');
+    const st = await postJSON(urls.archive_start, {channel_id: o.id, channel_name: o.name});
+    if (!st.success) throw new Error(st.error || '開始できません');
+    const step = urls.archive_step.replace(/0$/, String(st.session_id));
+    for (;;) {
+      const r = await postJSON(step);
+      if (!r.success) throw new Error(r.error || '途中で止まりました（すらくみの取得履歴から再開できます）');
+      o.status = {t: r.message || '保存しています…', c: 'run'}; render();
+      if (r.done) return;
+      await sleep(r.wait ? r.wait * 1000 : 300);
+    }
+  }
+  $('sp-go').onclick = async () => {
+    const todo = rows.filter(o => sel.has(o.id));
+    if (!todo.length) return;
+    const nUnsaved = todo.filter(o => !o.saved).length;
+    if (nUnsaved && !confirm(nUnsaved + ' 件はまだすらくみに保存していないので，先に完全アーカイブ（メッセージ・返信・添付の取り込み）を行います．\n' +
+                             '保存したチャンネルはすらくみでは「非公開」で始まります．続けますか？')) return;
+    running = true; render();
+    for (const o of todo) {
+      try {
+        if (!o.saved) { o.status = {t: '保存を始めます…', c: 'run'}; render(); await archive(o); }
+        o.status = {t: 'つないでいます…', c: 'run'}; render();
+        const fd = new FormData(); fd.append('channel_id', o.id); fd.append('priority', $('sp-prio').value);
+        const r = await fetch(ADD_URL, {method: 'POST', credentials: 'same-origin', headers: H, body: fd}).then(r => r.json());
+        if (!r.ok) throw new Error(r.error);
+        o.connected = true; o.saved = o.saved || {parents: null};
+        o.status = {t: '✓ つなぎました', c: 'ok'}; changed = true;
+      } catch (e) { o.status = {t: '✗ ' + e.message, c: 'ng'}; }
+      sel.delete(o.id); render();
+    }
+    running = false; render();
+    $('sp-note').textContent = 'つなぎ終えました．「閉じる」で一覧に戻ると，つないだコレクターが並びます．「▶ 実行」でピンを積んでください．';
+  };
+})();
+</script>
+{% endif %}
+
+<h3>＋ 持ち込みのコレクターを足す</h3>
+<form method="post" action="{{ url_for('kitare_management.bricoleur_save') }}" class="bc">
+  {{ fields(None) }}
+  <div class="acts"><button class="btn sm" type="submit">＋ 足す</button></div>
+</form>
+<p class="muted">持ち込みの JSON は {"export_type": "kitare_management_pins", "complete": true/false, "pins": [{"key", "title", "body_md", "source_ref", "source_at"}]} の形です．「ピンを書き出す」で今のピンを同じ形で取り出せるので，Claude に渡して差分を作ってもらうこともできます．</p>
+{% endif %}
+{% endblock %}

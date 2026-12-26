@@ -1,0 +1,78 @@
+{#
+  This file is part of FUJIN-P.
+  SPDX-FileCopyrightText: 2024-2026 Toyoaki Nishida
+  SPDX-License-Identifier: AGPL-3.0-or-later
+  Source: https://github.com/u-fukuchiyama/fujin-p
+#}
+{% set tab = 'meetings' %}
+{% extends 'kitare_management/_base.html' %}
+{% block title %}{{ m.title if m else '会議の登録' }} - キターレ_管理運営{% endblock %}
+{% block body %}
+{% if edit %}
+<h2>{{ '会議の記録を直す' if m else '会議を登録する' }}</h2>
+<form method="post" action="{{ url_for('kitare_management.meeting_save') }}">
+  {% if m %}<input type="hidden" name="id" value="{{ m.id }}"><input type="hidden" name="updated_at" value="{{ m.updated_at }}">{% endif %}
+  <div class="grid">
+    <div><label for="f-body">会議体</label><select id="f-body" name="body">
+      {% for b in bodies %}<option value="{{ b }}" {{ 'selected' if m and m.body==b }}>{{ b }}</option>{% endfor %}</select></div>
+    <div><label for="f-held">開催日時</label><input id="f-held" type="datetime-local" name="held_at" value="{{ m.held_at_input if m else '' }}" required></div>
+    <div><label for="f-fy">年度（空なら日時から）</label><input id="f-fy" type="number" name="fiscal_year" value="{{ m.fiscal_year if m else '' }}"></div>
+    <div><label for="f-status">状態</label><select id="f-status" name="status">
+      {% for k, v in statuses.items() %}<option value="{{ k }}" {{ 'selected' if m and m.status==k }}>{{ v }}</option>{% endfor %}</select></div>
+  </div>
+  <div class="grid" style="margin-top:10px">
+    <div style="grid-column:span 2"><label for="f-title">名称</label><input id="f-title" type="text" name="title" value="{{ m.title if m else '' }}" required placeholder="例：2027年度 第3回 運営委員会"></div>
+    <div><label for="f-place">場所</label><input id="f-place" type="text" name="place" value="{{ m.place if m else '' }}"></div>
+  </div>
+  <div style="margin-top:10px"><label for="f-agenda">議案（Markdown）</label><textarea id="f-agenda" name="agenda_md">{{ m.agenda_md if m else '' }}</textarea></div>
+  <div style="margin-top:10px"><label for="f-min">議事録（Markdown．ここで書く場合）</label><textarea id="f-min" name="minutes_md" style="min-height:220px">{{ m.minutes_md if m else '' }}</textarea></div>
+  <div style="margin-top:10px"><label for="f-url">議事録の原本（URL．すでにある議事録にリンクする場合．Drive・すらくみ・文書アーカイブなど）</label><input id="f-url" type="url" name="minutes_url" value="{{ m.minutes_url if m else '' }}"></div>
+  <div style="margin-top:14px;display:flex;gap:8px">
+    <button class="btn" type="submit">保存</button>
+    <a class="btn back" href="{{ url_for('kitare_management.meeting', mid=m.id) if m else url_for('kitare_management.meetings') }}">やめる</a>
+  </div>
+</form>
+{% else %}
+<div style="display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:8px">
+  <h2 style="flex:1">{{ m.title }}</h2>
+  <div style="display:flex;gap:6px">
+    {% if role in ('admin','editor') %}
+    <a class="btn" href="{{ url_for('kitare_management.meeting', mid=m.id, edit=1) }}">直す</a>
+    <form class="inline" method="post" action="{{ url_for('kitare_management.meeting_delete', mid=m.id) }}" onsubmit="return confirm('この会議と宿題を削除します．よろしいですか．');">
+      <button class="btn danger" type="submit">削除</button></form>
+    {% endif %}
+    <a class="btn back" href="{{ url_for('kitare_management.meetings', fy=m.fiscal_year) }}">一覧へ</a>
+  </div>
+</div>
+<p class="muted"><span class="badge {{ 'biz' if m.body=='業務会議' }}">{{ m.body }}</span> {{ m.held_at }}{% if m.place %} · {{ m.place }}{% endif %} · {{ m.status_label }}
+  {% if m.minutes_url %} · <a href="{{ m.minutes_url }}" target="_blank" rel="noopener">議事録の原本</a>{% endif %}</p>
+<h3>議案</h3>
+<div class="md">{{ m.agenda_html|safe if m.agenda_md else '<p class="muted">（未記入）</p>'|safe }}</div>
+<h3>議事録</h3>
+<div class="md">{{ m.minutes_html|safe if m.minutes_md else '<p class="muted">（未記入）</p>'|safe }}</div>
+
+<h3>宿題</h3>
+{% if acts %}
+<table class="t"><thead><tr><th>内容</th><th>担当</th><th>期限</th><th>状態</th>{% if role in ('admin','editor') %}<th></th>{% endif %}</tr></thead><tbody>
+{% for a in acts %}
+  <tr><td>{{ a.title }}{% if a.note %}<div class="muted">{{ a.note }}</div>{% endif %}</td><td>{{ a.owner }}</td><td>{{ a.due }}</td><td>{{ a.status_label }}</td>
+  {% if role in ('admin','editor') %}<td style="white-space:nowrap">
+    <form class="inline" method="post" action="{{ url_for('kitare_management.action_toggle', aid=a.id) }}"><button class="btn light" type="submit">{{ '済にする' if a.status=='open' else '未了に戻す' }}</button></form>
+    <form class="inline" method="post" action="{{ url_for('kitare_management.action_delete', aid=a.id) }}" onsubmit="return confirm('この宿題を削除します．');"><button class="btn danger" type="submit">削除</button></form>
+  </td>{% endif %}</tr>
+{% endfor %}</tbody></table>
+{% else %}<p class="muted">宿題はありません</p>{% endif %}
+{% if role in ('admin','editor') %}
+<form method="post" action="{{ url_for('kitare_management.action_save') }}" style="margin-top:10px">
+  <input type="hidden" name="meeting_id" value="{{ m.id }}">
+  <div class="grid">
+    <div style="grid-column:span 2"><label for="a-title">宿題の内容</label><input id="a-title" type="text" name="title" required></div>
+    <div><label for="a-owner">担当</label><input id="a-owner" type="text" name="owner"></div>
+    <div><label for="a-due">期限</label><input id="a-due" type="date" name="due_date"></div>
+  </div>
+  <div style="margin-top:8px"><button class="btn" type="submit">＋ 宿題を足す</button></div>
+</form>
+{% endif %}
+{% with mats = m.materials, owner_kind = 'meeting', owner_id = m.id %}{% include 'kitare_management/_materials.html' %}{% endwith %}
+{% endif %}
+{% endblock %}

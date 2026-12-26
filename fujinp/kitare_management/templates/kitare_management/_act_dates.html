@@ -1,0 +1,19 @@
+{#
+  This file is part of FUJIN-P.
+  SPDX-FileCopyrightText: 2024-2026 Toyoaki Nishida
+  SPDX-License-Identifier: AGPL-3.0-or-later
+  Source: https://github.com/u-fukuchiyama/fujin-p
+#}
+{# 開催日時の目次（年度ごと）．押すと右の帯がその回まで動く #}
+{% if not band %}
+  <div class="muted" style="padding:10px">帯を選んでください．</div>
+{% else %}
+  {% set ns = namespace(y=none) %}
+  {% for r in minutes %}
+    {% if loop.first or r.fy != ns.y %}{% set ns.y = r.fy %}<div class="fy">{{ r.fy }}年度</div>{% endif %}
+    <a class="dt{{ ' active' if m_id and m_id == r.id }}" data-id="{{ r.id }}"
+       href="{{ url_for('kitare_management.activities', b=band.id, m=r.id) }}">{{ r.held_label }}{% if not r.chars %}<span class="nob">本文なし</span>{% endif %}</a>
+  {% else %}
+    <div class="muted" style="padding:10px">この帯の記録はまだありません．</div>
+  {% endfor %}
+{% endif %}

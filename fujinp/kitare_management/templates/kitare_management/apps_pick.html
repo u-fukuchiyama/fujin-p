@@ -1,0 +1,58 @@
+{#
+  This file is part of FUJIN-P.
+  SPDX-FileCopyrightText: 2024-2026 Toyoaki Nishida
+  SPDX-License-Identifier: AGPL-3.0-or-later
+  Source: https://github.com/u-fukuchiyama/fujin-p
+#}
+{# アプシャのアプリ一覧から，アプリ台帳に取り込むものをチェックで選ぶ #}
+{% extends 'kitare_management/_base.html' %}
+{% block title %}アプシャの一覧から選ぶ - キターレ_管理運営{% endblock %}
+{% block body %}
+<form method="post" action="{{ url_for('kitare_management.apps_pick_save') }}">
+<div class="bar">
+  <h2>アプシャの一覧から選ぶ</h2>
+  <div style="display:flex;gap:6px;align-items:center">
+    <input type="search" id="pick-filter" placeholder="語句で絞る" aria-label="語句で絞る" style="width:200px">
+    <button class="btn" type="submit">選んだものを取り込む</button>
+    <a class="btn back" href="{{ url_for('kitare_management.apps') }}">やめる</a>
+  </div>
+</div>
+<p class="lead">このサイトのアプシャに登録されたアプリ（ダッシュボードのカード）の一覧です．取り込むものにチェックを入れてください．名称・URL・説明が写されます．登録済みのものと，このサイトで開けないものは選べません．まだ登録していないものは {{ n_new }} 件です．</p>
+<table class="t" id="pick-table">
+  <thead><tr>
+    <th style="width:40px"><input type="checkbox" id="pick-all" aria-label="見えている行をすべて選ぶ"></th>
+    <th style="width:22%">名称</th><th>説明</th><th style="width:14%">区画</th><th style="width:22%">URL</th>
+  </tr></thead>
+  <tbody>
+  {% for r in rows %}
+    <tr data-text="{{ (r.label ~ ' ' ~ r.description ~ ' ' ~ r.app_name ~ ' ' ~ r.section)|lower }}">
+      <td>{% if r.registered %}<span class="badge">済</span>{% elif r.ok %}<input type="checkbox" name="key" value="{{ r.key }}" class="pick" aria-label="{{ r.label }} を選ぶ">{% else %}<span class="badge warn" title="このサイトで開けません">—</span>{% endif %}</td>
+      <td>{{ r.icon }} {{ r.label }}<div class="muted">{{ r.app_name }}</div></td>
+      <td>{{ r.description }}</td>
+      <td class="muted">{{ r.section }}</td>
+      <td class="url">{% if r.ok %}{{ r.url }}{% else %}（このサイトで開けません）{% endif %}</td>
+    </tr>
+  {% else %}
+    <tr><td colspan="5" class="muted">アプシャの一覧が空です．</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+<div style="margin-top:10px"><button class="btn" type="submit">選んだものを取り込む</button></div>
+</form>
+<script>
+(function () {
+  var f = document.getElementById('pick-filter'), all = document.getElementById('pick-all');
+  var rows = Array.prototype.slice.call(document.querySelectorAll('#pick-table tbody tr[data-text]'));
+  f.addEventListener('input', function () {
+    var w = f.value.trim().toLowerCase();
+    rows.forEach(function (tr) { tr.style.display = (!w || tr.dataset.text.indexOf(w) >= 0) ? '' : 'none'; });
+  });
+  all.addEventListener('change', function () {
+    rows.forEach(function (tr) {
+      if (tr.style.display === 'none') return;
+      var c = tr.querySelector('input.pick'); if (c) c.checked = all.checked;
+    });
+  });
+})();
+</script>
+{% endblock %}

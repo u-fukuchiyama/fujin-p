@@ -1,0 +1,309 @@
+{#
+  This file is part of FUJIN-P.
+  SPDX-FileCopyrightText: 2024-2026 Toyoaki Nishida
+  SPDX-License-Identifier: AGPL-3.0-or-later
+  Source: https://github.com/u-fukuchiyama/fujin-p
+#}
+{# カレンダー：日時を持つ台帳（会議台帳・アクティビティ台帳）の記録を，まいかれ（my_calendar）と同じ
+   セル（月の格子）／フロー（30日の並び）の2ビューで見せる．各チップは台帳の記録へのリンク． #}
+{% extends 'kitare_management/_base.html' %}
+{% block title %}カレンダー - キターレ_管理運営{% endblock %}
+{% block head %}
+<style>
+.cal-toolbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 4px 0 10px; }
+.view-tabs { display: flex; gap: 4px; }
+.view-tab { background: #f4f6f8; border: 1px solid #e0e0e0; padding: 5px 12px; border-radius: 5px; cursor: pointer;
+            font-size: .88rem; color: #6b7280; }
+.view-tab.active { background: #3b2f66; border-color: #3b2f66; color: #fff; font-weight: 600; }
+.nav-btn { background: #fff; border: 1px solid #e0e0e0; border-radius: 4px; padding: 3px 11px; cursor: pointer; font-size: 1rem; }
+.nav-btn:hover { background: #eee; }
+#range-title { font-size: 1rem; font-weight: 700; min-width: 13rem; text-align: center; }
+.today-btn { background: #3b2f66; color: #fff; border: none; border-radius: 4px; padding: 5px 12px; cursor: pointer; font-size: .84rem; }
+.cal-spacer { flex: 1; }
+.kind-toggle { display: inline-flex; align-items: center; gap: 4px; font-size: .82rem; color: #374151; margin-right: 6px; cursor: pointer; }
+.kdot { display: inline-block; width: 10px; height: 10px; border-radius: 2px; }
+.k-meeting { --k: #7c3aed; --kb: #f3efff; }
+.k-activity { --k: #059669; --kb: #ecfdf5; }
+.k-ledger { --k: #d97706; --kb: #fffbeb; }
+#cal-q { width: 12rem; padding: 4px 8px; border: 1px solid #d1d5db; border-radius: 4px; font-size: .85rem; }
+.cal-count { font-size: .78rem; color: #6b7280; }
+
+/* セルビュー */
+#cal-grid { width: 100%; border-collapse: collapse; background: #fff; border-radius: 6px; overflow: hidden;
+            box-shadow: 0 1px 4px rgba(0,0,0,.08); table-layout: fixed; }
+#cal-grid th { background: #2c3e50; color: #fff; padding: 6px 4px; text-align: center; font-size: .84rem; font-weight: normal; }
+#cal-grid th.sun { background: #c0392b; } #cal-grid th.sat { background: #2471a3; }
+#cal-grid td { border: 1px solid #e0e0e0; vertical-align: top; height: 104px; padding: 3px 4px; }
+#cal-grid td.today { background: #eaf6ff; }
+#cal-grid td.other { background: #fafafa; opacity: .5; }
+#cal-grid td.sun .dnum { color: #c0392b; } #cal-grid td.sat .dnum { color: #2471a3; }
+.dnum { font-size: .82rem; font-weight: 700; margin-bottom: 2px; cursor: pointer; user-select: none; display: inline-block; }
+.dnum:hover { text-decoration: underline; }
+.chip { display: flex; align-items: center; gap: 3px; margin: 2px 0; padding: 1px 5px; border-radius: 3px;
+        font-size: .72rem; white-space: nowrap; overflow: hidden; text-decoration: none; color: #1f2937;
+        border-left: 3px solid var(--k); background: var(--kb); }
+.chip:hover { filter: brightness(.93); }
+.chip .tm { color: #666; font-size: .66rem; flex-shrink: 0; }
+.chip .lb { overflow: hidden; text-overflow: ellipsis; flex: 1; }
+.chip.top .lb, .fitem.top .bd { font-weight: 700; }
+.more { font-size: .7rem; color: #3b2f66; cursor: pointer; margin-top: 2px; }
+
+/* フロービュー */
+.flow { background: #fff; border-radius: 6px; box-shadow: 0 1px 4px rgba(0,0,0,.08); padding: 12px 20px; max-width: 980px; margin: 0 auto; }
+.fday { display: flex; gap: 14px; padding: 8px 0; border-bottom: 1px solid #eee; }
+.fday:last-child { border-bottom: none; }
+.fday.today { background: #eaf6ff; border-radius: 4px; }
+.fday.empty { padding: 2px 0; }
+.fday.empty .fdate { padding-top: 0; }
+.fday.empty .fdate .dn { font-size: .9rem; } .fday.empty .fdate .mo { display: none; }
+.fdate { flex: 0 0 86px; text-align: right; padding-right: 8px; border-right: 2px solid #e0e0e0; padding-top: 2px; }
+.fdate .mo { font-size: .72rem; color: #6b7280; }
+.fdate .dn { font-size: 1.3rem; font-weight: 700; line-height: 1.1; }
+.fdate .dw { font-size: .76rem; color: #6b7280; }
+.fdate.sun .dn, .fdate.sun .dw { color: #c0392b; } .fdate.sat .dn, .fdate.sat .dw { color: #2471a3; }
+.fev { flex: 1; }
+.fnone { color: #b0b6bf; font-size: .78rem; font-style: italic; }
+.fitem { display: block; text-decoration: none; color: #1f2937; background: var(--kb); border-left: 4px solid var(--k);
+         padding: 6px 10px; border-radius: 4px; margin-bottom: 5px; }
+.fitem:hover { filter: brightness(.95); }
+.fitem .tm { font-size: .78rem; color: #6b7280; margin-right: 6px; }
+.fitem .bd { font-weight: 600; font-size: .92rem; }
+.fitem .kb { display: inline-block; font-size: .68rem; padding: 0 6px; border-radius: 3px; margin-left: 6px;
+             background: #fff; color: var(--k); border: 1px solid var(--k); vertical-align: middle; }
+.fitem .nt { font-size: .78rem; color: #4b5563; margin-top: 2px; white-space: pre-line; }
+.cal-msg { color: #b91c1c; font-size: .85rem; margin: 6px 0; }
+</style>
+{% endblock %}
+{% block body %}
+{% set sub = 'view' %}{% include 'kitare_management/_cal_tabs.html' %}
+<div class="cal-toolbar">
+  <div class="view-tabs">
+    <button type="button" class="view-tab" data-view="cell">🗓 セル</button>
+    <button type="button" class="view-tab" data-view="flow">📜 フロー</button>
+  </div>
+  <button type="button" class="nav-btn" id="nav-prev" title="前へ">‹</button>
+  <span id="range-title">----年--月</span>
+  <button type="button" class="nav-btn" id="nav-next" title="次へ">›</button>
+  <button type="button" class="today-btn" id="nav-today">今日</button>
+  <span class="cal-spacer"></span>
+  {% for k, v in kinds.items() %}
+  <label class="kind-toggle k-{{ k }}"><input type="checkbox" class="kind-cb" value="{{ k }}" checked>
+    <span class="kdot" style="background: var(--k)"></span>{{ v.icon }} {{ v.label }}</label>
+  {% endfor %}
+  <input type="search" id="cal-q" placeholder="帯の名前・備考で絞る">
+  <label class="kind-toggle" id="compact-wrap" title="フローで記録のない日を詰めて表示する"><input type="checkbox" id="cal-compact" checked>空いた日を詰める</label>
+  <span class="cal-count" id="cal-count"></span>
+</div>
+<div class="cal-msg" id="cal-msg" hidden></div>
+
+<div id="cell-view">
+  <table id="cal-grid">
+    <thead><tr><th class="sun">日</th><th>月</th><th>火</th><th>水</th><th>木</th><th>金</th><th class="sat">土</th></tr></thead>
+    <tbody id="cal-body"></tbody>
+  </table>
+</div>
+<div id="flow-view" hidden><div class="flow" id="flow-body"></div></div>
+
+<script>
+(function () {
+  const API = {{ url_for('kitare_management.calendar_events')|tojson }};
+  const KINDS = {{ kinds|tojson }};
+  const DOW = ['日','月','火','水','木','金','土'];
+  const MAX_PER_CELL = 4;
+  const t0 = new Date();
+  const st = { view: 'cell', year: t0.getFullYear(), month: t0.getMonth() + 1,
+               flowStart: new Date(t0.getFullYear(), t0.getMonth(), t0.getDate()), flowDays: 30,
+               events: [], open: {} };
+
+  // ── URL に表示位置を残す（?v=cell&ym=2026-12 / ?v=flow&fs=2026-12-01）
+  const P = new URLSearchParams(location.search);
+  if (P.get('v') === 'flow') st.view = 'flow';
+  const ym = /^(\d{4})-(\d{1,2})$/.exec(P.get('ym') || '');
+  if (ym) { st.year = +ym[1]; st.month = +ym[2]; }
+  const fs = /^(\d{4})-(\d{2})-(\d{2})$/.exec(P.get('fs') || '');
+  if (fs) st.flowStart = new Date(+fs[1], +fs[2] - 1, +fs[3]);
+  if (P.get('q')) document.getElementById('cal-q').value = P.get('q');
+  (P.get('off') || '').split(',').forEach(k => { const cb = document.querySelector(`.kind-cb[value="${k}"]`); if (cb) cb.checked = false; });
+
+  function pad(n) { return String(n).padStart(2, '0'); }
+  function fmt(d) { return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; }
+  function addDays(d, n) { const x = new Date(d.getTime()); x.setDate(x.getDate() + n); return x; }
+  function jp(d) { return `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日`; }
+  function esc(s) { return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+
+  function saveUrl() {
+    const p = new URLSearchParams();
+    p.set('v', st.view);
+    if (st.view === 'cell') p.set('ym', `${st.year}-${pad(st.month)}`); else p.set('fs', fmt(st.flowStart));
+    const q = document.getElementById('cal-q').value.trim(); if (q) p.set('q', q);
+    const off = [...document.querySelectorAll('.kind-cb')].filter(c => !c.checked).map(c => c.value);
+    if (off.length) p.set('off', off.join(','));
+    history.replaceState(null, '', location.pathname + '?' + p.toString());
+  }
+
+  function shown() {
+    const on = new Set([...document.querySelectorAll('.kind-cb')].filter(c => c.checked).map(c => c.value));
+    const q = document.getElementById('cal-q').value.trim().toLowerCase();
+    return st.events.filter(e => on.has(e.kind) && (!q || (e.band + ' ' + e.note).toLowerCase().includes(q)));
+  }
+  function byDate(list) { const m = {}; list.forEach(e => (m[e.date] = m[e.date] || []).push(e)); return m; }
+
+  async function load(start, end) {
+    const msg = document.getElementById('cal-msg');
+    msg.hidden = true;
+    try {
+      const r = await fetch(`${API}?start=${start}&end=${end}`, { headers: { 'X-Requested-With': 'fetch' } });
+      const d = await r.json();
+      if (!d.success) throw new Error(d.error || '取得に失敗しました');
+      st.events = d.events;
+    } catch (e) {
+      st.events = []; msg.textContent = '記録を取得できませんでした：' + e.message; msg.hidden = false;
+    }
+  }
+
+  async function render() {
+    document.querySelectorAll('.view-tab').forEach(t => t.classList.toggle('active', t.dataset.view === st.view));
+    document.getElementById('cell-view').hidden = st.view !== 'cell';
+    document.getElementById('flow-view').hidden = st.view !== 'flow';
+    document.getElementById('compact-wrap').style.display = st.view === 'flow' ? '' : 'none';
+    if (st.view === 'cell') {
+      // 前月・翌月のはみ出しの日も見せるため，格子全体を取る
+      const first = new Date(st.year, st.month - 1, 1);
+      const gs = addDays(first, -first.getDay());
+      await load(fmt(gs), fmt(addDays(gs, 41)));
+    } else {
+      await load(fmt(st.flowStart), fmt(addDays(st.flowStart, st.flowDays - 1)));
+    }
+    draw();
+    saveUrl();
+  }
+
+  function draw() {
+    const list = shown();
+    document.getElementById('cal-count').textContent = `${list.length} 件`;
+    if (st.view === 'cell') drawCell(list); else drawFlow(list);
+  }
+
+  function chip(e) {
+    const a = document.createElement('a');
+    a.className = `chip k-${e.kind}${e.top ? ' top' : ''}`;
+    a.href = e.url;
+    a.title = `[${KINDS[e.kind].label}] ${e.band}${e.time ? '　' + e.time : ''}${e.note ? '\n' + e.note : ''}${e.memo ? '\n' + e.memo : ''}`;
+    a.innerHTML = `<span>${KINDS[e.kind].icon}</span>${e.time ? `<span class="tm">${e.time}</span>` : ''}<span class="lb">${esc(e.band)}${e.top && e.note ? '　' + esc(e.note) : ''}</span>`;
+    return a;
+  }
+
+  function drawCell(list) {
+    document.getElementById('range-title').textContent = `${st.year}年${st.month}月`;
+    const body = document.getElementById('cal-body');
+    body.innerHTML = '';
+    const map = byDate(list);
+    const first = new Date(st.year, st.month - 1, 1);
+    const gs = addDays(first, -first.getDay());
+    const last = new Date(st.year, st.month, 0);
+    const rows = Math.ceil((first.getDay() + last.getDate()) / 7);
+    const today = fmt(new Date());
+    for (let r = 0; r < rows; r++) {
+      const tr = document.createElement('tr');
+      for (let c = 0; c < 7; c++) {
+        const d = addDays(gs, r * 7 + c), ds = fmt(d);
+        const td = document.createElement('td');
+        if (c === 0) td.classList.add('sun');
+        if (c === 6) td.classList.add('sat');
+        if (d.getMonth() !== st.month - 1) td.classList.add('other');
+        if (ds === today) td.classList.add('today');
+        const n = document.createElement('div');
+        n.className = 'dnum'; n.textContent = d.getDate(); n.title = 'この日からフローで見る';
+        n.addEventListener('click', () => { st.view = 'flow'; st.flowStart = d; render(); });
+        td.appendChild(n);
+        const evs = map[ds] || [];
+        const lim = st.open[ds] ? evs.length : MAX_PER_CELL;
+        evs.slice(0, lim).forEach(e => td.appendChild(chip(e)));
+        if (evs.length > lim) {
+          const m = document.createElement('div');
+          m.className = 'more'; m.textContent = `+${evs.length - lim} 件`;
+          m.addEventListener('click', () => { st.open[ds] = true; draw(); });
+          td.appendChild(m);
+        }
+        tr.appendChild(td);
+      }
+      body.appendChild(tr);
+    }
+  }
+
+  function drawFlow(list) {
+    const s = st.flowStart, e = addDays(s, st.flowDays - 1);
+    document.getElementById('range-title').textContent = `${jp(s)} 〜 ${jp(e)}`;
+    const body = document.getElementById('flow-body');
+    body.innerHTML = '';
+    const map = byDate(list);
+    const today = fmt(new Date());
+    const compact = document.getElementById('cal-compact').checked;
+    for (let i = 0; i < st.flowDays; i++) {
+      const d = addDays(s, i), ds = fmt(d), dw = d.getDay();
+      const evs = map[ds] || [];
+      const row = document.createElement('div');
+      row.className = 'fday';
+      if (ds === today) row.classList.add('today');
+      if (!evs.length && compact) row.classList.add('empty');
+      row.innerHTML = `<div class="fdate${dw === 0 ? ' sun' : dw === 6 ? ' sat' : ''}"><div class="mo">${d.getFullYear()}年${d.getMonth() + 1}月</div>`
+        + `<div class="dn">${d.getDate()}<span class="dw"> ${DOW[dw]}</span></div></div>`;
+      const col = document.createElement('div');
+      col.className = 'fev';
+      if (!evs.length) {
+        col.innerHTML = compact ? '' : '<div class="fnone">— 記録なし —</div>';
+      } else {
+        evs.forEach(ev => {
+          const a = document.createElement('a');
+          a.className = `fitem k-${ev.kind}${ev.top ? ' top' : ''}`;
+          a.href = ev.url;
+          a.innerHTML = `<div>${ev.time ? `<span class="tm">${ev.time}</span>` : ''}<span class="bd">${esc(ev.band)}</span>`
+            + `<span class="kb">${KINDS[ev.kind].icon} ${KINDS[ev.kind].label}</span></div>`
+            + (ev.note ? `<div class="nt">${esc(ev.note)}</div>` : '')
+            + (ev.memo ? `<div class="nt" style="white-space:pre-wrap">${esc(ev.memo)}</div>` : '');
+          col.appendChild(a);
+        });
+      }
+      row.appendChild(col);
+      body.appendChild(row);
+    }
+  }
+
+  function nav(dir) {
+    if (st.view === 'cell') {
+      let m = st.month + dir, y = st.year;
+      if (m < 1) { m = 12; y--; } if (m > 12) { m = 1; y++; }
+      st.month = m; st.year = y; st.open = {};
+    } else {
+      st.flowStart = addDays(st.flowStart, dir * st.flowDays);
+    }
+    render();
+  }
+  document.getElementById('nav-prev').addEventListener('click', () => nav(-1));
+  document.getElementById('nav-next').addEventListener('click', () => nav(1));
+  document.getElementById('nav-today').addEventListener('click', () => {
+    const t = new Date();
+    st.year = t.getFullYear(); st.month = t.getMonth() + 1; st.open = {};
+    st.flowStart = new Date(t.getFullYear(), t.getMonth(), t.getDate());
+    render();
+  });
+  document.querySelectorAll('.view-tab').forEach(t => t.addEventListener('click', () => {
+    if (st.view === t.dataset.view) return;
+    // セル→フロー：表示中の月の1日から（今月なら今日から）．フロー→セル：開始日の月
+    if (t.dataset.view === 'flow') {
+      const now = new Date();
+      st.flowStart = (st.year === now.getFullYear() && st.month === now.getMonth() + 1)
+        ? new Date(now.getFullYear(), now.getMonth(), now.getDate()) : new Date(st.year, st.month - 1, 1);
+    } else {
+      st.year = st.flowStart.getFullYear(); st.month = st.flowStart.getMonth() + 1;
+    }
+    st.view = t.dataset.view; render();
+  }));
+  document.querySelectorAll('.kind-cb').forEach(c => c.addEventListener('change', () => { draw(); saveUrl(); }));
+  document.getElementById('cal-compact').addEventListener('change', draw);
+  let qt = null;
+  document.getElementById('cal-q').addEventListener('input', () => { clearTimeout(qt); qt = setTimeout(() => { draw(); saveUrl(); }, 200); });
+  render();
+})();
+</script>
+{% endblock %}

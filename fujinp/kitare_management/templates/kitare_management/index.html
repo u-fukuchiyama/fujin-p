@@ -1,0 +1,930 @@
+{#
+  This file is part of FUJIN-P.
+  SPDX-FileCopyrightText: 2024-2026 Toyoaki Nishida
+  SPDX-License-Identifier: AGPL-3.0-or-later
+  Source: https://github.com/u-fukuchiyama/fujin-p
+#}
+{# ダッシュボード：配置（kitare_mgmt_dash_items）にしたがって，区画とカード台帳のカードを並べるだけ．
+   設定ビュー（can_edit）では，同じ画面の上で区画・カードを選んで直す（2026-12-19）：
+     左上の「選ぶ」で1つ選ぶ → そばに「直す」「外す」，上下左右に「＋」（左・上はこの前，右・下はこの後）．
+     区画には「＋ 中に置く」．置くもの・直す中身はモーダルで決める． #}
+{% set tab = 'home' %}
+{% extends 'kitare_management/_base.html' %}
+{% import 'kitare_management/_widget.html' as W %}
+{% block title %}キターレ_管理運営{% endblock %}
+{% block head %}{{ W.widget_css() }}
+<style>
+.headline { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
+.dash-tools { display: flex; gap: 6px; align-items: center; }
+.dash-root { --g: 16px; }
+{% if can_edit %}
+/* ── 設定ビュー：その場で直す ── */
+.btn.hist { background: #3b2f66; color: #fff; padding: 5px 12px; }
+.btn.hist small { background: rgba(255,255,255,.2); border-radius: 999px; padding: 0 6px; margin-left: 3px; font-size: .72rem; }
+.btn.hist:disabled { background: #e5e7eb; color: #9ca3af; cursor: default; }
+.ed-hint { background: #f5f3ff; border: 1px solid #ddd6fe; color: #4c1d95; border-radius: 8px; padding: 8px 12px; font-size: .86rem; margin-bottom: 16px; }
+.dash-root.editing { --g: 30px; padding: 14px 16px; }
+.editing .dgrid { --g: 24px; }
+.editing .ed-empty { flex-basis: 100% !important; }
+.ed { position: relative; outline: 1.5px dashed #cbd5e1; outline-offset: 5px; border-radius: 6px; }
+.ed.ed-sec { outline-color: #c4b5fd; padding-top: 28px; }
+.sec-tag { position: absolute; top: -13px; left: 46px; z-index: 6; font-size: .7rem; color: #6d5aa8; background: #fff;
+  border: 1px solid #ddd6fe; border-radius: 999px; padding: 0 8px; line-height: 1.6; white-space: nowrap; }
+.ed.ed-sec.sel > .sec-tag { display: none; }
+.ed.ed-off > :not(.ed-pick):not(.ed-tools):not(.ed-plus):not(.off-badge) { opacity: .45; }
+.ed.sel { outline: 2.5px solid #7c3aed; z-index: 5; }
+.ed-pick { position: absolute; top: -15px; left: -8px; z-index: 6; font-size: .72rem; padding: 1px 8px; border-radius: 999px;
+  border: 1px solid #a78bfa; background: #fff; color: #5b21b6; cursor: pointer; line-height: 1.5; box-shadow: 0 1px 2px rgba(0,0,0,.08); }
+.ed-card > .ed-pick { border-color: #94a3b8; color: #334155; }
+.ed.ed-text { outline-color: #86efac; min-height: 1.6em; padding-top: 6px; }
+.ed-text > .ed-pick { border-color: #4ade80; color: #166534; }
+.ed-text > .off-badge { position: absolute; top: -13px; right: 4px; z-index: 6; margin: 0; }
+.mdbar { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; font-size: .78rem; color: #6b7280; }
+.mdbar button { border: 1px solid #d1d5db; background: #fff; border-radius: 5px; padding: 1px 7px; cursor: pointer; font-size: .8rem; line-height: 1.5; }
+.mdbar button.sw { width: 22px; height: 22px; padding: 0; }
+.mdbar button.sw[title="白"] { box-shadow: inset 0 0 0 1px #9ca3af; }
+.mdbar button.inv { font-weight: 700; border-color: transparent; padding: 1px 8px; }
+.mdbar button.set { background: #3b2f66; color: #fff; border-color: #3b2f66; font-weight: 700; padding: 1px 12px; }
+.pv-h { font-size: .75rem; color: #6b7280; margin-top: 4px; }
+.pv { border: 1px dashed #c4b5fd; border-radius: 6px; padding: 8px 10px; min-height: 2em; max-height: 260px; overflow: auto; background: #fff; }
+.mdbar input[type=number] { padding: 1px 4px; border: 1px solid #d1d5db; border-radius: 4px; font-size: .8rem; }
+.mdbar input[type=color] { width: 26px; height: 22px; padding: 0; border: 1px solid #d1d5db; border-radius: 4px; }
+.mdbar .sep { width: 1px; height: 18px; background: #e5e7eb; margin: 0 3px; }
+.ed-dlg textarea { width: 100%; box-sizing: border-box; min-height: 180px; font-family: Consolas, Monaco, monospace; font-size: .85rem;
+  padding: 8px; border: 1px solid #d1d5db; border-radius: 6px; line-height: 1.55; }
+.ed-pick:hover { background: #ede9fe; }
+.ed.sel > .ed-pick { background: #7c3aed; color: #fff; border-color: #7c3aed; }
+.ed-tools { position: absolute; top: 8px; right: 8px; z-index: 7; display: flex; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
+.ed-tools button { box-shadow: 0 1px 3px rgba(0,0,0,.15); }
+.ed-tools button { font-size: .74rem; padding: 2px 9px; border-radius: 6px; border: 1px solid #c4b5fd; background: #fff; color: #3b2f66; cursor: pointer; }
+.ed-tools button.del { border-color: #fca5a5; color: #b91c1c; }
+.ed-tools button:hover { background: #f5f3ff; }
+.ed-plus { position: absolute; z-index: 7; width: 24px; height: 24px; border-radius: 50%; border: none; background: #7c3aed; color: #fff;
+  font-size: 16px; line-height: 24px; text-align: center; cursor: pointer; box-shadow: 0 1px 3px rgba(0,0,0,.25); padding: 0; }
+.ed-plus:hover { background: #5b21b6; transform: scale(1.12); }
+.ed-plus.l { left: -19px; top: calc(50% - 12px); } .ed-plus.r { right: -19px; top: calc(50% - 12px); }
+.ed-plus.t { top: -19px; left: calc(50% - 12px); } .ed-plus.b { bottom: -19px; left: calc(50% - 12px); }
+.ed-card > .off-badge { position: absolute; top: -13px; right: 4px; z-index: 6; margin: 0; }
+.off-badge { display: inline-block; margin-left: 6px; font-size: .7rem; font-weight: 400; background: #f3f4f6; color: #6b7280; border-radius: 4px; padding: 0 6px; }
+.ed-empty { grid-column: 1 / -1; border: 1.5px dashed #ddd6fe; border-radius: 8px; padding: 14px; text-align: center; color: #7c6ca8; font-size: .85rem; }
+.ed-empty button, .ed-first { margin-top: 6px; }
+dialog.ed-dlg { position: fixed; inset: 0; margin: auto; height: fit-content; max-height: 90vh; overflow: auto; border: none; border-radius: 12px; padding: 0; width: min(560px, 94vw); box-shadow: 0 20px 50px rgba(0,0,0,.3); }
+dialog.ed-dlg::backdrop { background: rgba(30, 20, 60, .35); }
+.ed-dlg .hd { background: #3b2f66; color: #fff; padding: 12px 18px; font-weight: 700; }
+.ed-dlg .bd { padding: 14px 18px; display: grid; gap: 10px; }
+.ed-dlg .where { font-size: .85rem; color: #4c1d95; background: #f5f3ff; border-radius: 6px; padding: 6px 10px; }
+.ed-dlg label.f { display: grid; gap: 3px; font-size: .82rem; color: #374151; }
+.ed-dlg input[type=text], .ed-dlg input[type=number], .ed-dlg select { padding: 6px 8px; border: 1px solid #d1d5db; border-radius: 6px; font-size: .9rem; width: 100%; box-sizing: border-box; }
+.ed-dlg .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.ed-dlg .choice { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.ed-dlg .choice label { flex: 1; border: 1.5px solid #ddd6fe; border-radius: 8px; padding: 10px; cursor: pointer; font-size: .9rem; }
+.ed-dlg .choice label:has(input:checked) { border-color: #7c3aed; background: #f5f3ff; }
+.ed-dlg .choice label.dis { opacity: .45; cursor: not-allowed; }
+.ed-dlg .choice small { display: block; color: #6b7280; font-size: .75rem; margin-top: 2px; }
+.ed-dlg .ft { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 12px 18px; border-top: 1px solid #eee; background: #fafafa; }
+.ed-dlg .note { font-size: .78rem; color: #6b7280; }
+.ed-dlg .warn { font-size: .85rem; color: #991b1b; background: #fee2e2; border-radius: 6px; padding: 8px 10px; }
+.card-pick { width: 100%; text-align: left; padding: 8px 10px; border: 1.5px solid #c4b5fd; border-radius: 8px; background: #faf8ff;
+  cursor: pointer; font-size: .92rem; color: #1f2937; }
+.card-pick:hover { background: #f5f3ff; }
+.card-pick small { color: #6b7280; margin-left: 6px; }
+.cp-kinds { display: flex; flex-wrap: wrap; gap: 5px; }
+.cp-kinds button { border: 1px solid #ddd6fe; background: #fff; border-radius: 999px; padding: 2px 10px; font-size: .8rem; cursor: pointer; color: #4c1d95; }
+.cp-kinds button.on { background: #3b2f66; color: #fff; border-color: #3b2f66; }
+.cp-list { height: min(52vh, 480px); overflow: auto; border: 1px solid #eee; border-radius: 8px; padding: 4px; }
+.cp-item { display: grid; grid-template-columns: 34px 1fr auto; gap: 2px 10px; align-items: center; padding: 7px 10px; border-radius: 7px; cursor: pointer; }
+.cp-item:hover, .cp-item:focus { background: #f5f3ff; outline: none; }
+.cp-item.cur { background: #ede9fe; }
+.cp-item .ic { font-size: 1.3rem; text-align: center; grid-row: span 2; }
+.cp-item .tt { font-weight: 600; color: #1f2937; }
+.cp-item .ds { grid-column: 2; font-size: .78rem; color: #6b7280; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cp-item .mt { grid-row: span 2; font-size: .72rem; color: #6b7280; text-align: right; white-space: nowrap; }
+.cp-item .mt b { display: inline-block; background: #f3f4f6; border-radius: 4px; padding: 0 6px; font-weight: 400; margin-bottom: 2px; }
+.cp-item.off .tt { color: #9ca3af; }
+.cp-group { font-size: .75rem; color: #7c6ca8; padding: 8px 10px 2px; font-weight: 700; }
+.colors { display: flex; gap: 6px; align-items: center; font-size: .82rem; }
+/* 複数選択・メニュー・クリップボード */
+.ed.msel { outline: 2.5px solid #7c3aed; background: rgba(124, 58, 237, .05); }
+.ed.msel > .ed-pick { background: #7c3aed; color: #fff; border-color: #7c3aed; }
+.ed.ed-cut { outline-style: dashed; outline-color: #f59e0b; }
+.ed.ed-cut > :not(.ed-pick):not(.ed-tools):not(.ed-plus) { opacity: .5; }
+.cols-badge { margin-left: 8px; font-size: .68rem; font-weight: 400; color: #7c6ca8; background: #f5f3ff; border-radius: 4px; padding: 0 5px; }
+.ed-menu { position: fixed; z-index: 1000; background: #fff; border: 1px solid #ddd6fe; border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.18);
+  padding: 4px; min-width: 210px; font-size: .86rem; }
+.ed-menu .mh { padding: 4px 10px 6px; color: #6b7280; font-size: .75rem; border-bottom: 1px solid #f0f0f0; margin-bottom: 3px; }
+.ed-menu button { display: block; width: 100%; text-align: left; border: none; background: none; padding: 6px 10px; border-radius: 5px; cursor: pointer; color: #1f2937; }
+.ed-menu button:hover { background: #f5f3ff; }
+.ed-menu button.del { color: #b91c1c; }
+.ed-menu button:disabled { color: #c0c0c0; cursor: default; background: none; }
+.ed-menu hr { border: none; border-top: 1px solid #f0f0f0; margin: 3px 0; }
+.ed-bar { position: fixed; left: 50%; transform: translateX(-50%); bottom: 18px; z-index: 900; background: #3b2f66; color: #fff; border-radius: 999px;
+  padding: 7px 10px 7px 18px; display: flex; gap: 8px; align-items: center; box-shadow: 0 6px 20px rgba(0,0,0,.25); font-size: .86rem; }
+.ed-bar button { border: none; border-radius: 999px; padding: 4px 12px; cursor: pointer; background: #ede9fe; color: #3b2f66; font-size: .82rem; }
+.ed-bar button.del { background: #fecaca; color: #991b1b; }
+.clip-bar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; background: #fffbeb; border: 1px solid #fde68a; color: #78350f;
+  border-radius: 8px; padding: 7px 12px; font-size: .85rem; margin-bottom: 14px; }
+.multi-tg { font-size: .8rem; color: #4c1d95; display: inline-flex; gap: 4px; align-items: center; margin-left: 8px; }
+.grow { font-size: .84rem; background: #fff7ed; border: 1px solid #fed7aa; color: #7c2d12; border-radius: 6px; padding: 7px 10px; display: none; }
+.grow label { display: flex; gap: 6px; align-items: flex-start; }
+{% endif %}
+</style>
+{% endblock %}
+
+{% macro enode(n, cut_ids) %}
+{% set common %}data-id="{{ n.id }}" data-span="{{ n.span }}" data-parent="{{ n.parent or '' }}" data-pdir="{{ n.pdir }}" data-pr="{{ n.priority }}" data-active="{{ 1 if n.active else 0 }}"{% endset %}
+{% if n.type == 'section' %}
+  <div class="dsec d{{ n.depth }}{% if n.vspan > 1 %} wide{% endif %} ed ed-sec{% if not n.active %} ed-off{% endif %}{% if n.id in cut_ids %} ed-cut{% endif %}" id="d-{{ n.id }}"
+       style="--s: {{ n.vspan }}" {{ common }}
+       data-type="section" data-name="{{ n.title or '区画' }}" data-title="{{ n.title or '' }}"
+       data-cols="{{ n.cols }}" data-dir="{{ n.dir }}" data-align="{{ n.align }}" data-cf="{{ n.own_cf }}" data-ct="{{ n.own_ct }}">
+    <button type="button" class="ed-pick" title="この区画を選ぶ（Ctrl・⌘・Shift を押しながらで複数）">選ぶ</button>
+    <span class="sec-tag">{{ '⇆' if n.dir == 'row' else '⇅' }} {{ n.title or '区画' }} · {{ '横並び %d列' % n.cols if n.dir == 'row' else '縦並び' }} · {{ aligns[n.dir][n.align] }}{% if not n.active %} · 出さない{% endif %}</span>
+    <div class="dgrid dir-{{ n.dir }} al-{{ n.align }}" data-cols="{{ n.cols }}" style="--c: {{ n.cols }}">{% for c in n.children %}{{ enode(c, cut_ids) }}{% endfor %}
+      {% if not n.children %}<div class="ed-empty">（空の区画）<br>
+        <button type="button" class="btn light ed-inside" data-anchor="{{ n.id }}">＋ この区画の中に置く</button></div>{% endif %}
+    </div>
+  </div>
+{% elif n.type == 'text' %}
+  <div class="dtext{% if n.vspan > 1 %} wide{% endif %} ed ed-text{% if not n.active %} ed-off{% endif %}{% if n.id in cut_ids %} ed-cut{% endif %}" id="d-{{ n.id }}"
+       style="--s: {{ n.vspan }}{% if n.font_pt %}; font-size: {{ n.font_pt }}pt{% endif %}" title="ダブルクリックで直す" {{ common }}
+       data-type="text" data-name="{{ n.name }}" data-body="{{ n.body_md }}" data-pt="{{ n.font_pt }}">
+    <button type="button" class="ed-pick" title="このテキストを選ぶ（Ctrl・⌘・Shift を押しながらで複数）">選ぶ</button>
+    {% if not n.active %}<span class="off-badge">出さない</span>{% endif %}
+    <div class="md">{{ n.html|safe }}</div>
+  </div>
+{% else %}
+  <div class="{% if n.vspan > 1 %}wide {% endif %}ed ed-card{% if not n.active or not n.w_active %} ed-off{% endif %}{% if n.id in cut_ids %} ed-cut{% endif %}" id="d-{{ n.id }}"
+       style="min-width:0; --s: {{ n.vspan }}" {{ common }}
+       data-type="widget" data-name="{{ n.w_name }}" data-wid="{{ n.wid or '' }}">
+    <button type="button" class="ed-pick" title="このカードを選ぶ（Ctrl・⌘・Shift を押しながらで複数）">選ぶ</button>
+    {% if not n.active %}<span class="off-badge">出さない</span>
+    {% elif not n.w_active %}<span class="off-badge">カード台帳で「出さない」</span>{% endif %}
+    {{ W.widget(n.w, n.cf, n.ct) }}
+  </div>
+{% endif %}
+{% endmacro %}
+
+{% macro mdbar() %}
+<div class="mdbar">選んだ文字に：
+  <button type="button" data-md="bold" title="太字（**…**）"><b>B</b></button>
+  <span class="sep"></span>文字の色
+  {% for c, nm in [('#dc2626','赤'),('#ea580c','橙'),('#16a34a','緑'),('#2563eb','青'),('#7c3aed','紫'),('#6b7280','灰'),('#ffffff','白'),('#facc15','黄')] %}<button type="button" class="sw" data-color="{{ c }}" title="{{ nm }}" style="background:{{ c }}"></button>{% endfor %}
+  <input type="color" value="#0f766e" title="ほかの色" data-pick="color"><button type="button" data-apply="color" title="左の色を文字に">この色</button>
+  <span class="sep"></span>背景
+  {% for c, nm in [('#fef08a','黄'),('#bae6fd','水色'),('#fbcfe8','桃'),('#bbf7d0','若草'),('#1e3a8a','紺'),('#2563eb','青'),('#1f2937','墨'),('#15803d','緑'),('#b91c1c','赤')] %}<button type="button" class="sw" data-bg="{{ c }}" title="{{ nm }}" style="background:{{ c }}"></button>{% endfor %}
+  <span class="sep"></span><button type="button" data-md="plain" title="選んだところの色・大きさを外す">色・大きさを外す</button>
+</div>
+<div class="mdbar">白抜き：
+  {% for bg, fg, nm in [('#1e3a8a','#ffffff','紺地に白'),('#2563eb','#ffffff','青地に白'),('#1f2937','#facc15','墨地に黄'),('#1e3a8a','#facc15','紺地に黄'),('#15803d','#ffffff','緑地に白'),('#b91c1c','#ffffff','赤地に白')] %}<button type="button" class="inv" data-inv-bg="{{ bg }}" data-inv-fg="{{ fg }}" title="{{ nm }}" style="background:{{ bg }}; color:{{ fg }}">{{ nm }}</button>{% endfor %}
+</div>
+<div class="mdbar">選んだ文字の大きさ：
+  {% for pt in [12, 16, 20, 24, 32, 40, 56, 72] %}<button type="button" data-size="{{ pt }}" title="{{ pt }}pt にする">{{ pt }}</button>{% endfor %}
+  <span class="sep"></span>
+  <input type="number" value="18" min="4" max="200" step="1" data-pick="size" style="width:62px" title="pt（ポイント）．4〜200">pt
+  <button type="button" class="set" data-apply="size" title="選んだ文字（選んでいなければカーソルの行）をこの大きさにする">セット</button>
+</div>
+<div class="mdbar">選んだ行を：
+  <button type="button" data-align="left" title="左寄せ（ふつう．寄せを外す）">⫷ 左寄せ</button>
+  <button type="button" data-align="center" title="中央寄せ">≡ 中央</button>
+  <button type="button" data-align="right" title="右寄せ">⫸ 右寄せ</button>
+  <button type="button" data-align="justify" title="左右いっぱいに広げる（均等割り付け）">⟷ 左右に広げる</button>
+</div>
+<div class="pv-h">見え方（保存前．書いたりボタンを押したりするとすぐ変わります）</div>
+<div class="pv dtext"><div class="md"></div></div>
+<div class="note">MD で書きます．色と字の大きさは &lt;span style="color:#…"&gt;…&lt;/span&gt;・&lt;span style="font-size:24pt"&gt;…&lt;/span&gt;（何行か選ぶと1行ずつ），寄せは選んだ行を &lt;div style="text-align:…"&gt; と &lt;/div&gt; で囲む形になります（ボタンで付け外しできます）．</div>
+{% endmacro %}
+
+{% block body %}
+<div class="headline">
+  <div class="muted">{{ fy }}年度 · {{ now }} 現在 · 表示のたびに各アプリの表を読んで数えています</div>
+  <div class="dash-tools">
+    {% if can_edit %}
+    <form method="post" action="{{ url_for('kitare_management.dash_undo') }}" id="undo-f" style="display:inline">
+      <button class="btn hist" {% if not hist.undo %}disabled{% endif %}
+        title="{{ ('元に戻す：' ~ hist.undo_label ~ '（Ctrl+Z）') if hist.undo else 'これより前には戻せません' }}">↶ 元に戻す{% if hist.undo %} <small>{{ hist.undo }}</small>{% endif %}</button></form>
+    <form method="post" action="{{ url_for('kitare_management.dash_redo') }}" id="redo-f" style="display:inline">
+      <button class="btn hist" {% if not hist.redo %}disabled{% endif %}
+        title="{{ ('やり直す：' ~ hist.redo_label ~ '（Ctrl+Y・Ctrl+Shift+Z）') if hist.redo else 'やり直せるものはありません' }}">↷ やり直す{% if hist.redo %} <small>{{ hist.redo }}</small>{% endif %}</button></form>
+    <a class="btn light" href="{{ url_for('kitare_management.widgets') }}">カード台帳</a>
+    <a class="muted" style="font-size:.8rem" href="{{ url_for('kitare_management.dash_layout') }}">配置を表で見る</a>{% endif %}
+  </div>
+</div>
+
+{% if can_edit %}
+<div class="ed-hint">✎ 設定ビュー：区画とカードを点線で囲んでいます．左上の<b>「選ぶ」</b>を押すと，そばに<b>「直す」「外す」</b>と，上下左右に<b>「＋」</b>が出ます．
+  ＋は，横並びの区画の中では左右に，縦並びの区画の中（いちばん外側も）では上下に置きます．縦横を変えたいときは，選んで<b>「ひとまとめにする」</b>で区画に包み，その区画の向きを選びます．変えたことは右上の<b>「↶ 元に戻す」「↷ やり直す」</b>（Ctrl+Z・Ctrl+Y）で何段でも戻せます．<b>Ctrl・⌘・Shift</b> を押しながら「選ぶ」で複数を選べます．選んだものの上で<b>右クリック</b>するとメニュー（カット・コピー・外す など）が出ます．
+  <label class="multi-tg"><input type="checkbox" id="multi-mode"> キーなしで複数選ぶ</label></div>
+{% if clip %}
+<div class="clip-bar">📋 クリップボード：<b>{{ 'カット' if clip.mode == 'cut' else 'コピー' }} {{ clip.ids|length }} 件</b>（{{ clip.label }}）
+  — 置きたい場所で区画・カードを選び，＋から「クリップボード」を選ぶと{{ '移します' if clip.mode == 'cut' else '複製します（何度でも）' }}．
+  <form method="post" action="{{ url_for('kitare_management.dash_clip') }}" style="display:inline"><input type="hidden" name="mode" value="clear">
+    <button class="btn light" style="padding:2px 10px">空にする</button></form></div>
+{% endif %}
+{% if not tree %}
+  <div class="ed-empty">ダッシュボードにはまだ何もありません．<br>
+    <button type="button" class="btn ed-first">＋ 最初の区画を作る</button></div>
+{% endif %}
+{% set cut_ids = clip.ids if clip and clip.mode == 'cut' else [] %}
+<div class="dgrid dash-root editing dir-col al-start" id="dash" data-cols="4" data-dir="col">{% for n in tree %}{{ enode(n, cut_ids) }}{% endfor %}</div>
+
+{# ── 置く ── #}
+<dialog class="ed-dlg" id="dlg-add" style="width:min(680px,94vw)">
+  <form method="post" action="{{ url_for('kitare_management.dash_add') }}">
+    <div class="hd">＋ 置く</div>
+    <div class="bd">
+      <input type="hidden" name="anchor_id"><input type="hidden" name="where">
+      <div class="where" id="add-where"></div>
+      <div class="choice">
+        <label id="add-card-l"><input type="radio" name="item_type" value="widget"> 🃏 カード<small>カード台帳のカードを1枚置く</small></label>
+        <label><input type="radio" name="item_type" value="section"> ▦ 区画<small>見出しのある入れ物．中に区画やカードを置く</small></label>
+        <label><input type="radio" name="item_type" value="text"> 📝 テキスト<small>MD で書く文の区画．色も付けられる</small></label>
+        {% if clip %}<label id="add-clip-l"><input type="radio" name="item_type" value="clip"> 📋 クリップボード
+          <small>{{ 'カット' if clip.mode == 'cut' else 'コピー' }}した {{ clip.ids|length }} 件をまとめて{{ '移す' if clip.mode == 'cut' else '複製する' }}</small></label>{% endif %}
+      </div>
+      {% if clip %}<div class="add-clip note">{{ clip.label }}．並びと幅はそのままです．</div>{% endif %}
+      <div class="add-widget">
+        <div class="f">置くカード
+          <input type="hidden" name="widget_id">
+          <button type="button" class="card-pick" data-for="add">（選ぶ）</button></div>
+        <div class="note">まだないカードは，<a href="{{ url_for('kitare_management.widgets') }}">カード台帳</a>で作ってから置きます．</div>
+      </div>
+      <div class="add-text">
+        <label class="f">テキスト（MD）<textarea name="body_md" placeholder="例：**お知らせ**　今月の業務会議は 12/24 です"></textarea></label>
+        {{ mdbar() }}
+        <label class="f" style="max-width:280px">この区画全体の字の大きさ（pt．空ならふつう）<input type="number" name="font_pt" min="4" max="200" step="0.5"></label>
+      </div>
+      <div class="add-section">
+        <label class="f">区画の呼び名（設定ビューの名札だけに出ます．空でもかまいません）<input type="text" name="title" maxlength="200"></label>
+        <div class="row2">
+          <label class="f">並べる向き<select name="direction"><option value="row">⇆ 横並び</option><option value="col">⇅ 縦並び</option></select></label>
+          <label class="f">寄せ<select name="align"></select></label>
+        </div>
+        <label class="colors"><input type="checkbox" name="use_color" value="1"> 入口リンクの色を決める
+          <input type="color" name="color_from" value="#2b4c7e"><input type="color" name="color_to" value="#1b3358"></label>
+      </div>
+      <div class="row2 add-span">
+        <label class="f">幅（何列ぶんか）<input type="number" name="span" min="1" max="99" value="1"></label>
+        <div class="note" id="add-cols-note" style="align-self:end"></div>
+      </div>
+      <div class="grow" id="add-grow"><label><input type="checkbox" id="grow-ck" checked>
+        <span id="grow-txt"></span></label><input type="hidden" name="grow_cols"></div>
+    </div>
+    <div class="ft"><span class="note">並びの数は自動で付けます</span>
+      <span><button type="button" class="btn light" data-close>やめる</button> <button class="btn">置く</button></span></div>
+  </form>
+</dialog>
+
+{# ── 直す ── #}
+<dialog class="ed-dlg" id="dlg-edit" style="width:min(680px,94vw)">
+  <form method="post">
+    <div class="hd" id="edit-hd">✎ 直す</div>
+    <div class="bd">
+      <div class="edit-widget">
+        <div class="f">置いているカード（押すと差し替えるカードを選べます）
+          <input type="hidden" name="widget_id">
+          <button type="button" class="card-pick" data-for="edit">（選ぶ）</button></div>
+        <div class="note">カードの中身（見出し・本文・引数など）は <a id="edit-ledger" href="#">カード台帳で直す</a>．</div>
+      </div>
+      <div class="edit-text">
+        <label class="f">テキスト（MD）<textarea name="body_md"></textarea></label>
+        {{ mdbar() }}
+        <label class="f" style="max-width:280px">この区画全体の字の大きさ（pt．空ならふつう）<input type="number" name="font_pt" min="4" max="200" step="0.5"></label>
+      </div>
+      <div class="edit-section">
+        <label class="f">区画の呼び名（設定ビューの名札だけに出ます．空でもかまいません）<input type="text" name="title" maxlength="200"></label>
+        <div class="row2">
+          <label class="f">並べる向き<select name="direction"><option value="row">⇆ 横並び</option><option value="col">⇅ 縦並び</option></select></label>
+          <label class="f">寄せ<select name="align"></select></label>
+        </div>
+        <label class="colors"><input type="checkbox" name="use_color" value="1"> 入口リンクの色を決める
+          <input type="color" name="color_from" value="#2b4c7e"><input type="color" name="color_to" value="#1b3358"></label>
+      </div>
+      <div class="row2">
+        <label class="f">幅（置き場の何列ぶんか）<input type="number" name="span" min="1" max="99"></label>
+        <label class="f">表示
+          <select name="is_active"><option value="1">出す</option><option value="0">出さない</option></select></label>
+      </div>
+      <label class="f edit-cols">この区画の中の列数（横並びのとき．4列にかぎらない．何列並べるかは使う人の判断で）<input type="number" name="cols" min="1" max="99"></label>
+      <div class="row2">
+        <label class="f">置く区画
+          <select name="parent_id">
+            <option value="">（いちばん外側）</option>
+            {% for s in sections %}<option value="{{ s.id }}">{{ '　' * s.depth }}▦ {{ s.title or ('区画 #%d' % s.id) }}</option>{% endfor %}
+          </select></label>
+        <label class="f">優先順位数（小さい順に並ぶ）<input type="text" name="priority" inputmode="decimal"></label>
+      </div>
+    </div>
+    <div class="ft"><span class="note">並びは上下左右の＋で置いた順にも決まります</span>
+      <span><button type="button" class="btn light" data-close>やめる</button> <button class="btn">保存</button></span></div>
+  </form>
+</dialog>
+
+{# ── カードを選ぶ（長い一覧向け）── #}
+<dialog class="ed-dlg" id="dlg-cards" style="width:min(820px,96vw)">
+  <div class="hd">🃏 カードを選ぶ</div>
+  <div class="bd" style="gap:8px">
+    <div style="display:flex; gap:8px; align-items:center">
+      <input type="text" id="cp-q" placeholder="語句で絞る（見出し・名前・説明）" style="flex:1">
+      <label class="note" style="white-space:nowrap"><input type="checkbox" id="cp-unplaced"> まだ置いていないものだけ</label>
+    </div>
+    <div class="cp-kinds" id="cp-kinds"></div>
+    <div class="cp-list" id="cp-list"></div>
+    <div class="note" id="cp-count"></div>
+  </div>
+  <div class="ft"><span class="note">まだないカードは <a href="{{ url_for('kitare_management.widgets') }}">カード台帳</a>（アプリ台帳・文書台帳の「カードにする」でも作れます）</span>
+    <span><button type="button" class="btn light" data-close>やめる</button></span></div>
+</dialog>
+
+{# ── ひとまとめにする ── #}
+<dialog class="ed-dlg" id="dlg-group">
+  <form method="post" action="{{ url_for('kitare_management.dash_group') }}">
+    <div class="hd">▦ ひとまとめにする</div>
+    <div class="bd">
+      <input type="hidden" name="ids">
+      <div class="where" id="grp-msg"></div>
+      <div class="row2">
+        <label class="f">まとめた区画の並べる向き<select name="direction"><option value="row">⇆ 横並び</option><option value="col">⇅ 縦並び</option></select></label>
+        <label class="f">寄せ<select name="align"></select></label>
+      </div>
+      <label class="f">区画の呼び名（設定ビューの名札だけに出ます．空でもかまいません）<input type="text" name="title" maxlength="200"></label>
+      <div class="note">まとめた区画は，選んだものの先頭の場所に入ります．横並びの中では，選んだものの幅の合計がまとめた区画の幅になります．</div>
+    </div>
+    <div class="ft"><span></span>
+      <span><button type="button" class="btn light" data-close>やめる</button> <button class="btn">まとめる</button></span></div>
+  </form>
+</dialog>
+
+{# ── 外す ── #}
+<dialog class="ed-dlg" id="dlg-del">
+  <form method="post">
+    <div class="hd">外す</div>
+    <div class="bd"><div id="del-msg"></div><input type="hidden" name="ids"></div>
+    <div class="ft"><span></span>
+      <span><button type="button" class="btn light" data-close>やめる</button> <button class="btn" style="background:#b91c1c">外す</button></span></div>
+  </form>
+</dialog>
+
+<form method="post" action="{{ url_for('kitare_management.dash_clip') }}" id="clip-form" hidden>
+  <input type="hidden" name="mode"><input type="hidden" name="ids"></form>
+<script>
+(function () {
+  const dash = document.getElementById('dash');
+  const BASE = {{ url_for('kitare_management.index')|tojson }};
+  const LEDGER = {{ url_for('kitare_management.widgets')|tojson }};
+  const REMOVE_MANY = {{ url_for('kitare_management.dash_remove_many')|tojson }};
+  const CLIP = {{ ({'n': clip.ids|length, 'mode': clip.mode, 'has_widget': clip.has_widget, 'spans': clip.spans, 'ids': clip.ids} if clip else None)|tojson }};
+  const multiCk = document.getElementById('multi-mode');
+  let sel = [];                                   // 選んでいる区画・カード（要素）
+  const name = el => '「' + (el.dataset.name || '') + '」';
+
+  // ── 選ぶ ──
+  function strip(el) {
+    el.classList.remove('sel', 'msel');
+    el.querySelectorAll(':scope > .ed-tools, :scope > .ed-plus').forEach(e => e.remove());
+  }
+  function btn(cls, text, title, fn) {
+    const b = document.createElement('button'); b.type = 'button'; b.className = cls; b.textContent = text;
+    if (title) b.title = title;
+    b.addEventListener('click', e => { e.stopPropagation(); fn(); });
+    return b;
+  }
+  function render() {
+    document.querySelectorAll('.ed.sel, .ed.msel').forEach(strip);
+    sel = sel.filter(el => document.body.contains(el));
+    if (sel.length === 1) {
+      const el = sel[0]; el.classList.add('sel');
+      const tools = document.createElement('div'); tools.className = 'ed-tools';
+      tools.appendChild(btn('', '✎ 直す', '中身・幅・表示などを直す', () => openEdit(el)));
+      if (el.dataset.type === 'section')
+        tools.appendChild(btn('', '＋ 中に置く', 'この区画の中のいちばん後に置く', () => openAdd(el, 'inside')));
+      tools.appendChild(btn('del', '外す', 'ダッシュボードから外す', () => openDel([el])));
+      el.appendChild(tools);
+      // 横並びの中なら左右，縦並びの中（いちばん外側も）なら上下の＋だけ
+      const sides = el.dataset.pdir === 'row'
+        ? [['l', 'before', 'この左に置く'], ['r', 'after', 'この右に置く']]
+        : [['t', 'before', 'この上に置く'], ['b', 'after', 'この下に置く']];
+      sides.forEach(([side, where, tip]) => el.appendChild(btn('ed-plus ' + side, '+', tip, () => openAdd(el, where, side))));
+    } else {
+      sel.forEach(el => el.classList.add('msel'));
+    }
+    renderBar();
+  }
+  function pick(el, additive) {
+    const i = sel.indexOf(el);
+    if (additive) { if (i >= 0) sel.splice(i, 1); else sel.push(el); }
+    else sel = (i >= 0 && sel.length === 1) ? [] : [el];
+    render();
+  }
+  function clearSel() { sel = []; render(); }
+  dash && dash.addEventListener('click', e => {
+    const p = e.target.closest('.ed-pick');
+    if (p) { e.preventDefault(); pick(p.parentElement, e.ctrlKey || e.metaKey || e.shiftKey || (multiCk && multiCk.checked)); }
+  });
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && !document.querySelector('dialog[open]')) { closeMenu(); clearSel(); }
+    // 元に戻す・やり直す（モーダルを開いているときと，文字を書いている欄の中では効かせない）
+    const typing = e.target.closest && e.target.closest('input, textarea, select, [contenteditable]');
+    if ((e.ctrlKey || e.metaKey) && !document.querySelector('dialog[open]') && !typing) {
+      const k = e.key.toLowerCase();
+      const undo = k === 'z' && !e.shiftKey, redo = k === 'y' || (k === 'z' && e.shiftKey);
+      if (undo || redo) {
+        const b = document.querySelector((undo ? '#undo-f' : '#redo-f') + ' button');
+        e.preventDefault();
+        if (b && !b.disabled) b.closest('form').submit();
+      }
+    }
+  });
+
+  // 複数を選んでいるときの帯（タッチでも使えるように，メニューと同じ操作を並べる）
+  let bar = null;
+  function renderBar() {
+    if (bar) { bar.remove(); bar = null; }
+    if (sel.length < 2) return;
+    bar = document.createElement('div'); bar.className = 'ed-bar';
+    const t = document.createElement('span'); t.textContent = sel.length + ' 件を選んでいます（右クリックでもメニュー）'; bar.appendChild(t);
+    bar.appendChild(btn('', '✂ カット', '', () => doClip('cut')));
+    bar.appendChild(btn('', '⧉ コピー', '', () => doClip('copy')));
+    bar.appendChild(btn('del', '外す', '', () => openDel(sel.slice())));
+    if (sameParent()) bar.appendChild(btn('', '▦ ひとまとめにする', '同じ区画の中のものを1つの区画にまとめる', openGroup));
+    bar.appendChild(btn('', '解除', '', clearSel));
+    document.body.appendChild(bar);
+  }
+
+  // ── 右クリックのメニュー ──
+  let menu = null;
+  function closeMenu() { if (menu) { menu.remove(); menu = null; } }
+  document.addEventListener('click', e => { if (menu && !menu.contains(e.target)) closeMenu(); });
+  window.addEventListener('scroll', closeMenu, true);
+  dash && dash.addEventListener('contextmenu', e => {
+    const el = e.target.closest('.ed');
+    if (!el) return;
+    e.preventDefault();
+    if (!sel.includes(el)) { sel = [el]; render(); }
+    showMenu(e.clientX, e.clientY);
+  });
+  function item(text, fn, cls, disabled) {
+    const b = document.createElement('button'); b.type = 'button'; b.textContent = text;
+    if (cls) b.className = cls; if (disabled) b.disabled = true;
+    b.addEventListener('click', ev => { ev.stopPropagation(); closeMenu(); fn(); });
+    menu.appendChild(b);
+  }
+  function hr() { menu.appendChild(document.createElement('hr')); }
+  function showMenu(x, y) {
+    closeMenu();
+    menu = document.createElement('div'); menu.className = 'ed-menu';
+    const h = document.createElement('div'); h.className = 'mh';
+    h.textContent = sel.length === 1 ? ({section: '区画 ', text: '', widget: 'カード '}[sel[0].dataset.type] || '') + name(sel[0]) : sel.length + ' 件を選んでいます';
+    menu.appendChild(h);
+    if (sel.length === 1) {
+      const el = sel[0];
+      item('✎ 直す', () => openEdit(el));
+      if (el.dataset.type === 'section') item('＋ 中に置く…', () => openAdd(el, 'inside'));
+      if (el.dataset.pdir === 'row') { item('＋ 左に置く…', () => openAdd(el, 'before', 'l')); item('＋ 右に置く…', () => openAdd(el, 'after', 'r')); }
+      else { item('＋ 上に置く…', () => openAdd(el, 'before', 't')); item('＋ 下に置く…', () => openAdd(el, 'after', 'b')); }
+      if (CLIP) {
+        hr();
+        const cutSelf = CLIP.mode === 'cut' && CLIP.ids.includes(parseInt(el.dataset.id));
+        const top = !el.dataset.parent;
+        const rw = el.dataset.pdir === 'row';
+        item('📋 この' + (rw ? '左' : '上') + 'に貼る（' + CLIP.n + ' 件）', () => paste(el, 'before'), '', cutSelf);
+        item('📋 この' + (rw ? '右' : '下') + 'に貼る（' + CLIP.n + ' 件）', () => paste(el, 'after'), '', cutSelf);
+        if (el.dataset.type === 'section') item('📋 この中に貼る（' + CLIP.n + ' 件）', () => paste(el, 'inside'), '', cutSelf);
+      }
+      hr();
+    }
+    item('▦ ひとまとめにする…', openGroup, '', !sameParent());
+    item('✂ カット', () => doClip('cut'));
+    item('⧉ コピー', () => doClip('copy'));
+    item('外す' + (sel.length > 1 ? '（' + sel.length + ' 件）' : ''), () => openDel(sel.slice()), 'del');
+    hr();
+    item('選ぶのをやめる', clearSel);
+    document.body.appendChild(menu);
+    const r = menu.getBoundingClientRect();
+    menu.style.left = Math.min(x, window.innerWidth - r.width - 8) + 'px';
+    menu.style.top = Math.min(y, window.innerHeight - r.height - 8) + 'px';
+  }
+
+  // ── カードを選ぶモーダル（長い一覧を想定：語句・種類で絞り，スクロールして選ぶ）──
+  const CARDS = {{ all_widgets|tojson }};
+  const byId = {}; CARDS.forEach(c => { byId[c.id] = c; });
+  const dCards = document.getElementById('dlg-cards');
+  let cpTarget = null, cpKind = '';
+  function cardLabel(btn, id) {
+    const c = byId[id];
+    btn.textContent = '';
+    if (!c) { btn.textContent = '（選ぶ）'; return; }
+    btn.textContent = (c.icon ? c.icon + ' ' : '') + (c.title || c.name);
+    const sm = document.createElement('small'); sm.textContent = c.kind_label + (c.is_active ? '' : '・出さない') + '　（押すと選び直せます）';
+    btn.appendChild(sm);
+  }
+  function cpRender() {
+    const qv = document.getElementById('cp-q').value.trim().toLowerCase();
+    const un = document.getElementById('cp-unplaced').checked;
+    const cur = cpTarget ? cpTarget.form.widget_id.value : '';
+    const list = document.getElementById('cp-list'); list.innerHTML = '';
+    let n = 0, last = null;
+    CARDS.forEach(c => {
+      if (cpKind && c.kind_label !== cpKind) return;
+      if (un && c.placed) return;
+      if (qv && ![c.title, c.name, c.description, c.kind_label].join(' ').toLowerCase().includes(qv)) return;
+      if (!cpKind && c.kind_label !== last) {
+        const g = document.createElement('div'); g.className = 'cp-group'; g.textContent = c.kind_label; list.appendChild(g); last = c.kind_label;
+      }
+      const it = document.createElement('div'); it.className = 'cp-item' + (c.is_active ? '' : ' off') + (String(c.id) === String(cur) ? ' cur' : '');
+      it.tabIndex = 0;
+      const ic = document.createElement('div'); ic.className = 'ic'; ic.textContent = c.icon || '🃏';
+      const tt = document.createElement('div'); tt.className = 'tt'; tt.textContent = c.title || c.name;
+      const mt = document.createElement('div'); mt.className = 'mt';
+      const b = document.createElement('b'); b.textContent = c.kind_label; mt.appendChild(b);
+      mt.appendChild(document.createElement('br'));
+      mt.appendChild(document.createTextNode((c.placed ? c.placed + ' か所に置いています' : 'まだ置いていません') + (c.is_active ? '' : '・出さない')));
+      const ds = document.createElement('div'); ds.className = 'ds'; ds.textContent = c.description || (c.name !== c.title ? c.name : '');
+      it.append(ic, tt, mt, ds);
+      const choose = () => { cpTarget.form.widget_id.value = c.id; cardLabel(cpTarget, c.id); dCards.close(); };
+      it.addEventListener('click', choose);
+      it.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); choose(); } });
+      list.appendChild(it); n++;
+    });
+    if (!n) { const p = document.createElement('div'); p.className = 'note'; p.style.padding = '12px'; p.textContent = '当てはまるカードはありません．'; list.appendChild(p); }
+    document.getElementById('cp-count').textContent = n + ' 枚（全 ' + CARDS.length + ' 枚）';
+  }
+  (function () {
+    const box = document.getElementById('cp-kinds');
+    const kinds = ['', ...Array.from(new Set(CARDS.map(c => c.kind_label)))];
+    kinds.forEach(k => {
+      const b = document.createElement('button'); b.type = 'button'; b.textContent = k || 'すべて'; if (!k) b.classList.add('on');
+      b.addEventListener('click', () => { cpKind = k; box.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); cpRender(); });
+      box.appendChild(b);
+    });
+  })();
+  document.getElementById('cp-q').addEventListener('input', cpRender);
+  document.getElementById('cp-unplaced').addEventListener('change', cpRender);
+  document.getElementById('cp-q').addEventListener('keydown', e => {
+    if (e.key === 'Enter') { e.preventDefault(); const f = document.querySelector('#cp-list .cp-item'); f && f.click(); }
+    if (e.key === 'ArrowDown') { e.preventDefault(); const f = document.querySelector('#cp-list .cp-item'); f && f.focus(); }
+  });
+  document.getElementById('cp-list').addEventListener('keydown', e => {
+    const a = document.activeElement; if (!a || !a.classList.contains('cp-item')) return;
+    const items = Array.from(document.querySelectorAll('#cp-list .cp-item')); const i = items.indexOf(a);
+    if (e.key === 'ArrowDown' && items[i + 1]) { e.preventDefault(); items[i + 1].focus(); }
+    if (e.key === 'ArrowUp') { e.preventDefault(); (items[i - 1] || document.getElementById('cp-q')).focus(); }
+  });
+  document.querySelectorAll('.card-pick').forEach(btn => btn.addEventListener('click', () => {
+    cpTarget = btn;
+    document.getElementById('cp-q').value = '';
+    cpRender(); dCards.showModal(); document.getElementById('cp-q').focus();
+  }));
+
+  // ── 寄せの選択肢は向きで変わる ──
+  const ALIGNS = {{ aligns|tojson }};
+  function syncAlign(f) {
+    const cur = f.align.value, d = f.direction.value;
+    f.align.innerHTML = '';
+    ['start', 'end', 'center', 'between'].forEach(k => { const o = document.createElement('option'); o.value = k; o.textContent = ALIGNS[d][k]; f.align.appendChild(o); });
+    f.align.value = ALIGNS[d][cur] ? cur : 'start';
+  }
+  document.querySelectorAll('dialog select[name=direction]').forEach(sel => sel.addEventListener('change', () => syncAlign(sel.form)));
+
+  // ── ひとまとめにする（選んだものが同じ区画＝同じ行・列に入っているときだけ）──
+  function sameParent() { return sel.length > 0 && sel.every(el => el.dataset.parent === sel[0].dataset.parent); }
+  const dGrp = document.getElementById('dlg-group'), fGrp = dGrp.querySelector('form');
+  function openGroup() {
+    if (!sameParent()) { alert('ひとまとめにできるのは，同じ区画（同じ行・同じ列）に入っているものだけです'); return; }
+    fGrp.reset();
+    fGrp.ids.value = sel.map(el => el.dataset.id).join(',');
+    const pdir = sel[0].dataset.pdir;
+    fGrp.direction.value = pdir === 'row' ? 'col' : 'row';      // ふつうは向きを変えるためにまとめるので，逆向きを先に出す
+    syncAlign(fGrp);
+    document.getElementById('grp-msg').textContent = sel.length + ' 件（' + sel.slice(0, 4).map(name).join('，') + (sel.length > 4 ? '…' : '') +
+      '）を1つの区画にまとめます．いまは' + (pdir === 'row' ? '横並び' : '縦並び') + 'の中にあります．';
+    dGrp.showModal();
+  }
+
+  // ── カット・コピー ──
+  function doClip(mode) {
+    const f = document.getElementById('clip-form');
+    f.mode.value = mode; f.ids.value = sel.map(el => el.dataset.id).join(','); f.submit();
+  }
+
+  // ── モーダル ──
+  document.querySelectorAll('dialog [data-close]').forEach(b => b.addEventListener('click', () => b.closest('dialog').close()));
+
+  const dAdd = document.getElementById('dlg-add'), fAdd = dAdd.querySelector('form');
+  let addCtx = null;
+  function colsOf(grid) { return parseInt(grid.dataset.cols) || 4; }
+  // 横に置くとき，基準の行（同じ高さに並んでいるもの）の幅の合計に足すと列数を超えるか
+  function checkGrow() {
+    const g = document.getElementById('add-grow'), ck = document.getElementById('grow-ck');
+    fAdd.grow_cols.value = '';
+    g.style.display = 'none';
+    if (!addCtx || !addCtx.grid) return;
+    const cols = colsOf(addCtx.grid);
+    document.getElementById('add-cols-note').textContent = addCtx.grid.classList.contains('dir-row') ? 'この置き場は横並び ' + cols + ' 列です' : '';
+    if (!(addCtx.side === 'l' || addCtx.side === 'r')) return;
+    const t = fAdd.querySelector('input[name=item_type]:checked');
+    if (!t) return;
+    const add = t.value === 'clip' ? CLIP.spans : (parseInt(fAdd.span.value) || 1);
+    const top = addCtx.el.offsetTop;
+    let row = 0;
+    Array.from(addCtx.grid.children).forEach(c => {
+      if (c.classList.contains('ed') && Math.abs(c.offsetTop - top) < 4 && !(t.value === 'clip' && CLIP.mode === 'cut' && CLIP.ids.includes(parseInt(c.dataset.id))))
+        row += Math.min(parseInt(c.dataset.span) || 1, cols);
+    });
+    if (row + add <= cols) return;
+    const want = row + add;
+    document.getElementById('grow-txt').textContent =
+      'この行は ' + row + ' 列ぶん使っていて，足すと ' + want + ' 列になり，' + cols + ' 列からあふれます．' +
+      '置き場の列数を ' + cols + ' から ' + want + ' に増やし，1行に並べる（外すと次の行に回ります）';
+    ck.checked = true; fAdd.grow_cols.value = want; ck.dataset.want = want;
+    g.style.display = 'block';
+  }
+  document.getElementById('grow-ck').addEventListener('change', e => { fAdd.grow_cols.value = e.target.checked ? e.target.dataset.want : ''; });
+  fAdd.span.addEventListener('input', checkGrow);
+  function syncAdd() {
+    const t = fAdd.querySelector('input[name=item_type]:checked');
+    const v = t ? t.value : '';
+    fAdd.querySelector('.add-widget').style.display = v === 'widget' ? '' : 'none';
+    fAdd.querySelector('.add-section').style.display = v === 'section' ? '' : 'none';
+    fAdd.querySelector('.add-text').style.display = v === 'text' ? '' : 'none';
+    if (v === 'text') preview(fAdd.body_md, true);
+    const ac = fAdd.querySelector('.add-clip'); if (ac) ac.style.display = v === 'clip' ? '' : 'none';
+    fAdd.querySelector('.add-span').style.display = (v === 'clip' || !(addCtx && addCtx.intoRow)) ? 'none' : '';
+    checkGrow();
+  }
+  fAdd.querySelectorAll('input[name=item_type]').forEach(r => r.addEventListener('change', syncAdd));
+  function openAdd(el, where, side) {
+    fAdd.reset();
+    fAdd.widget_id.value = ''; cardLabel(fAdd.querySelector('.card-pick'), null);
+    fAdd.anchor_id.value = el ? el.dataset.id : '';
+    fAdd.where.value = where;
+    const grid = where === 'inside' ? el.querySelector(':scope > .dgrid') : (el ? el.parentElement : dash);
+    addCtx = {el: el, where: where, side: side, grid: grid};
+    const topLevel = where === 'top' || (where !== 'inside' && el && !el.dataset.parent);
+    const cardR = fAdd.querySelector('input[value=widget]'), secR = fAdd.querySelector('input[value=section]');
+    const clipR = fAdd.querySelector('input[value=clip]');
+    cardR.disabled = false; document.getElementById('add-card-l').classList.remove('dis');   // いちばん外側にもカードを置ける（2026-12-19）
+    let clipOk = false;
+    if (clipR) {
+      const inner = el ? [el, ...el.querySelectorAll('.ed')].map(x => parseInt(x.dataset.id)) : [];
+      const intoCut = CLIP.mode === 'cut' && el && (where === 'inside' ? inner : [parseInt(el.dataset.id)]).some(i => CLIP.ids.includes(i));
+      clipOk = !intoCut;
+      clipR.disabled = !clipOk; document.getElementById('add-clip-l').classList.toggle('dis', !clipOk);
+    }
+    (clipOk ? clipR : cardR).checked = true;
+    const sideTxt = {l: 'の左（前）', r: 'の右（後）', t: 'の上（前）', b: 'の下（後）'}[side] || (where === 'before' ? 'の前' : where === 'after' ? 'の後' : '');
+    document.getElementById('add-where').textContent =
+      where === 'top' ? 'いちばん外側に区画を作ります' :
+      where === 'inside' ? name(el) + ' の中のいちばん後に置きます' :
+      name(el) + sideTxt + 'に置きます';
+    // 幅の既定：左右は横に並べるので基準と同じ幅，上下は置き場いっぱい，中は1列
+    const cols = grid ? colsOf(grid) : 4;
+    const intoRow = (grid && grid.classList.contains('dir-row'));
+    addCtx.intoRow = intoRow;
+    let sp = 1;
+    if (side === 'l' || side === 'r') sp = parseInt(el.dataset.span) || 1;
+    fAdd.span.value = String(sp);
+    fAdd.direction.value = 'row'; fAdd.align.value = 'start'; syncAlign(fAdd);
+    syncAdd(); dAdd.showModal();
+  }
+  fAdd.addEventListener('submit', e => {
+    const t = fAdd.querySelector('input[name=item_type]:checked').value;
+    if (t === 'widget' && !fAdd.widget_id.value) { e.preventDefault(); alert('置くカードを選んでください'); }
+    if (t === 'text' && !fAdd.body_md.value.trim()) { e.preventDefault(); alert('テキストを入れてください'); }
+  });
+  function paste(el, where) {
+    const rw = el.dataset.pdir === 'row';
+    openAdd(el, where, where === 'before' ? (rw ? 'l' : 't') : where === 'after' ? (rw ? 'r' : 'b') : null);
+  }
+  document.querySelectorAll('.ed-inside').forEach(b => b.addEventListener('click', e => {
+    e.stopPropagation(); openAdd(document.getElementById('d-' + b.dataset.anchor), 'inside');
+  }));
+  const first = document.querySelector('.ed-first');
+  first && first.addEventListener('click', () => openAdd(null, 'top'));
+
+  const dEdit = document.getElementById('dlg-edit'), fEdit = dEdit.querySelector('form');
+  function openEdit(el) {
+    fEdit.reset();
+    const isSec = el.dataset.type === 'section';
+    fEdit.action = BASE + 'dashboard/item/' + el.dataset.id + '/edit';
+    document.getElementById('edit-hd').textContent = '✎ ' + (isSec ? '区画 ' + name(el) : el.dataset.type === 'text' ? 'テキスト' : 'カード ' + name(el)) + ' を直す';
+    const isText = el.dataset.type === 'text';
+    fEdit.querySelector('.edit-widget').style.display = (isSec || isText) ? 'none' : '';
+    fEdit.querySelector('.edit-section').style.display = isSec ? '' : 'none';
+    fEdit.querySelector('.edit-text').style.display = isText ? '' : 'none';
+    fEdit.querySelector('.edit-cols').style.display = isSec ? '' : 'none';
+    fEdit.span.value = el.dataset.span; fEdit.is_active.value = el.dataset.active;
+    fEdit.priority.value = el.dataset.pr; fEdit.parent_id.value = el.dataset.parent || '';
+    const inner = new Set([el.dataset.id, ...Array.from(el.querySelectorAll('.ed-sec')).map(x => x.dataset.id)]);
+    Array.from(fEdit.parent_id.options).forEach(o => { o.disabled = inner.has(o.value) || false; });
+    if (isText) { fEdit.body_md.value = el.dataset.body; fEdit.font_pt.value = el.dataset.pt || ''; preview(fEdit.body_md, true); }
+    fEdit.querySelector('input[name=span]').closest('label').style.display = el.dataset.pdir === 'row' ? '' : 'none';
+    if (isSec) {
+      fEdit.title.value = el.dataset.title;
+      fEdit.cols.value = el.dataset.cols;
+      fEdit.direction.value = el.dataset.dir; syncAlign(fEdit); fEdit.align.value = el.dataset.align;
+      fEdit.use_color.checked = !!(el.dataset.cf || el.dataset.ct);
+      if (el.dataset.cf) fEdit.color_from.value = el.dataset.cf;
+      if (el.dataset.ct) fEdit.color_to.value = el.dataset.ct;
+    } else {
+      fEdit.widget_id.value = el.dataset.wid; cardLabel(fEdit.querySelector('.card-pick'), el.dataset.wid);
+      document.getElementById('edit-ledger').href = LEDGER + '?edit=' + el.dataset.wid + '#w-' + el.dataset.wid;
+    }
+    dEdit.showModal();
+  }
+
+  const dDel = document.getElementById('dlg-del'), fDel = dDel.querySelector('form');
+  function openDel(els) {
+    const m = document.getElementById('del-msg'); m.innerHTML = '';
+    const p = document.createElement('p');
+    let inner = 0;
+    els.forEach(el => { inner += el.querySelectorAll('.ed').length; });
+    if (els.length === 1) {
+      const el = els[0];
+      fDel.action = BASE + 'dashboard/item/' + el.dataset.id + '/remove';
+      p.textContent = ({section: '区画 ', text: '', widget: 'カード '}[el.dataset.type] || '') + name(el) + ' をダッシュボードから外します．';
+    } else {
+      fDel.action = REMOVE_MANY;
+      p.textContent = els.length + ' 件（' + els.slice(0, 4).map(name).join('，') + (els.length > 4 ? '…' : '') + '）をダッシュボードから外します．';
+    }
+    fDel.ids.value = els.map(el => el.dataset.id).join(',');
+    m.appendChild(p);
+    if (inner) { const w = document.createElement('div'); w.className = 'warn';
+      w.textContent = '区画の中にある ' + inner + ' 件も一緒に外れます．中身を残したいときは，先にカットして別の場所に貼ってください．';
+      m.appendChild(w); }
+    const n = document.createElement('p'); n.className = 'note'; n.textContent = 'カード台帳のカードは残ります．';
+    m.appendChild(n);
+    dDel.showModal();
+  }
+
+  // テキスト区画はダブルクリックで直す
+  dash && dash.addEventListener('dblclick', e => {
+    const el = e.target.closest('.ed-text');
+    if (el && !e.target.closest('a')) { e.preventDefault(); sel = [el]; render(); openEdit(el); }
+  });
+  // 色の道具：選んだ文字を <span style="…"> で囲む／太字／色を外す
+  // 選んだ文字を open … close で囲む．何行かにまたがるときは1行ずつ囲み，行頭の MD の印（# - * > 1.）は外に残す
+  const MARK_RE = /^(\s*(?:#{1,6}\s+|[-*+]\s+|\d+\.\s+|>\s*)*)(.*)$/;
+  // span の種類（大きさ・文字の色・背景・白抜き）．同じ種類の飾りは重ねずに付け直す
+  function kindOf(style) {
+    const c = /(^|;)\s*color\s*:/.test(style), g = /background-color\s*:/.test(style), f = /font-size\s*:/.test(style);
+    if (f && !c && !g) return 'size';
+    if (c && g && !f) return 'inv';
+    if (c && !g && !f) return 'color';
+    if (g && !c && !f) return 'bg';
+    return 'mix';
+  }
+  const OPEN_SPAN = /^<span style="([^"]*)">/, CLOSE_SPAN = '</span>';
+  function balanced(t) { return (t.match(/<span\b/g) || []).length === (t.match(/<\/span>/g) || []).length; }
+  // 文字列の外側を包んでいる span のうち，peel の種類のものを外す
+  function peelInside(t, peel) {
+    const m = t.match(OPEN_SPAN);
+    if (!m || !t.endsWith(CLOSE_SPAN)) return t;
+    const inner = t.slice(m[0].length, t.length - CLOSE_SPAN.length);
+    if (!balanced(inner)) return t;
+    const k = kindOf(m[1]);
+    if (peel.includes(k)) return peelInside(inner, peel);                       // 同じ種類は外す
+    if (k === 'size' && !peel.includes('size')) return m[0] + peelInside(inner, peel) + CLOSE_SPAN;   // 大きさの内側も見る
+    return t;
+  }
+  // 色・背景・白抜きは，字の大きさの span の内側に付ける（外に付けると地が小さい字の高さしか塗られない）
+  function wrapInner(t, open, close, intoSize) {
+    if (!intoSize) return open + t + close;
+    let pre = '', suf = '';
+    for (;;) {
+      const m = t.match(OPEN_SPAN);
+      if (!m || !t.endsWith(CLOSE_SPAN) || kindOf(m[1]) !== 'size') break;
+      const inner = t.slice(m[0].length, t.length - CLOSE_SPAN.length);
+      if (!balanced(inner)) break;
+      pre += m[0]; suf = CLOSE_SPAN + suf; t = inner;
+    }
+    return pre + open + t + close + suf;
+  }
+  function wrapSel(ta, open, close, peel) {
+    peel = peel || [];
+    const intoSize = !peel.includes('size');
+    let a = ta.selectionStart, b = ta.selectionEnd;
+    let v = ta.value;
+    if (a === b) {                       // 選んでいなければ，カーソルのある行（行頭の MD の印は除く）に付ける
+      const s0 = v.lastIndexOf('\n', a - 1) + 1;
+      let s1 = v.indexOf('\n', a); if (s1 < 0) s1 = v.length;
+      const line = v.slice(s0, s1);
+      if (!line.trim() || OPEN_RE.test(line) || CLOSE_RE.test(line)) { alert('付けたい文字を選ぶか，その行にカーソルを置いてください'); return; }
+      a = s0 + line.match(MARK_RE)[1].length; b = s1;
+    }
+    // 選んだところのすぐ外側に同じ種類の span があれば，それも外して付け直す
+    for (;;) {
+      const before = v.slice(0, a), after = v.slice(b);
+      const m = before.match(/<span style="([^"]*)">$/);
+      if (!m || !after.startsWith(CLOSE_SPAN) || !peel.includes(kindOf(m[1]))) break;
+      v = before.slice(0, before.length - m[0].length) + v.slice(a, b) + after.slice(CLOSE_SPAN.length);
+      a -= m[0].length; b -= m[0].length;
+    }
+    const part = v.slice(a, b);
+    let out;
+    if (part.indexOf('\n') < 0) {
+      out = wrapInner(peelInside(part, peel), open, close, intoSize);
+    } else {
+      out = part.split('\n').map(l => {
+        if (!l.trim() || OPEN_RE.test(l) || CLOSE_RE.test(l)) return l;
+        const m = l.match(MARK_RE);
+        return m[2].trim() ? m[1] + wrapInner(peelInside(m[2], peel), open, close, intoSize) : l;
+      }).join('\n');
+    }
+    ta.value = v.slice(0, a) + out + v.slice(b);
+    ta.focus(); ta.setSelectionRange(a, a + out.length);
+  }
+  function plainSel(ta) {
+    const a = ta.selectionStart, b = ta.selectionEnd, v = ta.value;
+    if (a === b) { alert('色・大きさを外すところを先に選んでください'); return; }
+    // 選んだところが span の中身だけでも外せるよう，すぐ外側のタグまで広げる
+    let s0 = a, s1 = b;
+    const before = v.slice(0, a), after = v.slice(b);
+    const mo = before.match(/<span style="[^"]*">$/); if (mo) s0 = a - mo[0].length;
+    const mc = after.match(/^<\/span>/); if (mc) s1 = b + mc[0].length;
+    const mid = v.slice(s0, s1).replace(/<span style="[^"]*">/g, '').replace(/<\/span>/g, '');
+    ta.value = v.slice(0, s0) + mid + v.slice(s1);
+    ta.focus(); ta.setSelectionRange(s0, s0 + mid.length);
+  }
+  // 寄せ：選んだ行（行の頭から末まで広げる）を <div style="text-align:…"> と </div> の行で囲む．左寄せは囲みを外す
+  const OPEN_RE = /^[ \t]*<div style="text-align:(left|center|right|justify)">[ \t]*$/;
+  const CLOSE_RE = /^[ \t]*<\/div>[ \t]*$/;
+  function alignSel(ta, val) {
+    const v = ta.value;
+    let a = ta.selectionStart, b = ta.selectionEnd;
+    let s0 = v.lastIndexOf('\n', a - 1) + 1;
+    let s1 = v.indexOf('\n', b > a && v[b - 1] === '\n' ? b - 1 : b); if (s1 < 0) s1 = v.length;
+    let lines = v.slice(s0, s1).split('\n');
+    // すぐ外側が寄せの囲みなら，それも含めて付け直す
+    const prevStart = s0 > 0 ? v.lastIndexOf('\n', s0 - 2) + 1 : -1;
+    const nextEnd = s1 < v.length ? (v.indexOf('\n', s1 + 1) < 0 ? v.length : v.indexOf('\n', s1 + 1)) : -1;
+    if (prevStart >= 0 && nextEnd >= 0 && OPEN_RE.test(v.slice(prevStart, s0 - 1)) && CLOSE_RE.test(v.slice(s1 + 1, nextEnd))) {
+      s0 = prevStart; s1 = nextEnd;
+    }
+    lines = v.slice(s0, s1).split('\n').filter(l => !OPEN_RE.test(l) && !CLOSE_RE.test(l));
+    let mid = lines.join('\n');
+    if (val !== 'left') mid = '<div style="text-align:' + val + '">\n' + mid + '\n</div>';
+    ta.value = v.slice(0, s0) + mid + v.slice(s1);
+    ta.focus(); ta.setSelectionRange(s0, s0 + mid.length);
+  }
+  document.querySelectorAll('.mdbar').forEach(bar => {
+    const ta = bar.closest('.add-text, .edit-text').querySelector('textarea');
+    // pt の欄で Enter を押したら，保存せずに大きさを付ける
+    const sz = bar.querySelector('[data-pick=size]');
+    sz && sz.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); bar.querySelector('[data-apply=size]').click(); } });
+    bar.addEventListener('mousedown', e => { if (e.target.closest('button')) e.preventDefault(); });   // 選んだ範囲を保つ
+    bar.addEventListener('click', e => {
+      const b = e.target.closest('button'); if (!b) return;
+      if (b.dataset.color) wrapSel(ta, '<span style="color:' + b.dataset.color + '">', '</span>', ['color']);
+      else if (b.dataset.bg) wrapSel(ta, '<span style="background-color:' + b.dataset.bg + '">', '</span>', ['bg']);
+      else if (b.dataset.invBg) wrapSel(ta, '<span style="color:' + b.dataset.invFg + '; background-color:' + b.dataset.invBg + '">', '</span>', ['color', 'bg', 'inv']);
+      else if (b.dataset.apply === 'color') wrapSel(ta, '<span style="color:' + bar.querySelector('[data-pick=color]').value + '">', '</span>', ['color']);
+      else if (b.dataset.size) wrapSel(ta, '<span style="font-size:' + b.dataset.size + 'pt">', '</span>', ['size']);
+      else if (b.dataset.apply === 'size') {
+        const pt = parseFloat(bar.querySelector('[data-pick=size]').value);
+        if (!(pt >= 4 && pt <= 200)) { alert('字の大きさは 4〜200 pt で入れてください'); return; }
+        wrapSel(ta, '<span style="font-size:' + (Math.round(pt * 10) / 10) + 'pt">', '</span>', ['size']);
+      }
+      else if (b.dataset.md === 'bold') wrapSel(ta, '**', '**');
+      else if (b.dataset.md === 'plain') plainSel(ta);
+      else if (b.dataset.align) alignSel(ta, b.dataset.align);
+      preview(ta);
+    });
+  });
+
+  // 見え方（保存前）：ダッシュボードと同じ描き方をサーバに頼む
+  const PREVIEW = {{ url_for('kitare_management.dash_text_preview')|tojson }};
+  const pvTimer = new WeakMap();
+  function preview(ta, now) {
+    const box = ta.closest('.add-text, .edit-text');
+    const pv = box.querySelector('.pv'), pt = box.querySelector('input[name=font_pt]');
+    clearTimeout(pvTimer.get(ta));
+    pvTimer.set(ta, setTimeout(() => {
+      const fd = new FormData(); fd.append('body_md', ta.value); fd.append('font_pt', pt ? pt.value : '');
+      fetch(PREVIEW, {method: 'POST', body: fd, credentials: 'same-origin'}).then(r => r.json()).then(j => {
+        if (!j.ok) return;
+        pv.querySelector('.md').innerHTML = j.html || '<span style="color:#9ca3af">（まだ何もありません）</span>';
+        pv.style.fontSize = j.font_pt ? j.font_pt + 'pt' : '';
+      }).catch(() => {});
+    }, now ? 0 : 250));
+  }
+  document.querySelectorAll('.add-text, .edit-text').forEach(box => {
+    const ta = box.querySelector('textarea');
+    ta.addEventListener('input', () => preview(ta));
+    const pt = box.querySelector('input[name=font_pt]');
+    pt && pt.addEventListener('input', () => preview(ta));
+  });
+
+  // 保存のあと，直したものを選んだ状態に戻す
+  const back = {{ (sel or 0)|tojson }};
+  if (back) { const el = document.getElementById('d-' + back); if (el) { sel = [el]; render(); el.scrollIntoView({block: 'center'}); } }
+})();
+</script>
+
+{% else %}
+{% if not tree %}
+  <div class="werr">ダッシュボードに置かれたカードがありません．</div>
+{% endif %}
+<div class="dgrid dash-root dir-col al-start">{% for n in tree %}{{ W.node(n) }}{% endfor %}</div>
+{% endif %}
+{{ W.widget_js() }}
+{% endblock %}

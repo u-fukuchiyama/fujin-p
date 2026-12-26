@@ -1,0 +1,70 @@
+{#
+  This file is part of FUJIN-P.
+  SPDX-FileCopyrightText: 2024-2026 Toyoaki Nishida
+  SPDX-License-Identifier: AGPL-3.0-or-later
+  Source: https://github.com/u-fukuchiyama/fujin-p
+#}
+{% set tab = 'legacy' %}
+{% extends 'kitare_management/_base.html' %}
+{% block title %}レガシー台帳 - キターレ_管理運営{% endblock %}
+{% block body %}
+{% macro fields(e, categories, audiences) %}
+<div class="grid">
+  <div style="grid-column:span 2"><label>題名<input type="text" name="title" value="{{ e.title if e else '' }}" required></label></div>
+  <div><label>年度<input type="number" name="fiscal_year" value="{{ e.fiscal_year if e else '' }}"></label></div>
+  <div><label>分類<select name="category"><option value=""></option>
+    {% for c in categories %}<option value="{{ c }}" {{ 'selected' if e and e.category==c }}>{{ c }}</option>{% endfor %}</select></label></div>
+  <div><label>公開範囲<select name="audience">
+    {% for k, v in audiences.items() %}<option value="{{ k }}" {{ 'selected' if e and e.audience==k }}>{{ v }}</option>{% endfor %}</select></label></div>
+  <div><label>優先順位数<input type="number" step="0.01" name="priority" value="{{ e.priority if e else '100.00' }}"></label></div>
+</div>
+<div class="grid" style="margin-top:8px">
+  <div style="grid-column:span 2"><label>置き場所（URL）<input type="url" name="url" value="{{ e.url if e else '' }}"></label></div>
+  <div style="grid-column:span 2"><label>メモ<input type="text" name="note" value="{{ e.note if e else '' }}"></label></div>
+</div>
+{% endmacro %}
+<h2>レガシー台帳</h2>
+<p class="muted" style="margin-bottom:12px">キターレの古い文書類（規程・年報・会議資料・協定など）の置き場所を一覧にします．文書そのものは Drive・文書アーカイブ・旧ホームページなどに置いたまま，ここには目録だけを持ちます．並び順は優先順位数（小さい順）です．</p>
+<form method="get" style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin-bottom:14px">
+  <div><label for="cat">分類</label><select id="cat" name="cat"><option value="">すべて</option>
+    {% for c in categories %}<option value="{{ c }}" {{ 'selected' if c==cat }}>{{ c }}</option>{% endfor %}</select></div>
+  <div style="min-width:240px"><label for="q">語句</label><input id="q" type="text" name="q" value="{{ word }}"></div>
+  <button class="btn light" type="submit">探す</button>
+</form>
+{% if items %}
+<table class="t">
+  <thead><tr><th class="num">順</th><th>年度</th><th>分類</th><th>題名</th><th>公開範囲</th>{% if role in ('admin','editor') %}<th></th>{% endif %}</tr></thead>
+  <tbody>
+  {% for r in items %}
+  {% if role in ('admin','editor') and edit_id == r.id %}
+    <tr><td colspan="6">
+      <form method="post" action="{{ url_for('kitare_management.legacy_save') }}">
+        <input type="hidden" name="id" value="{{ r.id }}">
+        {{ fields(r, categories, audiences) }}
+        <div style="margin-top:8px;display:flex;gap:8px"><button class="btn" type="submit">保存</button>
+          <a class="btn back" href="{{ url_for('kitare_management.legacy') }}">やめる</a></div>
+      </form>
+    </td></tr>
+  {% else %}
+    <tr><td class="num">{{ r.priority }}</td><td>{{ r.fiscal_year }}</td><td>{{ r.category }}</td>
+      <td>{% if r.url %}<a href="{{ r.url }}" target="_blank" rel="noopener">{{ r.title }}</a>{% else %}{{ r.title }}{% endif %}
+        {% if r.note %}<div class="muted">{{ r.note }}</div>{% endif %}</td>
+      <td>{% if r.audience=='business' %}<span class="badge biz">{{ r.audience_label }}</span>{% else %}{{ r.audience_label }}{% endif %}</td>
+      {% if role in ('admin','editor') %}<td style="white-space:nowrap">
+        <a class="btn light" href="{{ url_for('kitare_management.legacy', edit=r.id, cat=cat, q=word) }}">直す</a>
+        <form class="inline" method="post" action="{{ url_for('kitare_management.legacy_delete', lid=r.id) }}" onsubmit="return confirm('この行を削除します．');"><button class="btn danger" type="submit">削除</button></form>
+      </td>{% endif %}</tr>
+  {% endif %}
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}<p class="muted">該当するものはありません．</p>{% endif %}
+
+{% if role in ('admin','editor') %}
+<h3 style="margin-top:20px">＋ 文書を足す</h3>
+<form method="post" action="{{ url_for('kitare_management.legacy_save') }}">
+  {{ fields(None, categories, audiences) }}
+  <div style="margin-top:8px"><button class="btn" type="submit">足す</button></div>
+</form>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,131 @@
+{#
+  This file is part of FUJIN-P.
+  SPDX-FileCopyrightText: 2024-2026 Toyoaki Nishida
+  SPDX-License-Identifier: AGPL-3.0-or-later
+  Source: https://github.com/u-fukuchiyama/fujin-p
+#}
+{# アクティビティ台帳のとりまとめ（2026-12-20）：アクティビティと XX年度～YY年度で絞り，各回の代表だけを
+   アクティビティごとに年度・回の順に並べる（「すべて」のときはアクティビティの題名を見出しに出す．2026-12-22）．代表を選ぶと，その回（YY年度の第XX回）の記録だけを通し読みで出す #}
+{% extends 'kitare_management/_base.html' %}
+{% block title %}アクティビティ台帳（とりまとめ） - キターレ_管理運営{% endblock %}
+{% block head %}
+<style>
+.fl-filter { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
+.fl-filter select { width: auto; min-width: 16rem; }
+.fl-filter input.fy { width: 6.5rem; text-align: right; }
+.fl-filter .sep { color: #6b7280; font-size: .86rem; }
+.sm-cols { display: grid; grid-template-columns: minmax(16rem, 26rem) 1fr; gap: 12px;
+           height: calc(100vh - 330px); min-height: 420px; }
+.sm-pane { overflow: auto; background: #fff; border: 1px solid #e5e7eb; border-radius: 6px; }
+.sm-pane.body { background: #fafbfc; padding: 0 10px; }
+.sm-fy { position: sticky; top: 0; background: #f8fafc; font-size: .78rem; font-weight: 700; padding: 3px 10px;
+         border-bottom: 1px solid #e5e7eb; color: #3b2f66; }
+.sm-act + .sm-act { margin-top: 14px; }
+.sm-title { position: sticky; top: 0; z-index: 2; display: flex; justify-content: space-between; align-items: baseline; gap: 8px;
+            background: #3b2f66; color: #fff; padding: 8px 10px; font-size: 1.08rem; font-weight: 700; line-height: 1.35; }
+.sm-title a { color: #fff; text-decoration: none; }
+.sm-title a:hover { text-decoration: underline; }
+.sm-title .cnt { font-size: .76rem; font-weight: 400; color: #ddd6fe; white-space: nowrap; }
+.sm-act.titled .sm-fy { position: static; }
+.sm-act.titled .sm-r.active { background: #e4defa; color: #1f2937; box-shadow: inset 4px 0 0 #7c3aed; }
+.sm-act.titled .sm-r.active .dt { color: #6b7280; }
+.sm-r { display: grid; grid-template-columns: 3.6rem 1fr; gap: 2px 8px; padding: 6px 10px; text-decoration: none;
+        color: #1f2937; border-bottom: 1px solid #f1f3f5; font-size: .88rem; }
+.sm-r:hover { background: #f1f5ff; }
+.sm-r.active { background: #3b2f66; color: #fff; }
+.sm-r .no { font-weight: 700; white-space: nowrap; }
+.sm-r .dt { color: #6b7280; font-size: .78rem; font-variant-numeric: tabular-nums; }
+.sm-r .nt { grid-column: 2; }
+.sm-head { position: sticky; top: 0; z-index: 2; background: #e9e5f5; border-radius: 4px; font-size: .85rem;
+           font-weight: 700; padding: 6px 10px; margin: 8px 0; color: #3b2f66; display: flex; justify-content: space-between; gap: 8px; }
+.mt { margin-bottom: 18px; }
+.mhead { background: #fff; border: 1px solid #e5e7eb; border-radius: 6px; padding: 8px 12px; margin-bottom: 6px; }
+.mhead.rep { border-color: #a78bfa; box-shadow: 0 0 0 2px #ede9fe; }
+.mhead .t { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.mbody { background: #fff; border: 1px solid #e5e7eb; border-radius: 6px; padding: 12px 16px; }
+.rep-mark { color: #7c3aed; font-weight: 700; font-size: .8rem; }
+.act-about { border: 1px solid #d8d2ea; background: #faf9fd; border-radius: 6px; padding: 8px 10px; margin: 0 0 10px; font-size: .9rem; }
+.act-about .act-id { font-size: .8rem; color: #555; word-break: break-all; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.act-about .act-about-body { margin-top: 6px; }
+.act-about .act-back { margin-top: 6px; font-size: .85rem; color: #444; }
+.sm-note { font-size: .8rem; color: #6b7280; padding: 8px 10px; }
+@media (max-width: 800px) { .sm-cols { grid-template-columns: 1fr; height: auto; } .sm-pane { max-height: 50vh; } }
+</style>
+{% endblock %}
+{% block body %}
+<h2>アクティビティ台帳</h2>
+{% set sub = 'summary' %}{% include 'kitare_management/_act_tabs.html' %}
+
+<form class="fl-filter" method="get" id="sm-filter">
+  <label for="sm-b" style="margin:0">アクティビティ</label>
+  <select name="b" id="sm-b" onchange="this.form.submit()">
+    <option value="">すべて</option>
+    {% for x in bands %}<option value="{{ x.id }}" {{ 'selected' if band and x.id == band.id }}>{{ x.name }}</option>{% endfor %}
+  </select>
+  <input class="fy" type="number" name="fy_from" value="{{ fy_from if fy_from }}" min="1900" max="2999" placeholder="（指定なし）" aria-label="何年度から">
+  <span class="sep">年度～</span>
+  <input class="fy" type="number" name="fy_to" value="{{ fy_to if fy_to }}" min="1900" max="2999" placeholder="（指定なし）" aria-label="何年度まで">
+  <span class="sep">年度</span>
+  <button class="btn light" type="submit">表示</button>
+  <a class="btn light" href="{{ url_for('kitare_management.activities', b=band.id if band else '', fy_from='', fy_to='') }}" title="年度を限らずに">全年度</a>
+  <span class="muted" style="margin-left:auto">代表 {{ reps|length }} 回</span>
+</form>
+
+{% if band and about %}{% with editable = false %}{% include 'kitare_management/_act_about.html' %}{% endwith %}{% endif %}
+
+<div class="sm-cols">
+  <div class="sm-pane" id="sm-list" aria-label="各回の代表">
+    {% for g in groups %}
+      <section class="sm-act{{ ' titled' if not band }}">
+      {% if not band %}<div class="sm-title"><a href="{{ url_for('kitare_management.activities', b=g.id, fy_from=fy_from or '', fy_to=fy_to or '') }}" title="このアクティビティだけを表示">{{ g.name }}</a><span class="cnt">{{ g.n }} 回</span></div>{% endif %}
+      {% for y in g.years %}
+      <div class="sm-fy">{{ y.fy }}年度</div>
+      {% for r in y.rounds %}
+      <a class="sm-r{{ ' active' if cur and cur.key == r.key }}" href="{{ url_for('kitare_management.activities', b=band.id if band else None, fy_from=fy_from or '', fy_to=fy_to or '', r=r.key) }}">
+        <span class="no">{{ r.label }}</span>
+        <span><span class="dt">{{ r.rep.held_label }}</span>{% if r.n > 1 %} <span class="muted" style="font-size:.74rem">（{{ r.n }}件）</span>{% endif %}</span>
+        {% if r.note_show %}<span class="nt">{{ r.note_show }}</span>{% endif %}
+      </a>
+      {% endfor %}
+      {% endfor %}
+      </section>
+    {% else %}
+      <p class="sm-note">{{ '当てはまる代表はありません．' if bands else '見られるアクティビティがありません．' }}</p>
+    {% endfor %}
+    {% if unrep or no_round %}
+      <p class="sm-note">ほかに，代表の無い回が {{ unrep }} 回，回に入っていない記録が {{ no_round }} 件あります．
+        <a href="{{ url_for('kitare_management.act_ledger', b=band.id if band else None, only='norep' if unrep else 'noround') }}">台帳で整える</a></p>
+    {% endif %}
+  </div>
+
+  <div class="sm-pane body" aria-label="その回の記録">
+    {% if cur %}
+      <div class="sm-head"><span>{{ cur.band_name }}　{{ cur.fy }}年度 {{ cur.label }}</span>
+        <span class="muted" style="font-weight:400">{{ stream|length }} 件
+          <a href="{{ url_for('kitare_management.act_ledger', b=cur.band_id, fy=cur.fy) }}" style="margin-left:6px">台帳で開く</a></span></div>
+      {% for m in stream %}
+      <section class="mt" id="m-{{ m.id }}">
+        <div class="mhead{{ ' rep' if m.is_rep }}">
+          <div class="t"><div><b>{{ m.held_label }}</b>　{% if m.is_rep %}<span class="rep-mark">★ 代表</span>　{% endif %}<span class="muted">ID {{ m.id }}</span></div>
+            <a class="btn sm light" href="{{ url_for('kitare_management.act_ledger_item', mid=m.id) }}" title="台帳でこの記録を開く">📋</a></div>
+          {% if m.note %}<div class="muted" style="margin-top:4px">{{ m.note }}</div>{% endif %}
+          {% if m.source_url %}<div class="url" style="margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">原本：<a href="{{ m.source_url }}" target="_blank" rel="noopener">{{ m.source_url }}</a></div>{% endif %}
+        </div>
+        {% if m.body_md %}<div class="mbody md">{{ m.body_html|safe }}</div>
+        {% else %}<p class="muted" style="padding:2px 4px">本文はまだありません．{% if m.source_url %}原本をご覧ください．{% endif %}</p>{% endif %}
+      </section>
+      {% endfor %}
+    {% else %}
+      <p class="sm-note" style="padding-top:14px">左の一覧から回を選ぶと，その回の記録（代表と，同じ回のほかの記録）がここに出ます．</p>
+    {% endif %}
+  </div>
+</div>
+<script>
+// 回を選ぶと画面が開き直すので，選んだ回が見えるところまで一覧を送る
+(function () {
+  var p = document.getElementById('sm-list'), a = p && p.querySelector('.sm-r.active');
+  if (!a) return;
+  p.scrollTop += a.getBoundingClientRect().top - p.getBoundingClientRect().top - (p.clientHeight - a.offsetHeight) / 2;
+})();
+</script>
+{% endblock %}

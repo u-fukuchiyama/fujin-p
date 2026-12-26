@@ -1,0 +1,99 @@
+{#
+  This file is part of FUJIN-P.
+  SPDX-FileCopyrightText: 2024-2026 Toyoaki Nishida
+  SPDX-License-Identifier: AGPL-3.0-or-later
+  Source: https://github.com/u-fukuchiyama/fujin-p
+#}
+{% set tab = 'cards' %}
+{% extends 'kitare_management/_base.html' %}
+{% block title %}カードと区画 - キターレ_管理運営{% endblock %}
+{% block body %}
+{% macro card_fields(c, sections, audiences) %}
+<div class="grid">
+  <div><label>区画<select name="section_key">
+    {% for s in sections %}<option value="{{ s.section_key }}" {{ 'selected' if c and c.section_key==s.section_key }}>{{ s.title }}</option>{% endfor %}</select></label></div>
+  <div><label>アイコン<input type="text" name="icon" value="{{ c.icon if c and c.icon else '' }}"></label></div>
+  <div style="grid-column:span 2"><label>ラベル<input type="text" name="label" value="{{ c.label if c else '' }}" required></label></div>
+  <div><label>優先順位数<input type="number" step="0.01" name="priority" value="{{ c.priority if c else '100.00' }}"></label></div>
+</div>
+<div class="grid" style="margin-top:8px">
+  <div style="grid-column:span 3"><label>説明<input type="text" name="description" value="{{ c.description if c and c.description else '' }}"></label></div>
+  <div><label>見せる相手<select name="audience">
+    {% for k, v in audiences.items() %}<option value="{{ k }}" {{ 'selected' if c and c.audience==k }}>{{ v }}</option>{% endfor %}</select></label></div>
+  <div><label>表示<select name="is_active"><option value="1" {{ 'selected' if not c or c.is_active }}>出す</option><option value="0" {{ 'selected' if c and not c.is_active }}>隠す</option></select></label></div>
+</div>
+<div class="grid" style="margin-top:8px">
+  <div><label>飛び先の種類<select name="link_kind">
+    <option value="endpoint" {{ 'selected' if not c or c.link_kind=='endpoint' }}>FUJIN-P のアプリ（endpoint）</option>
+    <option value="url" {{ 'selected' if c and c.link_kind=='url' }}>外のURL</option></select></label></div>
+  <div><label>endpoint（例：finder.index）<input type="text" name="endpoint" value="{{ c.endpoint if c and c.endpoint else '' }}"></label></div>
+  <div><label>パラメータ（例：c=北近畿地域連携機構運営委員会）<input type="text" name="params" value="{{ c.params if c and c.params else '' }}"></label></div>
+  <div style="grid-column:span 2"><label>URL（外のURLのとき）<input type="url" name="url" value="{{ c.url if c and c.url else '' }}"></label></div>
+</div>
+{% endmacro %}
+
+<div style="display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:8px">
+  <h2 style="flex:1">カード</h2>
+  <form class="inline" method="post" action="{{ url_for('kitare_management.cards_seed') }}">
+    <button class="btn light" type="submit">初期カードを入れる</button></form>
+</div>
+<p class="muted" style="margin-bottom:12px">ダッシュボードの入口に並ぶカードです．endpoint がこのサイトに無いカードは「未導入」として灰色で出ます．「初期カードを入れる」は，まだ無い区画とカードだけを足します（何度押しても重なりません）．</p>
+{% if cards %}
+<table class="t">
+  <thead><tr><th class="num">順</th><th>区画</th><th>カード</th><th>飛び先</th><th>見せる相手</th><th>状態</th><th></th></tr></thead>
+  <tbody>
+  {% for c in cards %}
+  {% if edit_id == c.id %}
+    <tr><td colspan="7"><form method="post" action="{{ url_for('kitare_management.card_save') }}">
+      <input type="hidden" name="id" value="{{ c.id }}">{{ card_fields(c, sections, audiences) }}
+      <div style="margin-top:8px;display:flex;gap:8px"><button class="btn" type="submit">保存</button>
+        <a class="btn back" href="{{ url_for('kitare_management.cards') }}">やめる</a></div></form></td></tr>
+  {% else %}
+    <tr><td class="num">{{ c.priority }}</td><td>{{ c.section_key }}</td><td>{{ c.icon or '' }} {{ c.label }}</td>
+      <td style="font-size:.8rem">{% if c.link_kind=='url' %}{{ c.url or '（URL未設定）' }}{% else %}{{ c.endpoint }}{% if c.params %}?{{ c.params }}{% endif %}{% endif %}</td>
+      <td>{{ audiences[c.audience] }}</td>
+      <td>{% if not c.is_active %}<span class="badge">隠す</span>{% elif c.ok %}<span class="badge">使える</span>{% else %}<span class="badge warn">未導入</span>{% endif %}</td>
+      <td style="white-space:nowrap"><a class="btn light" href="{{ url_for('kitare_management.cards', edit=c.id) }}">直す</a>
+        <form class="inline" method="post" action="{{ url_for('kitare_management.card_delete', cid=c.id) }}" onsubmit="return confirm('このカードを削除します．');"><button class="btn danger" type="submit">削除</button></form></td></tr>
+  {% endif %}
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}<p class="muted">カードはまだありません．</p>{% endif %}
+
+{% if sections %}
+<h3 style="margin-top:18px">＋ カードを足す</h3>
+<form method="post" action="{{ url_for('kitare_management.card_save') }}">{{ card_fields(None, sections, audiences) }}
+  <div style="margin-top:8px"><button class="btn" type="submit">足す</button></div></form>
+{% endif %}
+
+<h2 style="margin-top:26px">区画</h2>
+<table class="t">
+  <thead><tr><th>キー</th><th>見出し</th><th>色（左上→右下）</th><th>優先順位数</th><th>表示</th><th></th></tr></thead>
+  <tbody>
+  {% for s in sections %}
+  <tr><td colspan="6">
+    <form method="post" action="{{ url_for('kitare_management.section_save') }}" style="display:grid;grid-template-columns:1fr 2fr 1.4fr 1fr 1fr auto;gap:8px;align-items:center">
+      <input type="hidden" name="id" value="{{ s.id }}">
+      <input type="text" name="section_key" value="{{ s.section_key }}" aria-label="キー">
+      <input type="text" name="title" value="{{ s.title }}" aria-label="見出し">
+      <span style="display:flex;gap:4px"><input type="color" name="color_from" value="{{ s.color_from }}" aria-label="左上の色"><input type="color" name="color_to" value="{{ s.color_to }}" aria-label="右下の色"></span>
+      <input type="number" step="0.01" name="priority" value="{{ s.priority }}" aria-label="優先順位数">
+      <select name="is_active" aria-label="表示"><option value="1" {{ 'selected' if s.is_active }}>出す</option><option value="0" {{ 'selected' if not s.is_active }}>隠す</option></select>
+      <button class="btn light" type="submit">保存</button>
+    </form>
+  </td></tr>
+  {% endfor %}
+  <tr><td colspan="6">
+    <form method="post" action="{{ url_for('kitare_management.section_save') }}" style="display:grid;grid-template-columns:1fr 2fr 1.4fr 1fr 1fr auto;gap:8px;align-items:center">
+      <input type="text" name="section_key" placeholder="新しいキー" aria-label="新しいキー">
+      <input type="text" name="title" placeholder="見出し" aria-label="新しい見出し">
+      <span style="display:flex;gap:4px"><input type="color" name="color_from" value="#2b4c7e" aria-label="左上の色"><input type="color" name="color_to" value="#1b3358" aria-label="右下の色"></span>
+      <input type="number" step="0.01" name="priority" value="100.00" aria-label="優先順位数">
+      <select name="is_active" aria-label="表示"><option value="1">出す</option><option value="0">隠す</option></select>
+      <button class="btn" type="submit">＋ 区画</button>
+    </form>
+  </td></tr>
+  </tbody>
+</table>
+{% endblock %}

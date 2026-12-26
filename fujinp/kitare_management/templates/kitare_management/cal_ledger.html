@@ -1,0 +1,110 @@
+{#
+  This file is part of FUJIN-P.
+  SPDX-FileCopyrightText: 2024-2026 Toyoaki Nishida
+  SPDX-License-Identifier: AGPL-3.0-or-later
+  Source: https://github.com/u-fukuchiyama/fujin-p
+#}
+{# カレンダー台帳（2026-12-19）：カレンダーに出す日時を表で持つ．アクティビティの代表的な日時と，結びつかない記録 #}
+{% extends 'kitare_management/_base.html' %}
+{% block title %}カレンダー台帳 - キターレ_管理運営{% endblock %}
+{% block head %}
+<style>
+.cl-filter { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
+.cl-filter select, .cl-filter input { width: auto; }
+table.cl { width: 100%; border-collapse: collapse; font-size: .9rem; }
+table.cl th { text-align: left; font-size: .78rem; color: #6b7280; font-weight: 600; border-bottom: 2px solid #e5e7eb; padding: 6px; }
+table.cl td { border-bottom: 1px solid #f0f0f0; padding: 7px 6px; vertical-align: top; }
+table.cl tr.past td { color: #9ca3af; }
+table.cl tr.today-line td { border-top: 2px solid #f59e0b; }
+table.cl .dt { white-space: nowrap; font-variant-numeric: tabular-nums; }
+table.cl .memo { white-space: pre-wrap; font-size: .82rem; color: #4b5563; }
+table.cl .band a { color: #059669; text-decoration: none; } table.cl .band a:hover { text-decoration: underline; }
+table.cl .free { font-size: .75rem; color: #7c6ca8; background: #f5f3ff; border-radius: 4px; padding: 0 6px; }
+table.cl input, table.cl select, table.cl textarea { width: 100%; box-sizing: border-box; font-size: .85rem; padding: 4px 6px; }
+table.cl textarea { min-height: 2.4em; }
+table.cl tr.add td { background: #faf8ff; }
+table.cl :target td { background: #fffbeb; }
+</style>
+{% endblock %}
+{% block body %}
+{% set sub = 'ledger' %}{% include 'kitare_management/_cal_tabs.html' %}
+{% set ed = not kmgmt_ro %}
+<p class="lead">カレンダーに出す日時の台帳です．アクティビティの代表的な日時（訪問日・開催日など）と，アクティビティに結びつかない記録（締切・行事など）を持ち，メモとリンクを付けられます．
+  会議台帳の回と，アクティビティの記録のうち「カレンダーに出す」にしたものは，それぞれの台帳からカレンダーに出ます．</p>
+
+<form class="cl-filter" method="get">
+  <select name="period" onchange="this.form.submit()">{% for k, v in periods.items() %}<option value="{{ k }}" {{ 'selected' if period == k }}>{{ v }}</option>{% endfor %}</select>
+  <select name="band" onchange="this.form.submit()">
+    <option value="">アクティビティ：すべて</option>
+    <option value="0" {{ 'selected' if band_f == '0' }}>（アクティビティなし）</option>
+    {% for b in bands_all %}<option value="{{ b.id }}" {{ 'selected' if band_f == b.id|string }}>{{ b.name }}</option>{% endfor %}
+  </select>
+  <input type="search" name="q" value="{{ word }}" placeholder="見出し・メモ・アクティビティで絞る" style="width:240px">
+  <button class="btn light" type="submit">絞る</button>
+  {% if period != 'all' or band_f or word %}<a class="btn light" href="{{ url_for('kitare_management.cal_ledger') }}">すべて</a>{% endif %}
+  <span class="muted" style="margin-left:auto">{{ rows|length }} 件</span>
+</form>
+
+<table class="cl">
+  <thead><tr><th style="width:150px">日付</th><th style="width:70px">時刻</th><th style="width:22%">見出し</th><th>メモ</th>
+    <th style="width:20%">アクティビティ</th><th style="width:150px"></th></tr></thead>
+  <tbody>
+  {% set ns = namespace(line=false) %}
+  {% for r in rows %}
+    {% set mark = (not ns.line and not r.past and r.date >= today and period == 'all') %}{% if mark %}{% set ns.line = true %}{% endif %}
+    {% if ed and r.can_edit and edit_id == r.id %}
+    <tr id="c-{{ r.id }}">
+      <td><input type="date" name="date" value="{{ r.date }}" form="f-edit" required></td>
+      <td><input type="time" name="time" value="{{ r.time }}" form="f-edit"></td>
+      <td><input type="text" name="label" value="{{ r.label }}" form="f-edit" maxlength="200" placeholder="見出し"></td>
+      <td><textarea name="memo" form="f-edit" placeholder="メモ">{{ r.memo }}</textarea>
+          <input type="text" name="url" value="{{ r.url }}" form="f-edit" placeholder="リンク（https://… または /…．任意）" style="margin-top:4px"></td>
+      <td><select name="band_id" form="f-edit">
+            {% if can_free or not r.band_id %}<option value="">（アクティビティなし）</option>{% endif %}
+            {% for b in bands_edit %}<option value="{{ b.id }}" {{ 'selected' if r.band_id == b.id }}>{{ b.name }}</option>{% endfor %}
+          </select></td>
+      <td style="white-space:nowrap">
+        <form id="f-edit" method="post" action="{{ url_for('kitare_management.cal_ledger_save') }}">
+          <input type="hidden" name="id" value="{{ r.id }}"><input type="hidden" name="back" value="{{ back }}"></form>
+        <button class="btn sm" type="submit" form="f-edit">保存</button>
+        <a class="btn sm light" href="{{ back|replace('edit=' ~ r.id, '') }}#c-{{ r.id }}">取消</a></td>
+    </tr>
+    {% else %}
+    <tr id="c-{{ r.id }}" class="{{ 'past' if r.past }}{{ ' today-line' if mark }}" {% if mark %}data-today="1"{% endif %}>
+      <td class="dt">{% if mark %}<span style="font-size:.7rem;color:#d97706;font-weight:700">今日から→ </span>{% endif %}{{ r.date }}（{{ r.wd }}）</td>
+      <td class="dt">{{ r.time }}</td>
+      <td>{% if r.url %}<a href="{{ r.url }}" {% if r.url.startswith('http') %}target="_blank" rel="noopener"{% endif %}>{{ r.label or '（見出しなし）' }}</a>{% else %}{{ r.label }}{% endif %}</td>
+      <td class="memo">{{ r.memo }}</td>
+      <td class="band">{% if r.band_id %}<a href="{{ r.band_url }}">🌱 {{ r.band_name }}</a>{% else %}<span class="free">アクティビティなし</span>{% endif %}</td>
+      <td style="white-space:nowrap">{% if ed and r.can_edit %}
+        <a class="btn sm light" href="{{ url_for('kitare_management.cal_ledger', edit=r.id, period=period if period != 'all' else None, band=band_f or None, q=word or None) }}#c-{{ r.id }}">直す</a>
+        <form class="inline" method="post" action="{{ url_for('kitare_management.cal_ledger_delete', cid=r.id) }}" onsubmit="return confirm('この記録を消します．');">
+          <input type="hidden" name="back" value="{{ back }}"><button class="btn sm danger" type="submit">削除</button></form>{% endif %}</td>
+    </tr>
+    {% endif %}
+  {% else %}
+    <tr><td colspan="6" class="muted">{{ '当てはまる記録はありません．' if (word or band_f or period != 'all') else 'まだ記録がありません．' }}</td></tr>
+  {% endfor %}
+  {% if ed and can_add %}
+    <tr class="add" id="add">
+      <td><input type="date" name="date" form="f-new" required aria-label="日付"></td>
+      <td><input type="time" name="time" form="f-new" aria-label="時刻（任意）"></td>
+      <td><input type="text" name="label" form="f-new" maxlength="200" placeholder="見出し（例：訪問日）"></td>
+      <td><textarea name="memo" form="f-new" placeholder="メモ（任意）"></textarea>
+          <input type="text" name="url" form="f-new" placeholder="リンク（https://… または /…．任意）" style="margin-top:4px"></td>
+      <td><select name="band_id" form="f-new">
+            {% if can_free %}<option value="">（アクティビティなし）</option>{% endif %}
+            {% for b in bands_edit %}<option value="{{ b.id }}" {{ 'selected' if band_f == b.id|string }}>{{ b.name }}</option>{% endfor %}
+          </select></td>
+      <td><form id="f-new" method="post" action="{{ url_for('kitare_management.cal_ledger_save') }}"><input type="hidden" name="back" value="{{ back }}"></form>
+        <button class="btn sm" type="submit" form="f-new">＋ 足す</button></td>
+    </tr>
+  {% endif %}
+  </tbody>
+</table>
+<script>
+// ハッシュがなければ，今日（以降の最初の記録）の行まで送る
+if (!location.hash) { const t = document.querySelector('tr[data-today]'); if (t) t.scrollIntoView({block: 'center'}); }
+</script>
+<p class="muted" style="font-size:.8rem">時刻を空にすると日付だけの記録になります．アクティビティに結びつく記録は，そのアクティビティの帯の上にも「カレンダーの日時」として出ます．</p>
+{% endblock %}

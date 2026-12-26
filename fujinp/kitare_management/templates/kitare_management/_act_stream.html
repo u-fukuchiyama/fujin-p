@@ -1,0 +1,22 @@
+{#
+  This file is part of FUJIN-P.
+  SPDX-FileCopyrightText: 2024-2026 Toyoaki Nishida
+  SPDX-License-Identifier: AGPL-3.0-or-later
+  Source: https://github.com/u-fukuchiyama/fujin-p
+#}
+{# 帯：その会議体の全回をつなげて描く．section の id が目次からの飛び先 #}
+{% if not band %}
+  <p class="muted" style="padding:10px">帯を選んでください．全件の記録がつながって表示され，中央の開催日時から各件へ飛べます．</p>
+{% else %}
+  {% if editable %}<div class="tools"><button class="btn sm" type="button" data-new="{{ band.id }}">＋ 記録を足す</button></div>{% endif %}
+  {% if about %}{% include 'kitare_management/_act_about.html' %}{% endif %}
+  {% with dates = cal_dates %}{% include 'kitare_management/_act_cal.html' %}{% endwith %}
+  {% set ns = namespace(y=none) %}
+  {% for m in minutes %}
+    {% if loop.first or m.fy != ns.y %}{% set ns.y = m.fy %}<div class="fy-band">{{ band.name }}　{{ m.fy }}年度</div>{% endif %}
+    <section class="mt" id="m-{{ m.id }}" data-id="{{ m.id }}">{% include 'kitare_management/_act_entry.html' %}</section>
+  {% else %}
+    <p class="muted" style="padding:10px">この帯の記録はまだありません．{% if editable %}「＋ 記録を足す」から登録できます．{% endif %}</p>
+  {% endfor %}
+  {% if minutes %}<div class="stream-end">— {{ band.name }}　全 {{ minutes|length }} 件 —</div>{% endif %}
+{% endif %}
