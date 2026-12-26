@@ -1,0 +1,27 @@
+{#
+  This file is part of FUJIN-P.
+  SPDX-FileCopyrightText: 2024-2026 Toyoaki Nishida
+  SPDX-License-Identifier: AGPL-3.0-or-later
+  Source: https://github.com/u-fukuchiyama/fujin-p
+#}
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+{% include 'terminal_emulator/shim.html' %}
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>{{ title }}</title>
+<style>
+body { font-family: 'Hiragino Kaku Gothic ProN', 'Noto Sans JP', sans-serif; background: #f4f5f7; color: #1f2937; margin: 0; padding: 40px 16px; line-height: 1.8; }
+main { max-width: 720px; margin: 0 auto; background: #fff; border: 1px solid #d5dae1; border-radius: 8px; padding: 24px 28px; }
+h1 { font-size: 1.15rem; margin: 0 0 8px; }
+p { overflow-wrap: anywhere; }
+pre { background: #f4f5f7; padding: 12px; font-size: 12px; overflow: auto; }
+</style>
+</head>
+<body><main>
+<h1>{{ title }}</h1>
+<p>{{ body }}</p>
+{% if link %}<p>移動先：{{ link }}</p>{% endif %}
+{% if detail %}<details><summary>詳しい内容</summary><pre>{{ detail }}</pre></details>{% endif %}
+<p><a href="javascript:history.back()">前の画面に戻る</a></p>
+</main></body></html>

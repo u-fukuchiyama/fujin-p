@@ -1,0 +1,91 @@
+{#
+  This file is part of FUJIN-P.
+  SPDX-FileCopyrightText: 2024-2026 Toyoaki Nishida
+  SPDX-License-Identifier: AGPL-3.0-or-later
+  Source: https://github.com/u-fukuchiyama/fujin-p
+#}
+<script data-terminal-emulator>
+(function () {
+  var P = {{ prefix|tojson }}, META = {{ meta|tojson }}, O = location.protocol + '//' + location.host;
+  function tell(m) { try { if (window.top !== window) window.top.postMessage({ terminalEmulator: m }, O); } catch (e) {} }
+  function fix(u) {
+    var x;
+    try { x = new URL(u, document.baseURI); } catch (e) { return u; }
+    if ((x.protocol !== 'http:' && x.protocol !== 'https:') || x.protocol + '//' + x.host !== O) return u;
+    if (x.pathname.indexOf('/static/') === 0 || x.pathname === P || x.pathname.indexOf(P + '/') === 0) return u;
+    x.pathname = P + x.pathname;
+    return x.href;
+  }
+  function own(u) { try { var x = new URL(u, document.baseURI); return x.protocol + '//' + x.host === O; } catch (e) { return false; } }
+  function sub(h) { if (h) { try { var m = JSON.parse(decodeURIComponent(h)); m.kind = 'fetch'; tell(m); } catch (e) {} } }
+
+  META.kind = window.parent === window.top ? 'page' : 'frame';
+  tell(META);
+
+  if (window.fetch) {
+    var f0 = window.fetch;
+    window.fetch = function (input, init) {
+      if (typeof input === 'string' || input instanceof URL) input = fix(String(input));
+      else if (input && input.url && fix(input.url) !== input.url) input = new Request(fix(input.url), input);
+      return f0.call(window, input, init).then(function (r) { sub(r.headers.get('X-Terminal-Emulator')); return r; });
+    };
+  }
+  var o0 = XMLHttpRequest.prototype.open;
+  XMLHttpRequest.prototype.open = function () {
+    var a = Array.prototype.slice.call(arguments);
+    a[1] = fix(String(a[1]));
+    this.addEventListener('load', function () { try { sub(this.getResponseHeader('X-Terminal-Emulator')); } catch (e) {} });
+    return o0.apply(this, a);
+  };
+  if (navigator.sendBeacon) {
+    var b0 = navigator.sendBeacon.bind(navigator);
+    navigator.sendBeacon = function (u, d) { return b0(fix(String(u)), d); };
+  }
+  if (window.EventSource) {
+    var E0 = window.EventSource;
+    window.EventSource = function (u, c) { return new E0(fix(String(u)), c); };
+  }
+  ['pushState', 'replaceState'].forEach(function (n) {
+    var h0 = history[n];
+    history[n] = function (s, t, u) { return u == null ? h0.call(history, s, t) : h0.call(history, s, t, fix(String(u))); };
+  });
+  var w0 = window.open;
+  window.open = function (u, t, x) {
+    if (u && own(u)) { location.assign(fix(String(u))); return window; }
+    return w0.call(window, u, t, x);
+  };
+  function setForm(form, by) {
+    var a = form.getAttribute('action');
+    if (a) form.setAttribute('action', fix(a));
+    if (by && by.getAttribute && by.getAttribute('formaction')) by.setAttribute('formaction', fix(by.getAttribute('formaction')));
+    var t = form.getAttribute('target');
+    if (t === '_blank' || t === '_top' || t === '_parent') form.removeAttribute('target');
+  }
+  window.addEventListener('submit', function (e) { if (e.target && e.target.tagName === 'FORM') setForm(e.target, e.submitter); }, true);
+  var s0 = HTMLFormElement.prototype.submit;
+  HTMLFormElement.prototype.submit = function () { setForm(this); return s0.call(this); };
+  function onClick(e) {
+    var a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
+    if (!a) return;
+    var h = a.getAttribute('href');
+    if (!h || h.charAt(0) === '#' || /^(javascript|mailto|tel|data|blob):/i.test(h)) return;
+    a.removeAttribute('referrerpolicy');
+    if (own(h)) {
+      if (fix(h) !== h) a.setAttribute('href', fix(h));
+      if (/^_(blank|top|parent)$/.test(a.target)) a.target = '_self';
+      if (a.rel) a.rel = '';
+    } else { a.target = '_blank'; a.rel = 'noopener noreferrer'; }
+  }
+  window.addEventListener('click', onClick, true);
+  window.addEventListener('auxclick', onClick, true);
+
+  if (window.top === window) {
+    document.addEventListener('DOMContentLoaded', function () {
+      var d = document.createElement('div');
+      d.textContent = '端末エミュレータの画面です（仮想の人として表示．書き込みはできません）';
+      d.style.cssText = 'position:fixed;left:0;right:0;bottom:0;z-index:2147483647;background:#7c2d12;color:#fff;font:13px sans-serif;padding:6px 12px;text-align:center';
+      document.body.appendChild(d);
+    });
+  }
+})();
+</script>

@@ -1,0 +1,259 @@
+{#
+  This file is part of FUJIN-P.
+  SPDX-FileCopyrightText: 2024-2026 Toyoaki Nishida
+  SPDX-License-Identifier: AGPL-3.0-or-later
+  Source: https://github.com/u-fukuchiyama/fujin-p
+#}
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>端末エミュレータ</title>
+<style>
+:root { --ink: #1f2937; --sub: #5b6574; --line: #d5dae1; --bg: #eceff3; --panel: #fff; --mark: #7c2d12; --act: #1d4ed8; }
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { font-family: 'Hiragino Kaku Gothic ProN', 'Noto Sans JP', sans-serif; font-size: 13px; color: var(--ink); background: var(--bg);
+       display: grid; grid-template: auto minmax(0, 1fr) / 290px minmax(0, 1fr); }
+button, input, select { font: inherit; color: inherit; }
+button { border: 1px solid var(--line); background: #fff; border-radius: 6px; padding: 6px 10px; cursor: pointer; white-space: nowrap; }
+button:hover:not(:disabled) { border-color: var(--act); }
+button:disabled { opacity: .45; cursor: default; }
+button.main { background: var(--act); border-color: var(--act); color: #fff; font-weight: 600; }
+:focus-visible { outline: 2px solid var(--act); outline-offset: 1px; }
+header { grid-column: 1 / -1; display: flex; align-items: center; gap: 14px; padding: 9px 16px; background: var(--ink); color: #fff; }
+header h1 { font-size: 16px; margin: 0; white-space: nowrap; }
+header .who { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #d3d9e2; }
+header a { background: #ef4444; color: #fff; text-decoration: none; font-weight: 700; border-radius: 20px; padding: 6px 14px; white-space: nowrap; }
+
+aside { background: var(--panel); border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
+aside section { padding: 12px 14px; border-bottom: 1px solid var(--line); }
+aside h2 { font-size: 13px; margin: 0 0 6px; }
+.cats label { display: block; padding: 2px 0; }
+.groups { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.groups .top { display: flex; gap: 6px; margin-bottom: 6px; }
+.groups input[type=search] { flex: 1; min-width: 0; border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; }
+#list { flex: 1; min-height: 60px; overflow: auto; margin: 0 -6px; }
+#list label { display: flex; gap: 7px; padding: 4px 6px; border-radius: 4px; line-height: 1.45; cursor: pointer; }
+#list label:hover { background: #f1f4f8; }
+#list label:has(:checked) { background: #e6edfd; font-weight: 600; }
+#like { width: 100%; border: 1px solid var(--line); border-radius: 6px; padding: 5px; background: #fff; }
+.go { display: grid; gap: 7px; }
+.note { color: var(--sub); font-size: 12px; margin: 6px 0 0; line-height: 1.6; }
+
+main { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.bar { display: flex; gap: 6px; padding: 8px 12px; align-items: center; background: var(--panel); border-bottom: 1px solid var(--line); }
+.bar form { flex: 1; min-width: 0; display: flex; }
+#path { width: 100%; border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; font-family: ui-monospace, Menlo, Consolas, monospace; }
+.stage { flex: 1; min-height: 0; padding: 10px 12px; display: flex; justify-content: center; position: relative; }
+iframe { width: 100%; height: 100%; border: 3px solid var(--mark); border-radius: 8px; background: #fff; }
+.empty { position: absolute; inset: 10px 12px; display: grid; place-content: center; text-align: center; background: #f8f9fb; border: 1px dashed #b7bfca; border-radius: 8px; color: var(--sub); line-height: 1.9; padding: 20px; }
+[hidden] { display: none !important; }
+.log { height: 190px; background: var(--panel); border-top: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
+.log.shut { height: auto; } .log.shut .rows { display: none; }
+.log .cap { display: flex; align-items: center; gap: 8px; padding: 6px 12px; }
+.log .cap b { flex: 1; }
+.rows { flex: 1; overflow: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 12px; }
+th { position: sticky; top: 0; background: #f1f4f8; text-align: left; font-weight: 600; white-space: nowrap; }
+th, td { padding: 4px 10px; border-bottom: 1px solid #e8ebf0; vertical-align: top; }
+td.m { font-family: ui-monospace, Menlo, Consolas, monospace; overflow-wrap: anywhere; min-width: 200px; }
+tr.cond td { background: #e6edfd; font-weight: 600; }
+.bad { color: #b91c1c; font-weight: 700; } .turn { color: #92400e; } .stop { color: #92400e; }
+@media (max-width: 900px) {
+  body { grid-template: auto auto minmax(0, 1fr) / minmax(0, 1fr); }
+  aside { border-right: 0; max-height: 46vh; overflow: auto; } .groups { flex: none; } #list { max-height: 130px; }
+  .log { height: 130px; }
+  header { flex-wrap: wrap; gap: 6px 12px; } header .who { order: 3; flex-basis: 100%; }
+}
+</style>
+</head>
+<body>
+<header>
+  <h1>🖥️ 端末エミュレータ</h1>
+  <div class="who" id="who">条件を選ぶと，その条件の人に見える画面を開きます</div>
+  <a href="{{ url_for('terminal_emulator.return_to_fujin') }}">🏠 FUJIN-Pダッシュボードに戻る</a>
+</header>
+
+<aside>
+  <section class="cats">
+    <h2>区分</h2>
+    {% for key, label in categories %}
+    <label><input type="radio" name="cat" value="{{ key }}"{% if loop.first %} checked{% endif %}> {{ label }}</label>
+    {% endfor %}
+  </section>
+  <section class="groups">
+    <h2>グループ <span id="count"></span></h2>
+    <div class="top">
+      <input type="search" id="filter" placeholder="名前で絞り込む" aria-label="グループを名前で絞り込む">
+      <button type="button" id="clear">全部外す</button>
+    </div>
+    <div id="list">
+      {% for g in groups %}
+      <label><input type="checkbox" value="{{ g.id }}" data-name="{{ g.name }}"> <span>{{ g.name }}</span></label>
+      {% else %}
+      <p class="note">グループがありません．</p>
+      {% endfor %}
+    </div>
+  </section>
+  <section>
+    <h2><label for="like">実在の人と同じ条件にする</label></h2>
+    <select id="like">
+      <option value="">選ぶと区分とグループを写します</option>
+      {% for u in users %}<option value="{{ u.id }}">{{ u.full_name }}{% if u.affiliation %}（{{ u.affiliation }}）{% endif %} #{{ u.id }}</option>{% endfor %}
+    </select>
+    <p class="note" id="like-note" hidden></p>
+  </section>
+  <section class="go">
+    <button type="button" class="main" id="open">この条件でダッシュボードを開く</button>
+    <button type="button" id="again" disabled>いまの画面をこの条件で開き直す</button>
+  </section>
+</aside>
+
+<main>
+  <div class="bar">
+    <button type="button" id="back" disabled aria-label="前の画面に戻る">←</button>
+    <button type="button" id="fwd" disabled aria-label="次の画面に進む">→</button>
+    <button type="button" id="reload" disabled aria-label="再読み込み">⟳</button>
+    <form id="nav"><input id="path" disabled spellcheck="false" aria-label="画面のパス" placeholder="/ から始まるパスか，サイトの URL"></form>
+    <select id="width" aria-label="画面の幅">
+      <option value="">幅いっぱい</option><option value="820px">タブレット</option><option value="390px">スマートフォン</option>
+    </select>
+  </div>
+  <div class="stage">
+    <iframe id="view" name="terminal_emulator_view" title="エミュレータの画面" hidden></iframe>
+    <div class="empty" id="empty">左で区分とグループを選び，「この条件でダッシュボードを開く」を押してください．<br>グループを1つも選ばないと，どこにも属さない人の画面になります．</div>
+  </div>
+  <div class="log" id="log">
+    <div class="cap"><b>画面の記録</b>
+      <button type="button" id="copy">記録をコピー</button>
+      <button type="button" id="wipe">消す</button>
+      <button type="button" id="shut">たたむ</button></div>
+    <div class="rows"><table>
+      <thead><tr><th>種類</th><th>パス</th><th>エンドポイント</th><th>結果</th><th>名前で照会したグループ</th><th>止めた書き込み</th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table></div>
+  </div>
+</main>
+
+<script>
+(function () {
+  const $ = id => document.getElementById(id), START = {{ url_for('terminal_emulator.api_start')|tojson }},
+        USER = {{ url_for('terminal_emulator.api_user', user_id=0)|tojson }}.replace(/0$/, ''),
+        HOME = {{ dashboard_path|tojson }}, view = $('view');
+  const boxes = [...document.querySelectorAll('#list input')];
+  let prefix = null, lines = [], shown = '';
+
+  const cond = () => ({ category: document.querySelector('[name=cat]:checked').value,
+                        group_ids: boxes.filter(b => b.checked).map(b => +b.value) });
+  const label = () => document.querySelector('[name=cat]:checked').parentNode.textContent.trim() + '／' +
+                      (boxes.filter(b => b.checked).map(b => b.dataset.name).join('，') || 'グループなし');
+  function count() { const n = boxes.filter(b => b.checked).length; $('count').textContent = n ? '（' + n + '個選択）' : ''; }
+  function pending() { if (prefix) $('who').textContent = '表示中：' + shown + (label() === shown ? '' : '　（左の条件はまだ反映していません）'); }
+  document.querySelectorAll('.cats input, #list input').forEach(b => b.addEventListener('change', () => {
+    count(); pending(); $('like').value = ''; $('like-note').hidden = true;
+  }));
+  function filter() {
+    const q = $('filter').value.trim().toLowerCase();
+    boxes.forEach(b => { b.parentNode.hidden = !(!q || b.checked || b.dataset.name.toLowerCase().includes(q)); });
+  }
+  $('filter').addEventListener('input', filter);
+  $('clear').addEventListener('click', () => { boxes.forEach(b => b.checked = false); count(); filter(); pending(); $('like').value = ''; $('like-note').hidden = true; });
+
+  $('like').addEventListener('change', async e => {
+    const id = e.target.value, note = $('like-note');
+    note.hidden = true;
+    if (!id) return;
+    try {
+      const d = await (await fetch(USER + id)).json();
+      if (!d.success) throw new Error(d.error);
+      const has = new Set(d.group_ids);
+      boxes.forEach(b => b.checked = has.has(+b.value));
+      const cat = document.querySelector('[name=cat][value="' + d.user.category + '"]');
+      (cat || document.querySelector('[name=cat]')).checked = true;
+      note.textContent = d.user.full_name + ' の区分とグループを写しました．' +
+        (cat ? '' : '区分は admin なので構成員に替えています．') + 'この人個人に付いた権限やデータは含みません．';
+      count(); filter(); pending();
+    } catch (err) { note.textContent = '写せませんでした：' + err.message; }
+    note.hidden = false;
+  });
+
+  const inner = () => { try { const l = view.contentWindow.location; return l.pathname + l.search + l.hash; } catch (e) { return null; } };
+  function go(path) { view.src = prefix + path; }
+  async function start(path) {
+    $('open').disabled = $('again').disabled = true;
+    try {
+      const name = label(), r = await fetch(START, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(cond()) });
+      const d = await r.json();
+      if (!d.success) throw new Error(d.error);
+      prefix = d.prefix; shown = name; pending();
+      view.hidden = false; $('empty').hidden = true;
+      ['back', 'fwd', 'reload', 'path'].forEach(i => $(i).disabled = false);
+      add({ cond: name });
+      go(path);
+    } catch (e) { $('who').textContent = '開けませんでした：' + e.message; }
+    $('open').disabled = false; $('again').disabled = !prefix;
+  }
+  $('open').addEventListener('click', () => start(HOME));
+  $('again').addEventListener('click', () => { const p = inner(); start(p && p.startsWith(prefix) ? p.slice(prefix.length) : $('path').value || HOME); });
+  $('back').addEventListener('click', () => view.contentWindow.history.back());
+  $('fwd').addEventListener('click', () => view.contentWindow.history.forward());
+  $('reload').addEventListener('click', () => view.contentWindow.location.reload());
+  $('width').addEventListener('change', e => view.style.width = e.target.value || '100%');
+  $('nav').addEventListener('submit', e => {
+    e.preventDefault();
+    let u; try { u = new URL($('path').value.trim() || '/', location.origin); } catch (x) { return; }
+    if (u.origin !== location.origin) { $('who').textContent = 'このサイトの外は開けません'; return; }
+    let p = u.pathname; const m = p.match(/^\/terminal_emulator\/s\/[0-9a-f]{12}(\/.*)$/); if (m) p = m[1];
+    go(p + u.search + u.hash);
+  });
+
+  view.addEventListener('load', () => {
+    const p = inner();
+    if (!prefix || p === null || p === 'blank') return;
+    if (p.startsWith(prefix + '/')) { $('path').value = p.slice(prefix.length); return; }
+    if (p.startsWith('/static/')) { $('path').value = p; return; }
+    if (p.startsWith('/terminal_emulator/')) return;
+    go(p);                                   // 外へ出た画面は中へ引き戻す
+  });
+
+  window.addEventListener('message', e => {
+    if (e.origin !== location.origin || !e.data || !e.data.terminalEmulator) return;
+    const m = e.data.terminalEmulator;
+    (m.via || []).forEach(v => add(Object.assign({ kind: 'via' }, v)));
+    add(m);
+  });
+  const KIND = { page: '画面', frame: '枠の中', fetch: '通信', via: '転送' };
+  function cells(m) {
+    return [KIND[m.kind] || '', (m.method && m.method !== 'GET' ? m.method + ' ' : '') + m.path, m.endpoint || '', String(m.status),
+            (m.asked || []).join('，'), (m.blocked || []).join('／')];
+  }
+  function add(m) {
+    const tr = document.createElement('tr');
+    if (m.cond) {
+      tr.className = 'cond';
+      const td = tr.insertCell(); td.colSpan = 6; td.textContent = '条件：' + m.cond;
+      lines.push('条件：' + m.cond);
+    } else {
+      const c = cells(m);
+      c.forEach((t, i) => { const td = tr.insertCell(); td.textContent = t; if (i === 1 || i === 2) td.className = 'm';
+        if (i === 3) td.className = m.status >= 400 ? 'bad' : m.status >= 300 ? 'turn' : ''; if (i === 5) td.className = 'stop'; });
+      lines.push(c.join('\t'));
+    }
+    $('rows').prepend(tr);
+    while ($('rows').rows.length > 300) $('rows').deleteRow(-1);
+    lines = lines.slice(-300);
+  }
+  $('copy').addEventListener('click', async e => {
+    try { await navigator.clipboard.writeText(lines.join('\n')); e.target.textContent = 'コピーしました'; }
+    catch (x) { e.target.textContent = 'コピーできませんでした'; }
+    setTimeout(() => e.target.textContent = '記録をコピー', 1600);
+  });
+  $('wipe').addEventListener('click', () => { $('rows').textContent = ''; lines = []; });
+  $('shut').addEventListener('click', e => { e.target.textContent = $('log').classList.toggle('shut') ? 'ひらく' : 'たたむ'; });
+  count();
+})();
+</script>
+</body>
+</html>
