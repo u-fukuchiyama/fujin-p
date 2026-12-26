@@ -78,8 +78,8 @@ h1{font-size:1.15rem;font-weight:800;color:var(--c-primary-d)}
   <div class="hrow">
     <div class="site-name">🚀 STL報告書</div>
     <nav class="hnav">
-      <a href="{{ url_for('stl.my_teams') }}">マイ団体</a>
-      {% if staff_ok %}<a href="{{ url_for('stl.index') }}">事務局</a>{% endif %}
+      {% if is_member %}<a href="{{ url_for('stl.my_teams') }}">マイ団体</a>{% endif %}
+      {% if browse_ok %}<a href="{{ url_for('stl.index', fy=team.fiscal_year) }}">{{ '事務局' if staff_ok else '提出状況' }}</a>{% endif %}
     </nav>
     {% include 'stl_manager/_std_nav.html' %}
   </div>

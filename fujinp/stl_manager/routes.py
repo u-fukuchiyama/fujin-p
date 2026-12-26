@@ -377,6 +377,17 @@ def can_view_team(user_id, team_id):
     return member_role_for_team(user_id, team_id) in ('editor', 'viewer')
 
 
+BROWSE_GROUP = '北近畿地域連携機構_業務会議'
+
+
+def can_browse_submitted(user_id=None):
+    """提出済みの報告書を読めるか（読むだけ）。事務局と、BROWSE_GROUP のメンバー。
+       下書きと、受理・編集・管理の操作は含まない。"""
+    if user_id is None:
+        user_id = current_uid()
+    return is_staff(user_id) or BROWSE_GROUP in user_group_names(user_id)
+
+
 # ─────────────────────────────────────────────────────────────────
 # view ポリシー（開示記事の閲覧。machinaka と同型）
 # ─────────────────────────────────────────────────────────────────
@@ -510,14 +521,14 @@ def enrich_disclosure(d):
 @stl_bp.route('/')
 @login_required
 def index():
-    """アプリのトップ．事務局は提出状況の一覧，それ以外は自分の団体へ．"""
+    """アプリのトップ．事務局と業務会議のメンバー（読むだけ）は提出状況の一覧，それ以外は自分の団体へ．"""
     _log_access('dashboard')
     uid = current_uid()
     staff_ok = is_staff(uid)
     manager_ok = is_stl_manager(uid)
 
-    # 事務局でなければ自分の団体ダッシュボードへ
-    if not staff_ok:
+    # 事務局でも業務会議のメンバーでもなければ自分の団体ダッシュボードへ
+    if not can_browse_submitted(uid):
         return redirect(url_for('stl.my_teams'))
 
     try:
@@ -595,6 +606,7 @@ def index():
 
     return render_template('stl_manager/stl_dashboard.html',
         uid=uid, staff_ok=staff_ok, manager_ok=manager_ok,
+        has_team=bool(user_team_roles(uid)),
         fy=fy, fiscal_years=fiscal_years,
         months=months, month_labels=month_labels,
         rows=rows, closing_day=closing_day,
@@ -659,6 +671,7 @@ def my_teams():
     return render_template('stl_manager/stl_my_teams.html',
         uid=uid, teams=teams, today=today,
         this_month=today.month, staff_ok=is_staff(uid),
+        browse_ok=can_browse_submitted(uid),
         manager_ok=is_stl_manager(uid))
 
 
@@ -673,7 +686,9 @@ def team_reports(team_id):
     today = datetime.date.today()
     closing_day = get_closing_day()
 
-    if not (can_view_team(uid, team_id) or is_staff(uid)):
+    # 団体のメンバーと事務局は下書きも含めて、業務会議のメンバーは提出済みだけを読める
+    full_view = can_view_team(uid, team_id) or is_staff(uid)
+    if not (full_view or can_browse_submitted(uid)):
         abort(403)
 
     role = member_role_for_team(uid, team_id)
@@ -697,7 +712,8 @@ def team_reports(team_id):
              WHERE r.team_id=%s
              ORDER BY COALESCE(r.submitted_at, r.created_at) DESC
         """, (team_id,))
-        reports = [enrich_report(r) for r in cur.fetchall()]
+        reports = [enrich_report(r) for r in cur.fetchall()
+                   if full_view or r['status'] == 'submitted']
     except Exception as e:
         flash(f'DB エラー: {e}', 'error')
         team, reports = None, []
@@ -720,6 +736,7 @@ def team_reports(team_id):
     return render_template('stl_manager/stl_team_reports.html',
         uid=uid, team=team, reports=reports,
         role=role, can_edit=can_edit, staff_ok=is_staff(uid),
+        browse_ok=can_browse_submitted(uid), is_member=(role is not None),
         today=today, this_month=today.month,
         submitted_this_month=submitted_this_month,
         closing_date=closing_date, closing_day=closing_day,
@@ -760,7 +777,8 @@ def report_detail(rid):
         abort(404)
 
     staff_ok = is_staff(uid)
-    if not (can_view_team(uid, report['team_id']) or staff_ok):
+    if not (can_view_team(uid, report['team_id']) or staff_ok
+            or (report['status'] == 'submitted' and can_browse_submitted(uid))):
         abort(403)
 
     enrich_report(report)

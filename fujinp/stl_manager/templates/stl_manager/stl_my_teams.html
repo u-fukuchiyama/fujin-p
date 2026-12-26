@@ -76,7 +76,7 @@ h1{font-size:1.15rem;font-weight:800;color:var(--c-primary-d)}
   <div class="hrow">
     <div class="site-name">🚀 STL報告書</div>
     <nav class="hnav">
-      {% if staff_ok %}<a href="{{ url_for('stl.index') }}">事務局</a>{% endif %}
+      {% if browse_ok %}<a href="{{ url_for('stl.index') }}">{{ '事務局' if staff_ok else '提出状況' }}</a>{% endif %}
       <a href="{{ url_for('stl.disclosures') }}">公開記事</a>
     </nav>
     {% include 'stl_manager/_std_nav.html' %}

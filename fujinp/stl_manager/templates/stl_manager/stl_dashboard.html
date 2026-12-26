@@ -16,7 +16,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>STL報告書管理 — 事務局ダッシュボード</title>
+<title>STL報告書管理 — 提出状況</title>
 <style>
 :root{
   --c-primary:#4338ca; --c-primary-d:#3730a3; --c-surface:#eef2ff;
@@ -94,10 +94,13 @@ table.matrix thead th.team-col{text-align:left;min-width:180px;left:0;z-index:5}
         {% endfor %}
       </form>
       {% endif %}
+      {% if has_team %}<a href="{{ url_for('stl.my_teams') }}">マイ団体</a>{% endif %}
+      {% if staff_ok %}
       <a href="{{ url_for('stl.manage_teams', fy=fy) }}">団体管理</a>
       <a href="{{ url_for('stl.manage_report_types') }}">レポート型</a>
       <a href="{{ url_for('stl.manage_disclosures') }}">開示記事</a>
-      <a href="{{ url_for('stl.disclosures') }}">公開ビュー</a>
+      {% endif %}
+      <a href="{{ url_for('stl.disclosures') }}">{{ '公開ビュー' if staff_ok else '公開記事' }}</a>
       {% if manager_ok %}<a href="{{ url_for('stl.settings') }}">設定</a>{% endif %}
       {% if manager_ok %}<a href="{{ url_for('stl.access_log') }}">📊 ログ</a>{% endif %}
       {% if stl_migration_role == 'export' %}<a href="{{ url_for('stl.migration_export') }}" style="background:#6d5fb8;color:#fff;">📤 移行データ書き出し</a>{% endif %}
@@ -216,8 +219,8 @@ table.matrix thead th.team-col{text-align:left;min-width:180px;left:0;z-index:5}
   </div>
   {% else %}
   <div class="empty-note">
-    {{ fy }}年度に登録された団体がありません。<br>
-    <a href="{{ url_for('stl.manage_teams', fy=fy) }}" style="color:var(--c-primary)">団体管理</a>から追加してください。
+    {{ fy }}年度に登録された団体がありません。
+    {% if staff_ok %}<br><a href="{{ url_for('stl.manage_teams', fy=fy) }}" style="color:var(--c-primary)">団体管理</a>から追加してください。{% endif %}
   </div>
   {% endif %}
 </div>
