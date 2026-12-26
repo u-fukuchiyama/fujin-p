@@ -1,0 +1,163 @@
+{#
+  This file is part of FUJIN-P.
+  SPDX-FileCopyrightText: 2024-2026 Toyoaki Nishida
+  SPDX-License-Identifier: AGPL-3.0-or-later
+  Source: https://github.com/u-fukuchiyama/fujin-p
+#}
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>連携相談 stats {{ lo }}～{{ hi }}年度 - キターレオンライン審議</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Hiragino Sans", sans-serif;
+         background: linear-gradient(135deg, #4a3a7a 0%, #6d5fb8 100%); min-height: 100vh; padding: 15px; color: #1f2937; }
+  .container { max-width: 1200px; margin: 0 auto; }
+  .header { background: white; padding: 16px 24px; border-radius: 10px; margin-bottom: 14px; display: flex;
+            align-items: center; gap: 10px; flex-wrap: wrap; box-shadow: 0 2px 8px rgba(0,0,0,0.15); }
+  .header h1 { flex: 1; font-size: 1.3rem; color: #4a3a7a; min-width: 160px; }
+  .nav-btn { padding: 9px 16px; background: #6d5fb8; color: white; border-radius: 6px; text-decoration: none; font-size: 0.88rem; font-weight: 600; }
+  .card { background: white; border-radius: 10px; padding: 18px 22px; margin-bottom: 14px; box-shadow: 0 2px 8px rgba(0,0,0,0.12); }
+  .card h2 { font-size: 1.02rem; color: #4a3a7a; margin-bottom: 10px; }
+  .ctrl { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 0.9rem; }
+  .ctrl input { width: 6em; padding: 6px 8px; border: 1px solid #d1d5db; border-radius: 6px; text-align: right; font-size: 0.9rem; }
+  .ctrl button, .ctrl a.b { padding: 7px 14px; border: none; border-radius: 6px; background: #ede9fe; color: #4a3a7a; font-weight: 700; cursor: pointer; text-decoration: none; font-size: 0.86rem; }
+  .note { font-size: 0.78rem; color: #6b7280; }
+  table { border-collapse: collapse; width: 100%; font-size: 0.85rem; }
+  th, td { border-bottom: 1px solid #eef0f3; padding: 6px 8px; }
+  thead th { background: #f8fafc; color: #4b5563; font-weight: 700; text-align: right; white-space: nowrap; }
+  thead th:first-child, tbody th { text-align: left; }
+  tbody th { font-weight: 600; color: #374151; white-space: nowrap; }
+  td { text-align: right; font-variant-numeric: tabular-nums; }
+  td.sum { font-weight: 700; background: #faf9ff; }
+  tr.strong th, tr.strong td { font-weight: 800; color: #4a3a7a; }
+  tr.sub th { padding-left: 22px; font-weight: 500; }
+  .sec th { background: #f3f0ff; color: #4a3a7a; text-align: left; font-weight: 700; }
+  .swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: middle; }
+  #sankey { width: 100%; overflow-x: auto; }
+  #sankey svg text { font-size: 12px; fill: #374151; }
+  #tip { position: fixed; pointer-events: none; background: rgba(31,41,55,0.92); color: white; font-size: 0.8rem;
+         padding: 4px 8px; border-radius: 5px; display: none; z-index: 10; }
+  @media print { body { background: white; padding: 0; } .ctrl, .nav-btn { display: none; } .card, .header { box-shadow: none; } }
+</style>
+</head>
+<body>
+<div class="container">
+  <div class="header">
+    <h1>📊 連携相談 stats（{{ lo }}～{{ hi }}年度）</h1>
+    <a class="nav-btn" href="{{ url_for('kitare_deliberation.index') }}?tab=business">← 事務局タブへ</a>
+  </div>
+
+  <div class="card">
+    <form class="ctrl" method="get">
+      <input type="number" name="from" value="{{ lo }}" min="2000" max="2100"> 年度～
+      <input type="number" name="to" value="{{ hi }}" min="2000" max="2100"> 年度
+      <button type="submit">表示</button>
+      {% if have %}<a class="b" href="?from={{ have[0] }}&to={{ hi if hi > have[-1] else have[-1] }}">記録のある全年度</a>{% endif %}
+      <span class="note" style="margin-left:auto">このページの URL で同じ表と図を開けます．数えるのは「連携相談数に計上」の記録です．</span>
+    </form>
+  </div>
+
+  <div class="card">
+    <h2>集計区分の推移（サンキー図）</h2>
+    <p class="note" style="margin-bottom:8px">横軸は年度，帯の太さは件数です．同じ集計区分を年度の間で帯でつなぎます．帯にマウスを置くと件数が出ます．</p>
+    <div id="sankey"></div>
+  </div>
+  <div class="card">
+    <h2>連携相談の結果の集計</h2>
+    <div style="overflow-x:auto">
+    <table>
+      <thead><tr><th></th>{% for y in years %}<th>{{ y }}年度</th>{% endfor %}<th>計</th></tr></thead>
+      <tbody>
+        {% for r in summary %}
+        <tr class="{{ 'strong' if r.strong }}"><th title="{{ r.note }}">{{ r.name }}</th>
+          {% for v in r['values'] %}<td>{{ v }}</td>{% endfor %}
+          <td class="sum">{% if r.name == '成約率' %}{% set t = summary[1]['values']|sum %}{% set c = summary[2]['values']|sum %}{{ ((c / t * 100)|round|int ~ '%') if t else '—' }}{% else %}{{ r['values']|sum }}{% endif %}</td></tr>
+        {% endfor %}
+        <tr class="sec"><th colspan="{{ years|length + 2 }}">集計区分（実績報告書準拠）</th></tr>
+        {% for r in by_outcome %}
+        <tr class="sub"><th><span class="swatch" data-cat="{{ r.name }}"></span>{{ r.name }}</th>
+          {% for v in r['values'] %}<td>{{ v }}</td>{% endfor %}<td class="sum">{{ r['values']|sum }}</td></tr>
+        {% endfor %}
+        <tr class="sec"><th colspan="{{ years|length + 2 }}">結果</th></tr>
+        {% for r in by_result %}
+        <tr class="sub"><th>{{ r.name }}</th>{% for v in r['values'] %}<td>{{ v }}</td>{% endfor %}<td class="sum">{{ r['values']|sum }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    </div>
+    <p class="note" style="margin-top:8px">成約＝集計区分が {{ contracted_names|join('・') }} のもの．不成約数＝連携相談数－成約数（継続協議・不成立・未記入を含む）．</p>
+  </div>
+
+</div>
+<div id="tip"></div>
+<script>
+const YEARS = {{ years|tojson }};
+const CATS = {{ by_outcome|tojson }};
+const PALETTE = { '連携事業': '#6d5fb8', '受託研究': '#0ea5e9', '受託事業': '#14b8a6', '共同研究': '#f59e0b',
+  '共同事業': '#ef4444', '学術指導': '#84cc16', '継続協議': '#a3a3a3', '不成立': '#525252', 'その他': '#d946ef', '（未記入）': '#e5e7eb' };
+const EXTRA = ['#64748b', '#be185d', '#0f766e', '#a16207'];
+function color(name, i) { return PALETTE[name] || EXTRA[i % EXTRA.length]; }
+document.querySelectorAll('.swatch').forEach((s, i) => s.style.background = color(s.dataset.cat, i));
+
+(function drawSankey() {
+  const box = document.getElementById('sankey');
+  if (!YEARS.length || !CATS.length) { box.innerHTML = '<p class="note">この範囲の記録はありません．</p>'; return; }
+  const W = Math.max(720, 150 * YEARS.length), H = 380, top = 24, left = 110, right = 30, nodeW = 14, gap = 6;
+  const colTotals = YEARS.map((_, j) => CATS.reduce((s, c) => s + c.values[j], 0));
+  const maxT = Math.max(1, ...colTotals);
+  const usable = H - top - 30 - gap * (CATS.length - 1);
+  const k = usable / maxT;
+  const xs = YEARS.map((_, j) => YEARS.length === 1 ? left : left + j * (W - left - right - nodeW) / (YEARS.length - 1));
+  // 各年度の中で，集計区分を同じ順に縦に積む
+  // 下から上へ積む（積み上げ表示）．最初の集計区分がいちばん下
+  const base = H - 30;
+  const pos = YEARS.map((_, j) => { let y = base; return CATS.map(c => { const h = c.values[j] * k; y -= h; const p = { y, h }; if (h > 0) y -= gap; return p; }); });
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('width', W); svg.setAttribute('height', H); svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  const tip = document.getElementById('tip');
+  function hover(el, text) {
+    el.addEventListener('mousemove', e => { tip.style.display = 'block'; tip.textContent = text; tip.style.left = (e.clientX + 12) + 'px'; tip.style.top = (e.clientY + 12) + 'px'; });
+    el.addEventListener('mouseleave', () => tip.style.display = 'none');
+  }
+  // 帯（年度 j → j+1）
+  CATS.forEach((c, i) => {
+    for (let j = 0; j + 1 < YEARS.length; j++) {
+      const a = pos[j][i], b = pos[j + 1][i];
+      if (a.h <= 0 || b.h <= 0) continue;
+      const x0 = xs[j] + nodeW, x1 = xs[j + 1], mx = (x0 + x1) / 2;
+      const d = `M${x0},${a.y} C${mx},${a.y} ${mx},${b.y} ${x1},${b.y} L${x1},${b.y + b.h} C${mx},${b.y + b.h} ${mx},${a.y + a.h} ${x0},${a.y + a.h} Z`;
+      const p = document.createElementNS(ns, 'path');
+      p.setAttribute('d', d); p.setAttribute('fill', color(c.name, i)); p.setAttribute('fill-opacity', '0.35');
+      hover(p, `${c.name}：${YEARS[j]}年度 ${c.values[j]}件 → ${YEARS[j + 1]}年度 ${c.values[j + 1]}件`);
+      svg.appendChild(p);
+    }
+  });
+  // 節点と数
+  CATS.forEach((c, i) => YEARS.forEach((y, j) => {
+    const p = pos[j][i]; if (p.h <= 0) return;
+    const r = document.createElementNS(ns, 'rect');
+    r.setAttribute('x', xs[j]); r.setAttribute('y', p.y); r.setAttribute('width', nodeW); r.setAttribute('height', Math.max(p.h, 1));
+    r.setAttribute('fill', color(c.name, i)); hover(r, `${y}年度 ${c.name}：${c.values[j]}件`); svg.appendChild(r);
+    if (p.h >= 12) { const t = document.createElementNS(ns, 'text'); t.setAttribute('x', xs[j] + nodeW + 3); t.setAttribute('y', p.y + p.h / 2 + 4); t.textContent = c.values[j]; svg.appendChild(t); }
+  }));
+  // 左端の名前（最初に件数のある年度の位置に）
+  CATS.forEach((c, i) => {
+    const j = c.values.findIndex(v => v > 0); if (j < 0) return;
+    const p = pos[j][i]; const t = document.createElementNS(ns, 'text');
+    t.setAttribute('x', xs[j] - 6); t.setAttribute('y', p.y + p.h / 2 + 4); t.setAttribute('text-anchor', 'end'); t.textContent = c.name; svg.appendChild(t);
+  });
+  // 年度の見出しと合計
+  YEARS.forEach((y, j) => {
+    const t = document.createElementNS(ns, 'text');
+    t.setAttribute('x', xs[j] + nodeW / 2); t.setAttribute('y', H - 8); t.setAttribute('text-anchor', 'middle');
+    t.textContent = `${y}年度（${colTotals[j]}）`; svg.appendChild(t);
+  });
+  box.appendChild(svg);
+})();
+</script>
+</body>
+</html>

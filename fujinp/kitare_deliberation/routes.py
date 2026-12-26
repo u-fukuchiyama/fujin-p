@@ -722,7 +722,18 @@ def index():
         is_secretariat=is_secretariat(user_id),
         can_manage_categories=can_manage_categories(user_id),
         ext_engagement_visible=_ext_engagement_visible(user_id),
+        can_t0604=_can_t0604(user_id),
     )
+
+
+def _can_t0604(user_id):
+    """事務局タブの T_06_04 転記を出すか（連携審査_管理者・admin）"""
+    try:
+        from .t0604 import can_t0604
+        return can_t0604(user_id)
+    except Exception as e:
+        logging.warning("_can_t0604: %s", e)
+        return False
 
 
 @kitare_deliberation_bp.route('/new')
@@ -2319,8 +2330,8 @@ def api_my_cases():
 @kitare_deliberation_bp.route('/api/business_cases', methods=['GET'])
 @login_required
 def api_business_cases():
-    """業務会議タブ：受理判断が必要な案件＋全案件。業務会議メンバーのみ。
-       クエリ: fiscal_year（任意）, status（任意）"""
+    """事務局タブ（旧 業務会議タブ）：案件一覧。業務会議メンバーのみ。
+       クエリ: fiscal_year（任意）, status（任意．pre_review＝附議前の3状態）"""
     user_id = session.get('user_id')
     if not is_business(user_id):
         return jsonify({'success': False, 'error': '権限がありません'}), 403
@@ -2330,7 +2341,10 @@ def api_business_cases():
     where, params = [], []
     if fy:
         where.append("c.fiscal_year = %s"); params.append(fy)
-    if status and status in STATUS_LABELS:
+    if status == 'pre_review':
+        # 事務局の手が要る案件：附議前（チャンネル開設〜申請受付）
+        where.append("c.status IN ('channel_open', 'documents_uploading', 'submitted')")
+    elif status and status in STATUS_LABELS:
         where.append("c.status = %s"); params.append(status)
     where_sql = ('WHERE ' + ' AND '.join(where)) if where else ''
 

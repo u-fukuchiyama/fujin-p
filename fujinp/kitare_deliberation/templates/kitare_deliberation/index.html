@@ -68,6 +68,39 @@
             font-size: 0.85rem; font-weight: 600; white-space: nowrap;
         }
         .tool-btn:hover { opacity: 0.9; }
+        .subtabs { display: flex; gap: 4px; flex-wrap: wrap; border-bottom: 2px solid #e5e7eb; margin-bottom: 12px; }
+        .subtab { padding: 8px 16px; background: #f3f0ff; color: #4a3a7a; border: none; border-radius: 8px 8px 0 0;
+                  cursor: pointer; font-size: 0.86rem; font-weight: 700; text-decoration: none; margin-bottom: -2px;
+                  border-bottom: 2px solid transparent; }
+        .subtab:hover { background: #e9e4ff; }
+        .ext-go { display: inline-block; padding: 10px 20px; background: #6d5fb8; color: white; border-radius: 8px;
+                  text-decoration: none; font-weight: 700; font-size: 0.9rem; }
+        .ext-go:hover { opacity: 0.9; }
+        .cs-form { border: 2px solid #6d5fb8; border-radius: 10px; padding: 12px 14px; margin: 10px 0 14px; background: #faf9ff; }
+        .cs-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 8px 14px; }
+        .cs-grid label { display: block; font-size: 0.78rem; color: #4b5563; font-weight: 600; }
+        .cs-grid input, .cs-grid select, .cs-grid textarea, .cs-wide textarea { width: 100%; padding: 4px 6px; border: 1px solid #d1d5db; border-radius: 4px; font-size: 0.83rem; font-family: inherit; }
+        .cs-wide { margin-top: 8px; }
+        .cs-wide label { display: block; font-size: 0.78rem; color: #4b5563; font-weight: 600; }
+        .cs-sec { font-weight: 700; color: #4a3a7a; font-size: 0.84rem; margin: 12px 0 6px; border-bottom: 1px solid #e5e7eb; padding-bottom: 3px; }
+        .cs-stat { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; margin: 8px 0 14px; }
+        .cs-stat .box { border: 1px solid #e5e7eb; border-radius: 8px; padding: 8px 10px; font-size: 0.82rem; background: white; }
+        .cs-stat .box b { color: #4a3a7a; }
+        .cs-stat .big { font-size: 1.4rem; font-weight: 700; color: #4a3a7a; }
+        .cs-pg { font-size: 0.75rem; padding: 1px 7px; border-radius: 8px; font-weight: 700; }
+        .cs-pg-受付 { background: #ddd6fe; color: #5b21b6; } .cs-pg-対応中 { background: #fef3c7; color: #92400e; } .cs-pg-完了 { background: #e5e7eb; color: #374151; }
+        .cs-modal { position: fixed; inset: 0; background: rgba(30, 20, 60, 0.45); z-index: 1000; display: flex;
+                    align-items: flex-start; justify-content: center; padding: 40px 16px; overflow-y: auto; }
+        .cs-modal-box { background: white; border-radius: 12px; width: min(920px, 100%); box-shadow: 0 12px 40px rgba(0,0,0,0.25); }
+        .cs-modal-box .cs-form { margin: 0; border: none; background: white; }
+        .cs-view { width: 100%; border-collapse: collapse; font-size: 0.86rem; table-layout: fixed; }
+        .cs-view th { text-align: left; width: 14em; color: #4b5563; font-weight: 600; padding: 6px 10px; vertical-align: top;
+                      background: #f8fafc; border-bottom: 1px solid #eef0f3; }
+        .cs-view td { padding: 6px 10px; border-bottom: 1px solid #eef0f3; white-space: pre-wrap; word-break: break-word; }
+        .cs-view td.empty { color: #c0c4cc; }
+        .com-csv { font-size: 0.8rem; font-weight: 700; color: #6d5fb8; margin-left: 8px; }
+        .com-counts { font-size: 0.8rem; color: #6b7280; margin-left: 6px; }
+        .subtab.active { background: #6d5fb8; color: white; border-bottom-color: #6d5fb8; }
         .ctrl-bar {
             margin-bottom: 12px; font-size: 0.86rem;
             display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
@@ -137,6 +170,35 @@
         .bc-go { margin-top: 10px; font-size: 0.8rem; font-weight: 700; color: #4a3a7a; text-align: right; }
         .board-card.ext .bc-go { color: #1e3a5f; }
         .delib-title { font-size: 0.95rem; color: #4a3a7a; margin: 4px 0 10px; }
+
+        .sub-h { font-size: 0.95rem; color: #4a3a7a; margin: 18px 0 8px; }
+        .t6-sum { font-size: 0.85rem; color: #374151; margin: 4px 0 8px; }
+        .t6-done { background: #dcfce7; color: #166534; border-radius: 6px; padding: 7px 12px; font-size: 0.85rem; margin-bottom: 8px; font-weight: 600; }
+        tr.sel td { background: #f5f3ff; }
+        .t6-matched-box { margin-top: 10px; font-size: 0.83rem; }
+        .t6-matched-box summary { cursor: pointer; color: #854d0e; }
+        .t6-panel { border: 2px solid #6d5fb8; border-radius: 10px; padding: 14px 16px; margin-top: 14px; background: #faf9ff; }
+        .t6-title { font-weight: 700; color: #4a3a7a; margin-bottom: 10px; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+        .t6-link { font-size: 0.8rem; font-weight: 600; color: #6d5fb8; }
+        .t6-x { margin-left: auto; border: none; background: none; font-size: 1rem; cursor: pointer; color: #6b7280; }
+        .t6-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+        @media (max-width: 860px) { .t6-cols { grid-template-columns: 1fr; } }
+        .t6-h { font-weight: 700; font-size: 0.85rem; color: #374151; margin: 10px 0 6px; }
+        .t6-kv { width: 100%; border-collapse: collapse; font-size: 0.83rem; background: white; }
+        .t6-kv th { text-align: left; width: 8.5em; color: #4b5563; font-weight: 600; padding: 5px 8px; border-bottom: 1px solid #eef0f3; vertical-align: top; background: #f8fafc; }
+        .t6-kv td { padding: 5px 8px; border-bottom: 1px solid #eef0f3; }
+        .t6-form input, .t6-form textarea { width: 100%; padding: 4px 6px; border: 1px solid #d1d5db; border-radius: 4px; font-size: 0.83rem; font-family: inherit; }
+        .t6-table { border-collapse: collapse; width: 100%; font-size: 0.76rem; background: white; }
+        .t6-table th, .t6-table td { border: 1px solid #e5e7eb; padding: 4px 6px; vertical-align: top; }
+        .t6-table th { background: #f8fafc; white-space: nowrap; }
+        .t6-table tr.hit td { background: #fef3c7; }
+        .t6-table td.num { text-align: right; white-space: nowrap; }
+        .t6-note { font-size: 0.8rem; color: #6b7280; margin-top: 8px; }
+        .t6-acts { margin-top: 12px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+        .t6-btn { padding: 6px 14px; border: none; border-radius: 6px; font-weight: 700; cursor: pointer; font-size: 0.83rem; background: #e5e7eb; color: #374151; }
+        .t6-btn.go { background: #6d5fb8; color: white; }
+        .t6-btn.warn { background: #f59e0b; color: white; }
+        .t6-msg { font-size: 0.8rem; }
     </style>
 </head>
 <body>
@@ -162,8 +224,8 @@
 
     <div class="tabs" id="tabs">
         <button class="tab active" data-tab="applicant">申請者</button>
-        {% if is_business %}
-        <button class="tab" data-tab="business">業務会議</button>
+        {% if is_business or can_t0604 %}
+        <button class="tab" data-tab="business">事務局</button>
         {% endif %}
         {% if is_committee or ext_engagement_visible %}
         <button class="tab" data-tab="committee">運営委員会</button>
@@ -189,40 +251,93 @@
         </div>
     </div>
 
-    {% if is_business %}
-    <!-- 業務会議タブ -->
+    {% if is_business or can_t0604 %}
+    <!-- 事務局タブ（旧 業務会議タブ．2026-12-20 改修） -->
     <div class="card tab-panel" id="panel-business" style="display:none">
-        <h2>業務会議</h2>
-        <div class="panel-toolbar">
-            {% if can_manage_categories %}
-            <a href="{{ url_for('kitare_deliberation.categories_admin') }}" class="tool-btn">🏷 カテゴリー管理</a>
+        <h2>事務局</h2>
+        <!-- 事務局の中のタブ（2026-12-20）：連携相談・連携審査後処理はこの場で切り替え，
+             Bot通知一覧・カテゴリー管理はそれぞれの画面を開く -->
+        <div class="subtabs" id="subtabs">
+            {% if is_business %}
+            <button class="subtab" data-sub="consult">連携相談</button>
             {% endif %}
-            <a href="{{ url_for('kitare_deliberation.notifications_list') }}" class="tool-btn">📨 通知一覧</a>
-            {# 今後、業務会議向けのボタンをここに追加する #}
+            {% if can_t0604 %}
+            <button class="subtab" data-sub="post">連携審査後処理</button>
+            {% endif %}
+            {% if is_business %}
+            <a class="subtab" href="{{ url_for('kitare_deliberation.notifications_list') }}">Bot通知一覧</a>
+            {% endif %}
+            {% if can_manage_categories %}
+            <a class="subtab" href="{{ url_for('kitare_deliberation.categories_admin') }}">カテゴリー管理</a>
+            {% endif %}
         </div>
+
+        {% if is_business %}
+        <div class="sub-panel" id="sub-consult" style="display:none">
+        <h3 class="sub-h">連携相談台帳</h3>
         <div class="tab-desc">
-            委員長・事務局による協議の場です。申請を受け取り、附議するか（受理判断）を
-            決め、書類を整え、審議を開始します。「申請受付」の案件は受理判断が必要です。
+            連携相談（外からの連携の依頼）を1件1行で登録し，対応の経過を書き足して進めます．通常審議に附議したときは，その案件を結び付けます．
+            「集計」で年度の件数を，「CSV」で一覧を出せます．
+        </div>
+        <div class="ctrl-bar">
+            <button class="t6-btn go" id="cs-new">＋ 新しい連携相談</button>
+            <span>年度：<select id="cs-fy"></select></span>
+            <span>進行：
+                <select id="cs-pg">
+                    <option value="">すべて</option>
+                    <option value="open">完了していないもの</option>
+                    <option value="受付">受付</option><option value="対応中">対応中</option><option value="完了">完了</option>
+                </select>
+            </span>
+            <input id="cs-q" placeholder="依頼者・内容・教員で絞る" style="padding:5px 8px;border:1px solid #d1d5db;border-radius:6px;font-size:0.84rem">
+            <button class="t6-btn" id="cs-stats-btn">集計</button>
+            <a class="t6-btn go" id="cs-statspage" href="{{ url_for('kitare_deliberation.consult_stats_page') }}" style="text-decoration:none">連携相談stats</a>
+            <a class="com-csv" id="cs-csv" href="#">CSV</a>
+            <a class="com-csv" id="cs-imp-btn" href="#" style="margin-left:14px">Excel から取り込む</a>
+        </div>
+        <div id="cs-imp" style="display:none" class="cs-form">
+            <div class="t6-title">過去の記録の取り込み（連携依頼一覧表）<button class="t6-x" id="cs-imp-close">✕</button></div>
+            <div class="t6-note" style="margin:0 0 8px">事務局の Excel（シート「令和N年度案件」）を年度ごとに台帳へ入れます．列はシートごとに見出しで見つけ，
+                台帳の選択肢に寄せます．寄せられない値は備考に元のまま残します．まず「点検」で年度ごとの件数を確かめてください．
+                台帳にもう記録がある年度は飛ばします（「置き換え」にすると，その年度の記録を消してから入れます）．</div>
+            <input type="file" id="cs-imp-file" accept=".xlsx,.xlsm">
+            <label style="font-size:0.82rem;margin-left:10px"><input type="checkbox" id="cs-imp-replace"> 同じ年度を置き換える</label>
+            <div class="t6-acts"><button class="t6-btn" id="cs-imp-check">点検</button>
+                <button class="t6-btn go" id="cs-imp-run" disabled>取り込む</button><span class="t6-msg" id="cs-imp-msg"></span></div>
+            <div id="cs-imp-report"></div>
+        </div>
+        <div id="cs-stats"></div>
+        <!-- 連携相談の1件：読むだけの表示（直す で編集に切り替え）．ポップアップで出す -->
+        <div class="cs-modal" id="cs-modal" style="display:none"><div class="cs-modal-box"><div id="cs-form"></div></div></div>
+        <div style="overflow-x:auto">
+            <table>
+                <thead><tr><th>整理番号</th><th>依頼日</th><th>依頼者</th><th>依頼内容</th><th>対応教員等</th>
+                    <th>結果</th><th>集計区分</th><th>進行</th><th></th></tr></thead>
+                <tbody id="tbody-consult"><tr><td colspan="9" class="empty-msg">読み込み中…</td></tr></tbody>
+            </table>
+        </div>
+
+        <h3 class="sub-h" style="margin-top:26px">通常審議の受付</h3>
+        <div class="tab-desc">
+            申請を受け取り，附議するか（受理判断）を決め，書類を整えて審議を始めるところです．
+            既定では附議前の案件（チャンネル開設・書類提出中・申請受付）だけを出します．「申請受付」の案件は受理判断が必要です．
+            附議したあとの案件は運営委員会タブで見ます．
         </div>
         <div class="ctrl-bar">
             <span>年度：
                 <select id="biz-fy">
                     <option value="">すべて</option>
                     {% for y in range(current_fy, current_fy - 6, -1) %}
-                    <option value="{{ y }}" {% if y == current_fy %}selected{% endif %}>{{ y }}年度</option>
+                    <option value="{{ y }}">{{ y }}年度</option>
                     {% endfor %}
                 </select>
             </span>
             <span>状態：
                 <select id="biz-status">
-                    <option value="">すべて</option>
+                    <option value="pre_review" selected>附議前（受理判断まで）</option>
                     <option value="submitted">申請受付（要受理判断）</option>
-                    <option value="accepted_review">審議中</option>
-                    <option value="approved">可決</option>
-                    <option value="rejected">否決</option>
                     <option value="not_accepted">不受理</option>
-                    <option value="withdrawn">取り下げ</option>
-                    <option value="terminated">打ち切り</option>
+                    <option value="">すべて</option>
                 </select>
             </span>
         </div>
@@ -237,19 +352,53 @@
                 </tbody>
             </table>
         </div>
-        <div style="margin-top:12px">
-            <a href="{{ url_for('kitare_deliberation.report') }}" class="nav-btn secondary">年度報告を見る</a>
         </div>
+        {% endif %}
+
+        {% if can_t0604 %}
+        <div class="sub-panel" id="sub-post" style="display:none">
+        <h3 class="sub-h" id="t0604">T_06_04 転記（連携申請審査の承認案件 → 受託共同研究事業費受入実績）</h3>
+        <div class="tab-desc">
+            連携申請審査で承認され，まだ T_06_04 に転記していない案件の一覧です．1件ずつ「転記」を押すと，
+            案件の詳細と転記案が出ます．確かめて（必要なら転記案を直して）「承認して転記」を押すと，T_06_04 に1行足します．
+        </div>
+        <div id="t6-list"><div class="empty-msg">読み込み中…</div></div>
+        <div id="t6-detail"></div>
+
+        <h3 class="sub-h" id="etra">Eトラの外部資金台帳を更新</h3>
+        <div class="tab-desc">
+            Eトラの外部資金とりまとめは，Eトラの外部資金台帳から描かれます．台帳は T_06_03・T_06_04 を取り込んで作るので，
+            T_06_04 に転記したら，ここで台帳を更新してください（Eトラの「公式テーブルから取り込む」と同じ処理です）．
+            まず「点検」で何が変わるかを確かめ，よければ「更新する」を押します．
+        </div>
+        <div class="t6-acts" style="margin-top:0">
+            <button class="t6-btn" id="etra-check">点検（台帳は変えない）</button>
+            <button class="t6-btn go" id="etra-run" disabled>更新する</button>
+            <span class="t6-msg" id="etra-msg"></span>
+        </div>
+        <div id="etra-report"></div>
+        </div>
+        {% endif %}
     </div>
     {% endif %}
 
     {% if is_committee or ext_engagement_visible %}
-    <!-- 運営委員会タブ（ボード：通常審議／外部連携審査） -->
+    <!-- 運営委員会タブ（2026-12-20 改修：事務局タブと同じタブの作り） -->
     <div class="card tab-panel" id="panel-committee" style="display:none">
         <h2>運営委員会</h2>
+        <div class="subtabs" id="com-subtabs">
+            {% if is_committee %}
+            <button class="subtab" data-sub="delib">通常審議</button>
+            {% endif %}
+            {% if ext_engagement_visible %}
+            <button class="subtab" data-sub="ext">外部連携審査</button>
+            {% endif %}
+        </div>
+
+        {% if is_committee %}
+        <div class="sub-panel" id="sub-delib" style="display:none">
         <div class="tab-desc">
-            運営委員会で扱う案件の入口です。通常審議（キターレオンライン審議）と外部連携審査（受託・共同の研究・事業）の
-            それぞれについて、状態ごとの件数を示します。カードを押すと案件の一覧が開きます。
+            附議された案件の審議と議決です．取り下げ・打ち切りも出します（不受理は除きます）．COI（利益相反）の案件はあなたの一覧から除かれます．
         </div>
         <div class="ctrl-bar">
             <span>年度：
@@ -260,34 +409,6 @@
                     {% endfor %}
                 </select>
             </span>
-        </div>
-        <div class="board">
-            {% if is_committee %}
-            <a class="board-card delib active" id="card-delib" href="#delib-section">
-                <div class="bc-head"><span class="bc-title">🏞️ 通常審議</span><span class="bc-total" id="total-delib"></span></div>
-                <div class="bc-sub">キターレオンライン審議　附議された案件の審議と議決</div>
-                <div class="bc-badges" id="badges-delib"><span class="bc-loading">読み込み中…</span></div>
-                <div class="bc-go">一覧を見る ↓</div>
-            </a>
-            {% endif %}
-            {% if ext_engagement_visible %}
-            <a class="board-card ext" id="card-ext" href="{{ url_for('ext_engagement.index') }}?tab=all">
-                <div class="bc-head"><span class="bc-title">📦 外部連携審査</span><span class="bc-total" id="total-ext"></span></div>
-                <div class="bc-sub">連携審査委員会　受託研究・受託事業・共同研究・共同事業</div>
-                <div class="bc-badges" id="badges-ext"><span class="bc-loading">読み込み中…</span></div>
-                <div class="bc-go">全件の一覧を開く →</div>
-            </a>
-            {% endif %}
-        </div>
-        {% if is_committee %}
-        <div id="delib-section">
-        <h3 class="delib-title">🏞️ 通常審議の案件</h3>
-        <div class="tab-desc">
-            附議された案件を審議する場です。委員は審議に参加し、委員長が議決します。
-            公平性のため、取り下げ・打ち切りを含む案件を表示します（不受理は除きます）。
-            COI（利益相反）の案件はあなたの一覧から除かれます。
-        </div>
-        <div class="ctrl-bar">
             <span>状態：
                 <select id="com-status">
                     <option value="">すべて</option>
@@ -299,18 +420,33 @@
                     <option value="terminated">打ち切り</option>
                 </select>
             </span>
+            <span class="com-counts" id="com-counts"></span>
+            {% if is_business %}
+            <a class="com-csv" id="com-csv" href="#" title="この年度の全案件（不受理を含む）を CSV で">CSV</a>
+            {% endif %}
         </div>
         <div style="overflow-x:auto">
             <table>
                 <thead><tr>
                     <th>案件番号</th><th>案件名</th><th>カテゴリー</th><th>申請者</th>
-                    <th>審議期日</th><th>ステータス</th><th>操作</th>
+                    <th>受付日</th><th>審議期日</th><th>終局日</th><th>ステータス</th><th>操作</th>
                 </tr></thead>
                 <tbody id="tbody-committee">
-                    <tr><td colspan="7" class="empty-msg">読み込み中…</td></tr>
+                    <tr><td colspan="9" class="empty-msg">読み込み中…</td></tr>
                 </tbody>
             </table>
         </div>
+        </div>
+        {% endif %}
+
+        {% if ext_engagement_visible %}
+        <!-- 外部連携審査：いまは別アプリ（連携申請審査）を別ウィンドウで開く．いずれこのタブに統合する -->
+        <div class="sub-panel" id="sub-ext" style="display:none">
+        <div class="tab-desc">
+            外部連携審査（受託研究・受託事業・共同研究・共同事業）は，いまは別のアプリ「連携申請審査」で行います．
+            下のボタンで別のウィンドウに開きます．
+        </div>
+        <a class="ext-go" href="{{ url_for('ext_engagement.index') }}?tab=all" target="_blank" rel="noopener">外部連携審査アプリへ ↗</a>
         </div>
         {% endif %}
     </div>
@@ -348,46 +484,20 @@ function showTab(tab) {
 }
 $('#tabs').on('click', '.tab', function() { showTab($(this).data('tab')); });
 
-// ── 運営委員会ボード（通常審議・外部連携審査の状態別件数） ──
-// 対応が要る状態（申請受付・審議中・下書き）は枠付きで目立たせる
-const HOT_STATUSES = ['submitted', 'accepted_review', 'reviewing', 'draft'];
-function boardBadges(data) {
-    if (!data) return '';
-    if (data.error) return '<span class="bc-none" style="color:#ef4444">' + esc(data.error) + '</span>';
-    if (!data.counts.length) return '<span class="bc-none">案件はありません</span>';
-    return data.counts.map(c =>
-        `<span class="bc-badge status-${c.status} s-${c.status}${HOT_STATUSES.indexOf(c.status) >= 0 ? ' hot' : ''}">`
-        + `${esc(c.label)} <b>${c.count}</b></span>`).join('');
-}
+// ── 運営委員会：通常審議の件数 ──
 function loadBoard() {
-    if (!$('#panel-committee').length) return;
+    // 通常審議の状態ごとの件数を，絞り込みの横に1行で出す
+    if (!$('#com-counts').length) return;
     const fy = $('#com-fy').val();
-    // 外部連携審査のカードは「全件」タブ・同じ年度で開く
-    const $ext = $('#card-ext');
-    if ($ext.length) {
-        $ext.attr('href', '{{ url_for("ext_engagement.index") if ext_engagement_visible else "" }}'
-                  + '?tab=all&fiscal_year=' + encodeURIComponent(fy || ''));
-    }
+    // CSV は年度ごと（年度が「すべて」のときは今年度）
+    $('#com-csv').attr('href', URL_BASE + 'api/report/csv' + (fy ? '?fiscal_year=' + encodeURIComponent(fy) : ''));
     $.get(URL_BASE + 'api/committee_overview', fy ? { fiscal_year: fy } : {}, function(resp) {
-        if (!resp.success) {
-            $('#badges-delib, #badges-ext').html('<span class="bc-none" style="color:#ef4444">' + esc(resp.error) + '</span>');
-            return;
-        }
-        if (resp.deliberation) {
-            $('#badges-delib').html(boardBadges(resp.deliberation));
-            $('#total-delib').text('計 ' + resp.deliberation.total + ' 件');
-        }
-        if (resp.engagement) {
-            $('#badges-ext').html(boardBadges(resp.engagement));
-            if (resp.engagement.total !== undefined) $('#total-ext').text('計 ' + resp.engagement.total + ' 件');
-        }
-    }).fail(() => $('#badges-delib, #badges-ext').html('<span class="bc-none" style="color:#ef4444">通信エラー</span>'));
+        const d = resp.success && resp.deliberation;
+        if (!d || d.error || !d.counts) { $('#com-counts').text(''); return; }
+        $('#com-counts').text(d.counts.length
+            ? d.counts.map(c => c.label + ' ' + c.count).join('・') + '（計 ' + d.total + ' 件）' : '');
+    }).fail(() => $('#com-counts').text(''));
 }
-$('#card-delib').on('click', function(ev) {
-    ev.preventDefault();
-    const el = document.getElementById('delib-section');
-    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-});
 
 // ── 申請者タブ ──
 function loadApplicant() {
@@ -415,9 +525,9 @@ function loadApplicant() {
     }).fail(() => $('#tbody-applicant').html('<tr><td colspan="6" class="empty-msg" style="color:#ef4444">通信エラー</td></tr>'));
 }
 
-// ── 業務会議タブ ──
+// ── 事務局タブ：通常審議の受付 ──
 function loadBusiness() {
-    if (!$('#panel-business').length) return;
+    if (!$('#tbody-business').length) return;
     const params = {};
     const fy = $('#biz-fy').val(); const st = $('#biz-status').val();
     if (fy) params.fiscal_year = fy;
@@ -457,11 +567,11 @@ function loadCommittee() {
     if (st) params.status = st;
     $.get(URL_BASE + 'api/committee_cases', params, function(resp) {
         if (!resp.success) {
-            $('#tbody-committee').html('<tr><td colspan="7" class="empty-msg" style="color:#ef4444">' + esc(resp.error) + '</td></tr>');
+            $('#tbody-committee').html('<tr><td colspan="9" class="empty-msg" style="color:#ef4444">' + esc(resp.error) + '</td></tr>');
             return;
         }
         if (!resp.cases.length) {
-            $('#tbody-committee').html('<tr><td colspan="7" class="empty-msg">該当する案件はありません</td></tr>');
+            $('#tbody-committee').html('<tr><td colspan="9" class="empty-msg">該当する案件はありません</td></tr>');
             return;
         }
         let rows = '';
@@ -471,14 +581,336 @@ function loadCommittee() {
                 <td>${esc(c.title)}${personnelTag(c)}</td>
                 <td>${catTag(c)}</td>
                 <td>${esc(c.applicant_name) || '—'}</td>
+                <td>${c.received_date || '—'}</td>
                 <td>${c.deadline || '—'}</td>
+                <td>${c.final_date || '—'}</td>
                 <td>${statusBadge(c.status, c.status_label)}</td>
                 <td><a class="open-btn" href="${URL_BASE}case/${c.id}">開く</a></td>
             </tr>`;
         });
         $('#tbody-committee').html(rows);
-    }).fail(() => $('#tbody-committee').html('<tr><td colspan="7" class="empty-msg" style="color:#ef4444">通信エラー</td></tr>'));
+    }).fail(() => $('#tbody-committee').html('<tr><td colspan="9" class="empty-msg" style="color:#ef4444">通信エラー</td></tr>'));
 }
+
+
+// ── 事務局タブ：T_06_04 転記（一覧 → 詳細・転記案 → 承認） ──
+const T6_NUM = ['経費', '直接経費', '間接経費'];
+const T6_EDIT = ['整理番号', '委託者', '内容', '所属', '担当者', '経費', '直接経費', '間接経費'];
+let t6cur = null;
+function t6yen(v) { return (v === null || v === undefined || v === '') ? '' : Number(v).toLocaleString(); }
+function t6row(c, matched) {
+    return `<tr${t6cur === c.id ? ' class="sel"' : ''}>
+        <td><span class="case-id">${esc(c.case_display_id)}</span></td>
+        <td>${esc(c.title)}</td><td>${esc(c.org_name)}</td><td>${esc(c.approved_date || '—')}</td>
+        <td><button class="t6-btn ${matched ? 'warn' : 'go'} t6-open" data-id="${c.id}">転記</button></td></tr>`;
+}
+function loadT6(msg) {
+    if (!$('#t6-list').length) return;
+    $.get(URL_BASE + 'api/t0604/pending', function(resp) {
+        if (!resp.success) { $('#t6-list').html('<div class="empty-msg" style="color:#ef4444">' + esc(resp.error) + '</div>'); return; }
+        const head = '<thead><tr><th>案件番号</th><th>課題名／事業名</th><th>相手方</th><th>承認日</th><th></th></tr></thead>';
+        let h = (msg ? `<div class="t6-done">${esc(msg)}</div>` : '')
+              + `<div class="t6-sum">未転記 <b>${resp.pending.length}</b> 件（転記済み ${resp.n_linked} 件）</div>`;
+        h += resp.pending.length
+            ? `<div style="overflow-x:auto"><table>${head}<tbody>${resp.pending.map(c => t6row(c, false)).join('')}</tbody></table></div>`
+            : '<div class="empty-msg">未転記の承認案件はありません</div>';
+        if (resp.matched.length) {
+            h += `<details class="t6-matched-box"><summary>年度・委託者・内容が同じ行が T_06_04 にある案件 ${resp.matched.length} 件（手で入れた行と思われます．別の案件として足すときだけ転記します）</summary>
+                  <div style="overflow-x:auto"><table>${head}<tbody>${resp.matched.map(c => t6row(c, true)).join('')}</tbody></table></div></details>`;
+        }
+        $('#t6-list').html(h);
+    }).fail(() => $('#t6-list').html('<div class="empty-msg" style="color:#ef4444">通信エラー</div>'));
+}
+function openT6(id) {
+    t6cur = id;
+    $('#t6-detail').html('<div class="empty-msg">読み込み中…</div>');
+    $('.t6-open').closest('tr').removeClass('sel');
+    $(`.t6-open[data-id="${id}"]`).closest('tr').addClass('sel');
+    $.get(URL_BASE + 'api/t0604/case/' + id, function(r) {
+        if (!r.success) { $('#t6-detail').html('<div class="empty-msg" style="color:#ef4444">' + esc(r.error) + '</div>'); return; }
+        const p = r.proposed;
+        const det = r.detail.map(d => `<tr><th>${esc(d.label)}</th><td>${
+            (d.label === '直接経費' || d.label === '間接経費') ? (d.value === null ? '—' : t6yen(d.value) + ' 円') : esc(d.value === null || d.value === '' ? '—' : String(d.value))}</td></tr>`).join('');
+        const form = T6_EDIT.map(k => {
+            const v = p[k] === null || p[k] === undefined ? '' : String(p[k]);
+            return `<tr><th>${esc(k)}</th><td>${k === '内容'
+                ? `<textarea data-k="${k}" rows="2">${esc(v)}</textarea>`
+                : `<input data-k="${k}" value="${esc(v)}"${T6_NUM.indexOf(k) >= 0 ? ' inputmode="numeric"' : ''}>`}</td></tr>`;
+        }).join('');
+        let near = '';
+        if (r.near.length) {
+            near = `<div class="t6-h">見比べ：T_06_04 の委託年度 ${esc(String(p['委託年度']))} で委託者が同じ行（${r.near.length} 行）</div>
+                <div style="overflow-x:auto"><table class="t6-table"><thead><tr>${r.columns.map(k => `<th>${esc(k)}</th>`).join('')}</tr></thead><tbody>`
+                + r.near.map(x => `<tr${x._same ? ' class="hit"' : ''}>` + r.columns.map(k => T6_NUM.indexOf(k) >= 0
+                    ? `<td class="num">${t6yen(x[k])}</td>` : `<td>${esc(x[k] === null ? '' : String(x[k]))}</td>`).join('') + '</tr>').join('')
+                + '</tbody></table></div>';
+        } else {
+            near = `<div class="t6-note">T_06_04 の委託年度 ${esc(String(p['委託年度']))}（${r.n_rows_year} 行）に，委託者が同じ行はありません．</div>`;
+        }
+        const warn = r.state === 'matched'
+            ? '<div class="t6-note" style="color:#854d0e">年度・委託者・内容が同じ行がもうあります（黄色の行）．同じ案件なら転記は不要です．</div>' : '';
+        $('#t6-detail').html(`<div class="t6-panel">
+            <div class="t6-title">${esc(r.case.case_display_id)}　${esc(r.case.title)}
+                <a href="${esc(r.case_url)}" target="_blank" class="t6-link">審査画面を開く ↗</a>
+                <button class="t6-x" id="t6-close" title="閉じる">✕</button></div>
+            <div class="t6-cols">
+                <div><div class="t6-h">① 未転記アイテムの詳細（連携申請審査）</div><table class="t6-kv">${det}</table></div>
+                <div><div class="t6-h">② 転記案（T_06_04 に足す1行．直せます）</div>
+                    <table class="t6-kv t6-form">${form}
+                        <tr><th>委託年度</th><td>${esc(String(p['委託年度']))}（案件の年度）</td></tr>
+                        <tr><th>備考</th><td>${esc(p['備考'])}<input data-k="備考追記" placeholder="書き足す（任意）" style="margin-top:4px"></td></tr>
+                    </table></div>
+            </div>
+            ${near}${warn}
+            <div class="t6-acts"><div class="t6-h" style="margin:0">③</div>
+                <button class="t6-btn go" id="t6-approve"${r.state === 'matched' ? ' data-even="1"' : ''}>承認して転記</button>
+                <button class="t6-btn" id="t6-cancel">やめる</button>
+                <span class="t6-msg" id="t6-msg"></span></div>
+        </div>`);
+        document.getElementById('t6-detail').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }).fail(() => $('#t6-detail').html('<div class="empty-msg" style="color:#ef4444">通信エラー</div>'));
+}
+function closeT6() { t6cur = null; $('#t6-detail').empty(); $('.t6-open').closest('tr').removeClass('sel'); }
+$(document).on('click', '.t6-open', function() { openT6(Number($(this).data('id'))); });
+$(document).on('click', '#t6-close, #t6-cancel', closeT6);
+$(document).on('click', '#t6-approve', function() {
+    const id = t6cur; if (!id) return;
+    const row = {};
+    $('#t6-detail [data-k]').each(function() { row[$(this).data('k')] = $(this).val(); });
+    const $b = $(this).prop('disabled', true);
+    $.ajax({ url: URL_BASE + 'api/t0604/transfer', method: 'POST', contentType: 'application/json',
+             data: JSON.stringify({ case_id: id, row: row, even_if_matched: !!$b.data('even') }) })
+     .done(function(resp) {
+        if (!resp.success) { $('#t6-msg').css('color', '#ef4444').text(resp.error); $b.prop('disabled', false); return; }
+        const label = (resp.row && resp.row['備考'] || '').replace(/^.*（(.*)）.*$/, '$1');
+        closeT6(); loadT6(`${label} を T_06_04 に転記しました．続けて下の「Eトラの外部資金台帳を更新」で台帳にも反映してください`);
+        
+     })
+     .fail(function(x) {
+        $('#t6-msg').css('color', '#ef4444').text((x.responseJSON && x.responseJSON.error) || '通信エラー');
+        $b.prop('disabled', false);
+     });
+});
+
+// ── 事務局タブ：Eトラの外部資金台帳の更新（点検 → 更新） ──
+function etraReport(j) {
+    const r = j.report;
+    let h = `<div class="${j.dry_run ? 't6-note' : 't6-done'}" style="margin-top:8px">`
+          + (j.dry_run ? '点検の結果（まだ変えていません）：' : '更新しました：')
+          + `新しい行 ${r.created}・書き直す行 ${r.updated}・変わらない行 ${r.unchanged}・消す行 ${r.deleted}（事業に結び付く行 ${r.linked}）</div>`;
+    h += '<ul class="t6-note" style="margin:6px 0 0 18px">' + r.sources.map(s =>
+        `<li>${esc(s.table)}：${s.rows} 行を読み，新しい ${s.created}・書き直す ${s.updated}・同じ ${s.unchanged}`
+        + (s.deleted.length ? `・消す ${s.deleted.length}（${esc(s.deleted.join('，'))}）` : '') + '</li>').join('') + '</ul>';
+    if (r.messages && r.messages.length) {
+        h += '<div class="t6-note" style="color:#854d0e">注意：</div><ul class="t6-note" style="margin:0 0 0 18px;color:#854d0e">'
+           + r.messages.map(m => `<li>${esc(m)}</li>`).join('') + '</ul>';
+    }
+    return h;
+}
+function etraCall(dry) {
+    $('#etra-msg').css('color', '#6b7280').text(dry ? '点検しています…' : '更新しています…');
+    $('#etra-check, #etra-run').prop('disabled', true);
+    $.ajax({ url: URL_BASE + 'api/t0604/etra', method: 'POST', contentType: 'application/json',
+             data: JSON.stringify({ dry_run: dry }) })
+     .done(function(j) {
+        $('#etra-check').prop('disabled', false);
+        if (!j.success) { $('#etra-msg').css('color', '#ef4444').text(j.error); return; }
+        $('#etra-msg').text('');
+        $('#etra-report').html(etraReport(j));
+        const changes = j.report.created + j.report.updated + j.report.deleted;
+        $('#etra-run').prop('disabled', !(j.dry_run && changes > 0));
+        if (j.dry_run && !changes) $('#etra-msg').text('変わるところはありません');
+     })
+     .fail(function(x) {
+        $('#etra-check').prop('disabled', false);
+        $('#etra-msg').css('color', '#ef4444').text((x.responseJSON && x.responseJSON.error) || '通信エラー');
+     });
+}
+$('#etra-check').on('click', function() { etraCall(true); });
+$('#etra-run').on('click', function() {
+    if (confirm('Eトラの外部資金台帳を，いまの T_06_03・T_06_04 に合わせて更新します．よろしいですか．')) etraCall(false);
+});
+
+// ── 事務局の中のタブ ──
+function showSub(sub, bar) {
+    // bar：どのタブの中か（事務局 #subtabs／運営委員会 #com-subtabs）．切り替えはその中だけ
+    const $bar = $(bar || '#subtabs');
+    const $b = $bar.find('.subtab[data-sub="' + sub + '"]');
+    if (!$b.length) return false;
+    $bar.find('.subtab').removeClass('active'); $b.addClass('active');
+    $bar.closest('.tab-panel').find('.sub-panel').hide(); $('#sub-' + sub).show();
+    return true;
+}
+$('#subtabs').on('click', 'button.subtab', function() { showSub($(this).data('sub')); });
+$('#com-subtabs').on('click', 'button.subtab', function() { showSub($(this).data('sub'), '#com-subtabs'); });
+
+// ── 事務局タブ：連携相談台帳 ──
+let cs = { meta: null, rows: [] };
+const CS_TEXT = [
+  ['受付', [['received_at', '依頼日時', 'dt'], ['method', '依頼方法', 'sel'], ['category', 'カテゴリー', 'sel'],
+            ['handled_by', '応対者'], ['answer_due', '回答期限'], ['progress', '進行', 'sel']]],
+  ['依頼者', [['org_name', '団体名'], ['contact_person', '名前'], ['contact_info', '連絡先']]],
+  ['依頼内容', [['budget', '予算の有無'], ['wished_faculty', '連携希望教員']], [['summary', '依頼内容（概要）']]],
+  ['経過', [['dept', '担当部局'], ['policy', '対応方針', 'sel'], ['answered_at', '回答日時'], ['answer_method', '回答方法'],
+            ['faculty', '対応教員等']], [['answer', '回答内容・経過'], ['discussion', '協議概要']]],
+  ['結果と集計', [['result', '結果', 'sel'], ['outcome_type', '集計区分（実績報告書準拠）', 'sel'],
+            ['count_in_stats', '連携相談数に計上', 'chk'], ['with_city', '市との連携事業', 'chk'], ['kitare_case_id', '附議した通常審議の案件', 'case']],
+            [['note', '備考']]],
+];
+function csParams() {
+    const p = {}; const fy = $('#cs-fy').val(), pg = $('#cs-pg').val(), q = $('#cs-q').val().trim();
+    if (fy) p.fiscal_year = fy; if (pg) p.progress = pg; if (q) p.q = q; return p;
+}
+function loadConsultMeta(cb) {
+    if (!$('#tbody-consult').length) return;
+    $.get(URL_BASE + 'api/consult/meta', function(r) {
+        if (!r.success) { $('#tbody-consult').html('<tr><td colspan="9" class="empty-msg" style="color:#ef4444">' + esc(r.error) + '</td></tr>'); return; }
+        cs.meta = r;
+        $('#cs-fy').html('<option value="">すべて</option>' + r.years.map(y => `<option value="${y}"${y === r.current_fy ? ' selected' : ''}>${y}年度</option>`).join(''));
+        loadConsult();
+    });
+}
+function loadConsult() {
+    if (!cs.meta) return;
+    const p = csParams();
+    $('#cs-csv').attr('href', URL_BASE + 'api/consult/csv?' + $.param(p));
+    // 連携相談stats は，記録のある最初の年度から（年度を選んでいればその年度まで）
+    if (cs.meta && cs.meta.years.length) {
+        const ys = cs.meta.years, lo = Math.min(...ys), hi = p.fiscal_year || Math.max(...ys);
+        $('#cs-statspage').attr('href', URL_BASE + 'consult/stats?from=' + lo + '&to=' + hi);
+    }
+    $.get(URL_BASE + 'api/consult/list', p, function(r) {
+        if (!r.success) { $('#tbody-consult').html('<tr><td colspan="9" class="empty-msg" style="color:#ef4444">' + esc(r.error) + '</td></tr>'); return; }
+        cs.rows = r.rows;
+        $('#tbody-consult').html(r.rows.length ? r.rows.map(x => `<tr>
+            <td><span class="case-id">${esc(x.consult_no)}</span></td><td>${esc((x.received_at || '').slice(0, 10)) || '—'}</td>
+            <td>${esc(x.org_name)}</td><td>${esc((x.summary || '').slice(0, 60))}</td><td>${esc(x.faculty || '')}</td>
+            <td>${esc(x.result || '')}</td><td>${esc(x.outcome_type || '')}${x.count_in_stats ? '' : ' <span style="color:#9ca3af">（計上しない）</span>'}</td>
+            <td><span class="cs-pg cs-pg-${esc(x.progress)}">${esc(x.progress)}</span>${x.case_display_id ? '<br><span style="font-size:0.74rem;color:#6d5fb8">附議 ' + esc(x.case_display_id) + '</span>' : ''}</td>
+            <td><button class="t6-btn cs-open" data-id="${x.id}">開く</button></td></tr>`).join('')
+            : '<tr><td colspan="9" class="empty-msg">該当する連携相談はありません</td></tr>');
+        if ($('#cs-stats').children().length) loadConsultStats();
+    });
+}
+function csField(f, row) {
+    const [k, lab, kind] = f; const v = row[k] === null || row[k] === undefined ? '' : row[k];
+    if (kind === 'sel') return `<div><label>${lab}</label><select data-k="${k}"><option value=""></option>`
+        + cs.meta.choices[k].map(o => `<option${o === v ? ' selected' : ''}>${esc(o)}</option>`).join('') + '</select></div>';
+    if (kind === 'chk') return `<div><label><input type="checkbox" data-k="${k}"${v ? ' checked' : ''} style="width:auto"> ${lab}</label></div>`;
+    if (kind === 'case') return `<div><label>${lab}</label><select data-k="${k}"><option value="">（附議していない）</option>`
+        + cs.meta.cases.map(c => `<option value="${c.id}"${c.id === v ? ' selected' : ''}>${esc(c.label)}</option>`).join('') + '</select></div>';
+    if (kind === 'dt') return `<div><label>${lab}</label><input data-k="${k}" value="${esc(String(v))}" placeholder="例：2026-12-20 10:30"></div>`;
+    return `<div><label>${lab}</label><input data-k="${k}" value="${esc(String(v))}"></div>`;
+}
+function csShow(html) { $('#cs-form').html(html); $('#cs-modal').show(); $('body').css('overflow', 'hidden'); }
+function csHide() { $('#cs-modal').hide(); $('#cs-form').empty(); $('body').css('overflow', ''); }
+function csText(k, v) {
+    if (k === 'count_in_stats' || k === 'with_city') return v ? 'はい' : 'いいえ';
+    if (k === 'kitare_case_id') { const c = (cs.meta.cases || []).find(x => x.id === v); return c ? c.label : ''; }
+    return v === null || v === undefined ? '' : String(v);
+}
+function viewConsult(row) {
+    // 読むだけの表示．「直す」で同じ枠の中を編集に切り替える
+    let h = `<div class="cs-form"><div class="t6-title">${esc(row.consult_no)}　<span style="font-weight:400;color:#6b7280">${esc(row.org_name || '')}</span>
+        <span class="cs-pg cs-pg-${esc(row.progress)}">${esc(row.progress)}</span>
+        <button class="t6-x" id="cs-close" title="閉じる">✕</button></div>`;
+    CS_TEXT.forEach(([sec, fields, wide]) => {
+        h += `<div class="cs-sec">${sec}</div><table class="cs-view">`;
+        fields.concat(wide || []).forEach(([k, lab]) => {
+            const t = csText(k, row[k]);
+            h += `<tr><th>${lab}</th><td class="${t ? '' : 'empty'}">${t ? esc(t) : '—'}</td></tr>`;
+        });
+        h += '</table>';
+    });
+    h += `<div class="t6-acts"><button class="t6-btn go" id="cs-edit">直す</button><button class="t6-btn" id="cs-close2">閉じる</button>
+        <span class="t6-note" style="margin-left:auto">最終更新 ${esc(row.updated_at || '—')}</span></div></div>`;
+    csShow(h);
+    $('#cs-form').data('row', row).data('mode', 'view');
+}
+function openConsultForm(row) {
+    const isNew = !row.id;
+    let h = `<div class="cs-form"><div class="t6-title">${isNew ? '新しい連携相談' : esc(row.consult_no) + ' を直す'}
+        <button class="t6-x" id="cs-close" title="閉じる">✕</button></div>`;
+    CS_TEXT.forEach(([sec, fields, wide]) => {
+        h += `<div class="cs-sec">${sec}</div><div class="cs-grid">` + fields.map(f => csField(f, row)).join('') + '</div>';
+        (wide || []).forEach(([k, lab]) => { h += `<div class="cs-wide"><label>${lab}</label><textarea data-k="${k}" rows="3">${esc(row[k] || '')}</textarea></div>`; });
+    });
+    h += `<div class="t6-acts"><button class="t6-btn go" id="cs-save">${isNew ? '登録する' : '保存する'}</button>
+        <button class="t6-btn" id="cs-cancel">やめる</button>${isNew ? '' : '<button class="t6-btn" id="cs-del" style="margin-left:auto;color:#991b1b">削除</button>'}
+        <span class="t6-msg" id="cs-msg"></span></div></div>`;
+    csShow(h);
+    $('#cs-form').data('row', row).data('mode', 'edit');
+}
+function loadConsultStats() {
+    $.get(URL_BASE + 'api/consult/stats', csParams(), function(r) {
+        if (!r.success) { $('#cs-stats').html('<div class="empty-msg" style="color:#ef4444">' + esc(r.error) + '</div>'); return; }
+        const s = r.stats, fy = $('#cs-fy').val();
+        const list = (t, arr) => `<div class="box"><b>${t}</b><br>` + (arr.length ? arr.map(([k, n]) => `${esc(k)} ${n}`).join('<br>') : '—') + '</div>';
+        $('#cs-stats').html(`<div class="cs-stat">
+            <div class="box"><b>${fy ? fy + '年度' : 'すべての年度'}の連携相談数</b><br><span class="big">${s.counted}</span> 件<br>
+              <span style="color:#6b7280">登録 ${s.total} 件（計上しないものを含む）・完了していないもの ${s.open} 件<br>市との連携事業 ${s.with_city} 件・通常審議に附議 ${s.referred} 件</span></div>
+            ${list('集計区分', s.by_outcome)}${list('結果', s.by_result)}${list('カテゴリー', s.by_category)}${list('依頼方法', s.by_method)}
+        </div>`);
+    });
+}
+$('#cs-new').on('click', () => openConsultForm({ progress: '受付', count_in_stats: true, received_at: new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 16).replace('T', ' ') }));
+$(document).on('click', '.cs-open', function() {
+    $.get(URL_BASE + 'api/consult/' + $(this).data('id'), r => { if (r.success) viewConsult(r.row); });
+});
+$(document).on('click', '#cs-edit', () => openConsultForm($('#cs-form').data('row')));
+$(document).on('click', '#cs-close, #cs-close2', csHide);
+// やめる：直している途中なら読む表示に戻る．新規ならポップアップを閉じる
+$(document).on('click', '#cs-cancel', () => { const r = $('#cs-form').data('row'); if (r && r.id) viewConsult(r); else csHide(); });
+// 外側を押す・Esc：読む表示のときだけ閉じる（直している途中の内容を失わないように）
+$('#cs-modal').on('click', e => { if (e.target.id === 'cs-modal' && $('#cs-form').data('mode') === 'view') csHide(); });
+$(document).on('keydown', e => { if (e.key === 'Escape' && $('#cs-modal').is(':visible') && $('#cs-form').data('mode') === 'view') csHide(); });
+$(document).on('click', '#cs-save', function() {
+    const row = $('#cs-form').data('row') || {}; const d = { id: row.id || null, updated_at: row.updated_at || '' };
+    $('#cs-form [data-k]').each(function() { const k = $(this).data('k'); d[k] = this.type === 'checkbox' ? this.checked : $(this).val(); });
+    const $b = $(this).prop('disabled', true);
+    $.ajax({ url: URL_BASE + 'api/consult/save', method: 'POST', contentType: 'application/json', data: JSON.stringify(d) })
+     .done(r => { if (!r.success) { $('#cs-msg').css('color', '#ef4444').text(r.error); $b.prop('disabled', false); return; }
+                  viewConsult(r.row); loadConsultMeta(); })
+     .fail(x => { $('#cs-msg').css('color', '#ef4444').text((x.responseJSON && x.responseJSON.error) || '通信エラー'); $b.prop('disabled', false); });
+});
+$(document).on('click', '#cs-del', function() {
+    const row = $('#cs-form').data('row'); if (!row || !confirm(row.consult_no + ' を台帳から削除します．よろしいですか．')) return;
+    $.post(URL_BASE + 'api/consult/' + row.id + '/delete', () => { csHide(); loadConsult(); });
+});
+$('#cs-stats-btn').on('click', () => { if ($('#cs-stats').children().length) $('#cs-stats').empty(); else loadConsultStats(); });
+$('#cs-fy, #cs-pg').on('change', loadConsult);
+$('#cs-q').on('keydown', e => { if (e.key === 'Enter') loadConsult(); });
+
+// ── 連携相談台帳：Excel の取り込み（点検 → 取り込む） ──
+function csImport(run) {
+    const f = $('#cs-imp-file')[0].files[0];
+    if (!f) { $('#cs-imp-msg').css('color', '#ef4444').text('ファイルを選んでください'); return; }
+    const fd = new FormData(); fd.append('file', f); fd.append('run', run ? '1' : '0');
+    fd.append('replace', $('#cs-imp-replace').prop('checked') ? '1' : '0');
+    $('#cs-imp-check, #cs-imp-run').prop('disabled', true);
+    $('#cs-imp-msg').css('color', '#6b7280').text(run ? '取り込んでいます…' : '点検しています…');
+    $.ajax({ url: URL_BASE + 'api/consult/import', method: 'POST', data: fd, processData: false, contentType: false })
+     .done(function(r) {
+        $('#cs-imp-check').prop('disabled', false);
+        if (!r.success) { $('#cs-imp-msg').css('color', '#ef4444').text(r.error); return; }
+        $('#cs-imp-msg').text(r.run ? '取り込みました' : '点検の結果（まだ入れていません）');
+        $('#cs-imp-report').html('<table class="t6-table" style="margin-top:8px"><thead><tr><th>シート</th><th>年度</th><th>行</th><th>連携相談数に計上</th><th>前年度継続・契約のみ</th><th>台帳にある記録</th><th>扱い</th></tr></thead><tbody>'
+            + r.report.map(x => `<tr><td>${esc(x.sheet)}</td><td>${x.fiscal_year}</td><td class="num">${x.rows}</td><td class="num">${x.counted}</td><td class="num">${x.continuing}</td><td class="num">${x.existing}</td><td>${esc(x.action)}</td></tr>`).join('')
+            + '</tbody></table>');
+        const any = r.report.some(x => x.action.indexOf('飛ばす') < 0);
+        $('#cs-imp-run').prop('disabled', r.run || !any);
+        if (r.run) loadConsultMeta();
+     })
+     .fail(function(x) {
+        $('#cs-imp-check').prop('disabled', false);
+        $('#cs-imp-msg').css('color', '#ef4444').text((x.responseJSON && x.responseJSON.error) || '通信エラー');
+     });
+}
+$('#cs-imp-btn').on('click', e => { e.preventDefault(); $('#cs-imp').toggle(); });
+$('#cs-imp-close').on('click', () => $('#cs-imp').hide());
+$('#cs-imp-check').on('click', () => csImport(false));
+$('#cs-imp-run').on('click', () => { if (confirm('点検の結果のとおり台帳に取り込みます．よろしいですか．')) csImport(true); });
+$('#cs-imp-file, #cs-imp-replace').on('change', () => { $('#cs-imp-run').prop('disabled', true); $('#cs-imp-report').empty(); $('#cs-imp-msg').text(''); });
 
 $('#biz-fy, #biz-status').on('change', loadBusiness);
 $('#com-status').on('change', loadCommittee);
@@ -488,8 +920,17 @@ $(document).ready(function() {
     // 最初に開くタブ：?tab= の指定，無ければ運営委員会（見られる人だけ），それ以外は申請者
     const q = new URLSearchParams(location.search);
     if (!(q.get('tab') && showTab(q.get('tab')))) showTab('committee');
+    // 事務局の中のタブ：#t0604・#etra（連携申請審査からのリンク）は連携審査後処理，ほかは先頭のタブ
+    if (!((location.hash === '#t0604' || location.hash === '#etra') && showSub('post'))) {
+        const first = $('#subtabs button.subtab').first().data('sub');
+        if (first) showSub(first);
+    }
+    const cfirst = $('#com-subtabs button.subtab').first().data('sub');
+    if (cfirst) showSub(cfirst, '#com-subtabs');
     loadApplicant();
     loadBusiness();
+    loadConsultMeta();
+    loadT6();
     loadCommittee();
     loadBoard();
 });

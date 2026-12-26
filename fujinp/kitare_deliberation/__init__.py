@@ -56,6 +56,9 @@ from . import settings  # noqa: E402,F401
 # 通知一覧（Slack_port から送った通知の記録．業務会議だけ．2026-10-19）
 from . import notifications  # noqa: E402,F401
 
+from . import t0604  # noqa: E402,F401  事務局タブの T_06_04 転記（2026-12-20）
+from . import consult  # noqa: E402,F401  事務局タブの連携相談台帳（2026-12-20）
+
 # Slack 通知は Slack_port 経由（2026-10-19）．読み込み時に Slack_port へ登録する
 from .slack_notifier import register_to_slack_port  # noqa: E402
 register_to_slack_port()

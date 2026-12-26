@@ -1033,17 +1033,12 @@ def _public_case_summary(sc):
     return out
 
 
-@ext_engagement_bp.route('/api/cases', methods=['GET'])
-@login_required
-def api_cases():
+def visible_cases(user_id, fiscal_year=None, type_key='', status=''):
+    """その人に見える案件の一覧（api_cases の中身．アーティスト窓口 artapi からも使う．2026-12-19 切り出し）。
+       当事者でない人の結論後の案件は，年度報告の学内向け表示と同じ項目だけにする。"""
+    conn   = mysql.connector.connect(**DatabaseConfig.default())
+    cursor = conn.cursor(dictionary=True)
     try:
-        user_id     = session.get('user_id')
-        fiscal_year = request.args.get('fiscal_year', type=int)
-        type_key    = request.args.get('type_key', '')
-        status      = request.args.get('status', '')
-
-        conn   = mysql.connector.connect(**DatabaseConfig.default())
-        cursor = conn.cursor(dictionary=True)
         where  = ['1=1']; params = []
         if fiscal_year: where.append('fiscal_year = %s'); params.append(fiscal_year)
         if type_key:    where.append('type_key = %s');    params.append(type_key)
@@ -1054,46 +1049,57 @@ def api_cases():
             f"WHERE {' AND '.join(where)} ORDER BY fiscal_year DESC, type_key, seq_no DESC",
             params)
         all_cases = cursor.fetchall()
+    finally:
+        if conn.is_connected():
+            cursor.close(); conn.close()
 
-        visible = []
-        for c in all_cases:
-            if c['status'] == 'draft':
-                # 下書きは事務局（管理者）と委員長が見られる。
-                # 委員長は審議開始を宣言できるため、下書き案件に
-                # アクセスできる必要がある。
-                if is_engagement_admin(user_id) or \
-                   user_is_in_group(user_id, GROUP_CHAIR):
-                    visible.append(c)
-            elif c['status'] == 'reviewing':
-                if can_access_review(user_id, c['id']):
-                    visible.append(c)
-            else:
-                if can_view_concluded(user_id):
-                    visible.append(c)
+    visible = []
+    for c in all_cases:
+        if c['status'] == 'draft':
+            # 下書きは事務局（管理者）と委員長が見られる。
+            # 委員長は審議開始を宣言できるため、下書き案件に
+            # アクセスできる必要がある。
+            if is_engagement_admin(user_id) or \
+               user_is_in_group(user_id, GROUP_CHAIR):
+                visible.append(c)
+        elif c['status'] == 'reviewing':
+            if can_access_review(user_id, c['id']):
+                visible.append(c)
+        else:
+            if can_view_concluded(user_id):
+                visible.append(c)
 
-        open_map = motions.get_open_motion_ids_map()
-        out = []
-        for c in visible:
-            # 案件を開けるのは，審査の当事者（連携審査委員（COIを除く）・
-            # 連携審査_管理者・連携審査_委員長．admin を含む）だけ（2026-10-21）．
-            # 下書き・審議中はここまでの判定で当事者に絞られている．
-            # 結論後の案件は，当事者でない人（執行会議など）には
-            # 年度報告の学内向け表示と同じ項目だけを返し，詳細は開かせない．
-            if c['status'] in ('draft', 'reviewing') or can_access_review(user_id, c['id']):
-                sc = serialize_case(c)
-                sc['open_motion'] = open_map.get(c['id'])
-                sc['can_open'] = True
-            else:
-                sc = _public_case_summary(serialize_case(c))
-            out.append(sc)
-        return jsonify({'success': True, 'cases': out})
+    open_map = motions.get_open_motion_ids_map()
+    out = []
+    for c in visible:
+        # 案件を開けるのは，審査の当事者（連携審査委員（COIを除く）・
+        # 連携審査_管理者・連携審査_委員長．admin を含む）だけ（2026-10-21）．
+        # 下書き・審議中はここまでの判定で当事者に絞られている．
+        # 結論後の案件は，当事者でない人（執行会議など）には
+        # 年度報告の学内向け表示と同じ項目だけを返し，詳細は開かせない．
+        if c['status'] in ('draft', 'reviewing') or can_access_review(user_id, c['id']):
+            sc = serialize_case(c)
+            sc['open_motion'] = open_map.get(c['id'])
+            sc['can_open'] = True
+        else:
+            sc = _public_case_summary(serialize_case(c))
+        out.append(sc)
+    return out
 
+
+@ext_engagement_bp.route('/api/cases', methods=['GET'])
+@login_required
+def api_cases():
+    try:
+        user_id     = session.get('user_id')
+        fiscal_year = request.args.get('fiscal_year', type=int)
+        type_key    = request.args.get('type_key', '')
+        status      = request.args.get('status', '')
+        return jsonify({'success': True,
+                        'cases': visible_cases(user_id, fiscal_year, type_key, status)})
     except Exception as e:
         logging.error("api_cases error: %s", e)
         return jsonify({'success': False, 'error': str(e)}), 500
-    finally:
-        if 'conn' in locals() and conn.is_connected():
-            cursor.close(); conn.close()
 
 
 @ext_engagement_bp.route('/api/case/<int:case_id>', methods=['GET'])
@@ -2558,15 +2564,11 @@ def api_notify_text(case_id):
 # API: 統計ダッシュボード
 # ────────────────────────────────────────────
 
-@ext_engagement_bp.route('/api/stats', methods=['GET'])
-@login_required
-def api_stats():
-    user_id = session.get('user_id')
-    if not can_view_index(user_id):
-        return jsonify({'success': False, 'error': '権限がありません'}), 403
+def compute_stats(fiscal_year):
+    """年度の承認件数・金額の月別集計と，T_06_04 の年度別実績（api_stats の中身．
+       アーティスト窓口 artapi からも使う．2026-12-19 切り出し）。閲覧の可否は呼ぶ側が決める。"""
+    conn_d = conn_f = None
     try:
-        fiscal_year = request.args.get('fiscal_year', get_current_fiscal_year(), type=int)
-
         # 今年度承認案件 (nishida$default)
         conn_d = mysql.connector.connect(**DatabaseConfig.default())
         cur_d  = conn_d.cursor(dictionary=True)
@@ -2637,20 +2639,38 @@ def api_stats():
                 'total_indirect': int(row['total_indirect'] or 0),
             })
         cur_f.close(); conn_f.close()
+        return {'fiscal_year': fiscal_year,
+                'summary': {'total_approved': total_approved, 'total_amount': total_amount},
+                'monthly_series': monthly_series, 'historical': historical}
+    finally:
+        for c in (conn_d, conn_f):
+            try:
+                if c is not None and c.is_connected():
+                    c.close()
+            except Exception:
+                pass
 
+
+@ext_engagement_bp.route('/api/stats', methods=['GET'])
+@login_required
+def api_stats():
+    user_id = session.get('user_id')
+    if not can_view_index(user_id):
+        return jsonify({'success': False, 'error': '権限がありません'}), 403
+    try:
+        fiscal_year = request.args.get('fiscal_year', get_current_fiscal_year(), type=int)
+
+        st = compute_stats(fiscal_year)
         return jsonify({
             'success':       True,
             'fiscal_year':   fiscal_year,
-            'summary':       {'total_approved': total_approved, 'total_amount': total_amount},
-            'monthly_series': monthly_series,
-            'historical':    historical,
+            'summary':       st['summary'],
+            'monthly_series': st['monthly_series'],
+            'historical':    st['historical'],
         })
 
     except Exception as e:
         logging.error("api_stats error: %s", e)
-        for vname in ('conn_d', 'conn_f'):
-            c = locals().get(vname)
-            if c and c.is_connected(): c.close()
         return jsonify({'success': False, 'error': str(e)}), 500
 
 
@@ -2768,6 +2788,10 @@ def api_t0604_sync():
     - 内容      : title を使用（content は備考に含める）
     - 備考      : "ext_engagement ID:{id} / {content}" 形式で自動付記
     """
+    # 2026-12-20：ボタン一つの一括追記は止めた．転記はキターレオンライン審議の事務局タブで
+    # 1件ずつ確かめて行う（kitare_deliberation/t0604.py）．以下の旧処理は参照のため残す．
+    return jsonify({'success': False,
+                    'error': 'T_06_04 への一括追記は止めました．キターレオンライン審議の事務局タブで1件ずつ転記してください'}), 410
     user_id = session.get('user_id')
     if not is_engagement_admin(user_id):
         return jsonify({'success': False, 'error': '権限がありません'}), 403
