@@ -9,602 +9,127 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>{{ page_title }}</title>
+<title>組織情報管理</title>
+{% include '_org_ui.html' %}
 <style>
-  :root { --line:#d9dee5; --head:#eef3f8; --ink:#222; --sub:#667; --acc:#2b6cb0; --warn:#b7791f; --bad:#c53030; }
-  * { box-sizing:border-box; }
-  body { margin:0; font-family:"Segoe UI","Hiragino Sans","Noto Sans JP",sans-serif; color:var(--ink); background:#fafbfc; font-size:14px; }
-  header { display:flex; align-items:center; gap:16px; padding:10px 16px; background:#fff; border-bottom:1px solid var(--line); position:sticky; top:0; z-index:20; }
-  header h1 { font-size:18px; margin:0; }
-  header nav a { margin-left:12px; color:var(--acc); text-decoration:none; font-size:13px; }
-  .bar { display:flex; flex-wrap:wrap; align-items:center; gap:8px; padding:8px 16px; background:#fff; border-bottom:1px solid var(--line); }
-  .tabs button { border:1px solid var(--line); background:#fff; padding:6px 14px; cursor:pointer; border-radius:4px; }
-  .tabs button.on { background:var(--acc); color:#fff; border-color:var(--acc); }
-  #reqTabs .btn.on { background:var(--acc); color:#fff; border-color:var(--acc); }
-  .bar input[type=text], .bar input[type=date], .bar input[type=search] { padding:5px 8px; border:1px solid var(--line); border-radius:4px; }
-  .bar .sp { flex:1; }
-  .btn { border:1px solid var(--line); background:#fff; padding:6px 12px; cursor:pointer; border-radius:4px; font-size:13px; }
-  .btn.pri { background:var(--acc); color:#fff; border-color:var(--acc); }
-  .btn.warn { color:var(--bad); }
-  .btn:disabled { opacity:.5; cursor:default; }
-  .summary { padding:6px 16px; color:var(--sub); font-size:12px; }
-  .wrap { padding:0 16px 8px; overflow:auto; }   /* 高さは JS で画面内に収め，横スクロールバーを常に見せる */
-  table.grid { border-collapse:separate; border-spacing:0; min-width:100%; background:#fff; }
-  table.grid th, table.grid td { border-right:1px solid var(--line); border-bottom:1px solid var(--line); padding:4px 6px; vertical-align:top; }
-  table.grid th { background:var(--head); position:sticky; top:0; z-index:5; text-align:left; white-space:nowrap; }
-  table.grid th:first-child, table.grid td:first-child { position:sticky; left:0; background:#fff; z-index:6; border-left:1px solid var(--line); min-width:260px; max-width:420px; }
-  table.grid th:first-child { z-index:7; background:var(--head); }
-  td.unit { white-space:normal; }
-  td.unit .nm { cursor:default; }
-  td.unit .note { color:var(--sub); font-size:11px; margin-left:6px; }
-  tr.d0 td { background:#f3f6fa; font-weight:600; }
-  tr.d1 td { font-weight:500; }
-  tr.d0 td:first-child { background:#f3f6fa; }
-  .ind { display:inline-block; }
-  .chip { display:inline-block; margin:1px 4px 1px 0; padding:1px 7px; border-radius:10px; border:1px solid #b8bec6; background:#e4e7eb; color:#555; font-size:13px; white-space:nowrap; }
-  .chip.res { border-color:var(--acc); background:#e8f0fb; color:var(--ink); }
-  .chip.vac { border:1px dotted #c9ced5; color:#aab; background:#fff; }
-  .chip.hit { outline:2px solid #f6ad55; }
-  .editing .chip { cursor:pointer; }
-  .editing .chip:hover { background:#ffe9c7; }
-  .editing td.unit .nm { cursor:pointer; text-decoration:underline dotted; }
-  .editing th.role { cursor:pointer; }
-  .add { display:none; color:var(--acc); cursor:pointer; font-size:12px; margin-left:4px; }
-  .editing td:hover .add { display:inline; }
-  tr.hide { display:none; }
-  tr.dim td { opacity:.55; }
-  .empty { padding:30px; color:var(--sub); }
-  /* modal */
-  .ov { position:fixed; inset:0; background:rgba(0,0,0,.35); display:none; align-items:center; justify-content:center; z-index:50; }
-  .ov.on { display:flex; }
-  .md { background:#fff; border-radius:8px; padding:18px 20px; width:520px; max-width:95vw; max-height:90vh; overflow:auto; box-shadow:0 8px 30px rgba(0,0,0,.25); display:flex; flex-direction:column; }
-  .md > *:not(.foot) { flex:0 0 auto; }
-  .md .foot { position:sticky; bottom:-18px; margin-left:-20px; margin-right:-20px; margin-bottom:-18px; padding:10px 20px; background:#fff; border-top:1px solid var(--line); z-index:2; }
-  .md h2 { font-size:16px; margin:0 0 12px; }
-  .md label { display:block; font-size:12px; color:var(--sub); margin-top:8px; }
-  .md input[type=text], .md input[type=date], .md input[type=number], .md select, .md textarea { width:100%; padding:6px 8px; border:1px solid var(--line); border-radius:4px; font-size:14px; }
-  .md .row { display:flex; gap:10px; }
-  .md .row > div { flex:1; }
-  .md .foot { display:flex; gap:8px; margin-top:14px; justify-content:flex-end; }
-  .md .foot .left { margin-right:auto; }
-  .imp pre { background:#f6f8fa; padding:10px; font-size:12px; max-height:260px; overflow:auto; white-space:pre-wrap; }
-  .person { padding:8px 16px; }
-  .person table { border-collapse:collapse; background:#fff; }
-  .person td, .person th { border:1px solid var(--line); padding:3px 8px; font-size:13px; }
-  .nm-table { border-collapse:collapse; width:100%; }
-  .nm-table th, .nm-table td { border-bottom:1px solid var(--line); padding:4px 6px; font-size:13px; text-align:left; vertical-align:middle; }
-  .nm-table select { max-width:220px; padding:3px; }
-  .nm-table .btn { padding:3px 8px; font-size:12px; }
-  .cand { padding:4px 8px; cursor:pointer; font-size:13px; border-bottom:1px solid var(--line); }
-  .cand:hover { background:#e8f0fb; }
-  .cand small { color:var(--sub); }
-  .picked { display:inline-block; padding:2px 8px; border-radius:10px; border:1px solid var(--acc); background:#e8f0fb; }
-  .picked .x { margin-left:6px; cursor:pointer; color:var(--bad); }
-  .lead { font-size:12px; color:var(--sub); padding:6px 16px 0; margin:0; }
-  .pane { padding:8px 16px; }
-  table.list { border-collapse:collapse; width:100%; background:#fff; }
-  table.list th, table.list td { border-bottom:1px solid var(--line); padding:6px 8px; text-align:left; vertical-align:top; font-size:13px; }
-  table.list th { background:var(--head); position:sticky; top:0; z-index:2; white-space:nowrap; }
-  .mini { padding:2px 8px; font-size:12px; }
-  .toast { position:fixed; bottom:16px; left:50%; transform:translateX(-50%); background:#333; color:#fff; padding:8px 16px; border-radius:6px; display:none; z-index:60; }
-</style>
-<style>
-  .ov.inline { position:static; display:none; background:none; z-index:auto; }
-  .ov.inline.on { display:block; }
-  .ov.inline > .md { width:auto !important; max-width:none; max-height:none; box-shadow:none; border:1px solid var(--line); margin:12px 16px; border-radius:6px; }
-  .ov.inline > .md > .foot { display:none; }
-  .ov.inline h2 { font-size:15px; }
-  .card2 { background:#fff; border:1px solid var(--line); border-radius:6px; padding:12px 16px; margin:12px 16px; }
-  .card2 h2 { font-size:15px; margin:0 0 8px; }
-  .card2 p { font-size:12px; color:var(--sub); margin:0 0 8px; }
-</style>
-<style>
-  .layout { display:flex; min-height:calc(100vh - 150px); }
-  .tree { width:46%; min-width:360px; border-right:1px solid var(--line); background:#fff; overflow:auto; max-height:calc(100vh - 150px); padding:6px 0; }
-  .detail { flex:1; padding:10px 16px; overflow:auto; max-height:calc(100vh - 150px); min-width:0; }
-  .tr { display:flex; align-items:center; gap:6px; padding:2px 8px; font-size:13.5px; line-height:1.6; cursor:pointer; white-space:nowrap; }
-  .tr:hover { background:#f2f6fb; }
-  .tr.sel { background:#e1ecfa; }
-  .tr.hit .nm { background:#fff3c4; }
-  .tr.dim { opacity:.5; }
-  .tr .car { width:14px; color:var(--sub); text-align:center; flex:0 0 14px; }
-  .tr .nm { font-weight:500; }
-  .tr.d0 .nm { font-weight:700; }
-  .tr .bd { font-size:11px; padding:0 6px; border-radius:8px; border:1px solid var(--line); color:var(--sub); background:#f7f7f7; }
-  .tr .bd.body { color:#7b341e; background:#fff5eb; border-color:#f6ad55; }
-  .tr .bd.share { color:#2c5282; background:#ebf4ff; border-color:#90cdf4; }
-  .tr .bd.grp { color:#22543d; background:#f0fff4; border-color:#9ae6b4; }
-  .tr .per { font-size:11px; color:var(--sub); }
-  .tr .cnt { font-size:11px; color:var(--sub); margin-left:auto; }
-  .tr .ops { display:inline-flex; gap:2px; }
-  .tr .ops button { padding:0 6px; font-size:11px; line-height:18px; }
-  .tr input.tord, table.mem input.mord { width:44px; text-align:right; padding:0 3px; font-size:12px; border:1px solid var(--line); border-radius:4px; }
-  .detail h3 { margin:0 0 4px; font-size:17px; }
-  .detail .meta { font-size:12px; color:var(--sub); margin-bottom:8px; }
-  .detail .box { background:#fff; border:1px solid var(--line); border-radius:6px; padding:8px 12px; margin-bottom:10px; font-size:13px; }
-  .box.map.on { border-color:#9ae6b4; background:#f0fff4; }
-  .box.map.off { border-color:#fbd38d; background:#fffaf0; }
-  .box.map .mapst { font-weight:700; font-size:12px; padding:1px 8px; border-radius:10px; }
-  .box.map.on .mapst { background:#c6f6d5; color:#22543d; }
-  .box.map.off .mapst { background:#feebc8; color:#7b341e; }
-  details.sect { background:#fff; border:1px solid var(--line); border-radius:6px; padding:6px 10px; margin-bottom:10px; }
-  details.sect summary { cursor:pointer; font-size:13px; margin-bottom:4px; }
-  .kplist { max-height:260px; overflow:auto; border:1px solid var(--line); border-radius:4px; padding:4px 8px; columns:2; column-gap:16px; }
-  .kplist label { display:block; font-size:13px; padding:1px 0; break-inside:avoid; color:var(--ink); }
-  details.sect input[type=date] { width:130px; padding:1px 3px; font-size:12px; }
-  .box.map.ex { border-color:#90cdf4; background:#ebf8ff; }
-  .box.map.ex .mapst { background:#bee3f8; color:#2a4365; }
-  table.mem { border-collapse:collapse; width:100%; font-size:13px; background:#fff; }
-  table.mem th, table.mem td { border-bottom:1px solid var(--line); padding:3px 8px; text-align:left; vertical-align:middle; }
-  table.mem th { background:var(--head); white-space:nowrap; position:sticky; top:0; }
-  table.mem td.id { color:var(--sub); width:60px; font-variant-numeric:tabular-nums; }
-  table.mem td.per { white-space:nowrap; font-variant-numeric:tabular-nums; }
-  table.mem tr.past td { color:#999; }
-  table.mem tr.fut td { background:#fffbea; }
-  table.mem td.role { white-space:nowrap; color:#444; }
-  table.mem tr.rg td { border-top:2px solid var(--line); }
-  .mini { padding:2px 8px; font-size:12px; }
-  .lead { font-size:12px; color:var(--sub); padding:6px 16px 0; margin:0; }
-  .pane { padding:8px 16px; }
-  table.list { border-collapse:collapse; width:100%; background:#fff; }
-  table.list th, table.list td { border-bottom:1px solid var(--line); padding:6px 8px; text-align:left; vertical-align:top; font-size:13px; }
-  table.list th { background:var(--head); position:sticky; top:0; z-index:2; white-space:nowrap; }
-  .plink { display:flex; gap:6px; align-items:center; margin:3px 0; font-size:13px; }
-  .plink input[type=date] { width:140px; padding:2px 4px; }
-  .plink button { white-space:nowrap; }
-  #ovNode .md { width:720px; }
+  .layout { flex:1; min-height:0; display:flex; }
+  .side { width:400px; flex:0 0 400px; min-height:0; display:flex; flex-direction:column; border-right:1px solid var(--line); background:#fff; }
+  .side .tools { background:#dce8f7; border-bottom:1px solid #b4cbe8; padding:9px 10px; } .side .find { flex-basis:100%; max-width:none; }
+  .right { flex:1; min-width:0; min-height:0; display:flex; flex-direction:column; }
+  #tree { flex:1; min-height:0; overflow:auto; padding:6px 8px 14px; }
+  .tr { display:flex; align-items:flex-start; border-radius:4px; font-size:13.5px; } .tr:hover { background:#f2f6fb; } .tr.sel { background:#dbe8f8; }
+  .tr button { border:0; background:none; font:inherit; color:inherit; cursor:pointer; padding:4px 2px; text-align:left; } .tr .car { width:22px; flex:none; text-align:center; color:var(--sub); }
+  .tr .go { flex:1; min-width:0; overflow-wrap:anywhere; } .tr.d0 .nm { font-weight:700; } .tr.hit .nm { background:#fff3c4; }
+  .tr .no { margin-right:5px; } .tr small { color:var(--sub); } .tr .mg { color:#3f5b7a; font-size:12px; } .tr .tag { font-size:11px; padding:0 5px; font-weight:normal; }
+  .st { display:inline-block; border-radius:4px; padding:0 5px; font-size:11px; white-space:nowrap; } .st.draft { background:#fff0c2; color:#744210; border:1px dashed #d4a017; } .st.confirmed { background:#e6f6ec; color:#22543d; border:1px solid #9ae6b4; } .st.real { color:#667; border:1px solid var(--line); }
+  .kids { display:flex; flex-wrap:wrap; gap:6px; } .kids button { border:1px solid #b4cbe8; background:#f4f8fd; border-radius:5px; padding:4px 10px; font:inherit; font-size:13px; cursor:pointer; } .kids button:hover { border-color:var(--acc); }
+  @media (max-width:760px), (max-height:400px){ body { height:auto; display:block; } body > header.topnav { position:static; } #tree { max-height:55vh; } .main { overflow:visible; } }
+  @media (max-width:760px){ .layout { flex-direction:column; } .side { width:auto; flex:none; border-right:0; border-bottom:1px solid var(--line); } .right { flex:none; } }
 </style>
 </head><body>
 {% include '_nav.html' %}
 <div class="bar">
-  <span class="treeonly" style="display:contents">
-    <span>年度</span>
-    <select id="fy" style="padding:4px"></select>
-    <span>時点</span>
-    <input type="date" id="asof" value="{{ today }}">
-    <button class="btn" id="btnToday">今日</button>
-    <label><input type="checkbox" id="allPeriod"> 全期間</label>
-    <input type="search" id="filter" placeholder="ノード名・氏名で絞り込み" style="width:200px;margin-left:8px">
-    <button class="btn mini" id="btnOpenAll">すべて開く</button>
-    <button class="btn mini" id="btnCloseAll">閉じる</button>
-    <span class="sp"></span>
-    <button class="btn" id="btnTop">＋トップノード</button>
-    <button class="btn" id="btnCarry" title="年度末で終わる発令を翌年度へ写します">年度の引き継ぎ</button>
-  </span>
+  <span class="guide">左の目次で部局を選ぶと，いまのメンバーと管理者が右に出ます．変えるときは，その部局の管理ページを開きます．</span>
+  <span class="sp"></span>
+  {% if steward %}<button class="btn" id="btnTop">最上位の部局…</button>{% endif %}
+</div>
+<div class="layout">
+  <div class="side">
+    <div class="tools">
+      <span class="find"><input type="search" id="filter" placeholder="番号・部局名・氏名でさがす" aria-label="番号・部局名・氏名でさがす"></span>
+      <button class="btn mini" id="btnOpenAll">すべて開く</button><button class="btn mini" id="btnCloseAll">すべて閉じる</button>
+      <span style="flex-basis:100%;display:flex;align-items:center;gap:8px"><label>年度の状態 <select id="stFy"></select></label><span class="sub" id="stSum"></span></span>
+    </div>
+    <div id="tree"><div class="empty">読み込み中…</div></div>
+  </div>
+  <div class="right">
+    <div class="tools" id="time"></div>
+    <div class="main" id="detail"><div class="empty">左の目次で部局を選んでください．</div></div>
+  </div>
 </div>
 
-<div class="layout" id="treeView">
-  <div class="tree" id="tree"><div class="empty">読み込み中…</div></div>
-  <div class="detail" id="detail"><div class="empty">左のツリーからノードを選ぶと，そのメンバーシップが出ます．</div></div>
-</div>
-
-<!-- ノード -->
-<div class="ov" id="ovNode"><div class="md">
-  <h2 id="nodeTitle">ノード</h2>
-  <div id="nodeWhere" style="font-size:13px;color:var(--sub)"></div>
-  <label>名称</label><input type="text" id="nodeName">
-  <div class="row">
-    <div><label>開始</label><input type="date" id="nodeFrom"></div>
-    <div><label>終了</label><input type="date" id="nodeUntil"></div>
+<!-- 最上位の部局：並びと追加 -->
+<div class="ov" id="ovTop"><div class="md" role="dialog" aria-modal="true" aria-labelledby="topTitle">
+  <div class="ct">
+    <h2 id="topTitle">最上位の部局</h2>
+    <div class="memo">順位の数の小さい順に並びます（2.5 のような数で間に入れられます）．下位の部局の並びは，それぞれの管理ページで決めます．並びを変えると，既定のグループ番号も変わります．</div>
+    <table class="mem" id="topList" style="margin-top:8px"></table>
+    <label class="f" for="topName">新しく作る部局の名称（作らないときは空のまま）</label><input type="text" class="in" id="topName">
+    <div class="row"><div><label class="f" for="topFrom">開始</label><input type="date" class="in" id="topFrom"></div><div><label class="f" for="topUntil">終了（空なら期限なし）</label><input type="date" class="in" id="topUntil"></div></div>
+    <div class="memo">作ると，同じ名前のグループもできて対応します（同名のグループがあれば，それに対応します）．</div>
   </div>
-  <label>備考</label><input type="text" id="nodeNote">
-  <div id="nodeParents" style="margin-top:10px"></div>
-  <div class="foot"><button class="btn warn left" id="nodeDel">ノードを削除</button><button class="btn" onclick="hide('ovNode')">閉じる</button><button class="btn pri" id="nodeSave">保存</button></div>
+  <div class="foot"><button class="btn" onclick="hide('ovTop')">キャンセル</button><button class="btn pri" id="topSave">保存</button></div>
 </div></div>
 
-<!-- 移動 -->
-<div class="ov" id="ovMove"><div class="md">
-  <h2 id="moveTitle">移動</h2>
-  <div id="moveFrom" style="font-size:13px;color:var(--sub)"></div>
-  <label>移動先（この下へ入れる）</label>
-  <select id="moveTo"></select>
-  <label>いつから</label>
-  <div style="font-size:13px">
-    <label style="display:block;color:var(--ink)"><input type="radio" name="moveWhen" value="always" checked> 記録を書き換える（はじめからこの親の下にあったことにする．置き間違いの修正向け）</label>
-    <label style="display:block;color:var(--ink)"><input type="radio" name="moveWhen" value="date"> この日から <input type="date" id="moveDate">（元の親の下には前日まで）</label>
-  </div>
-  <div class="foot"><button class="btn" onclick="hide('ovMove')">閉じる</button><button class="btn pri" id="moveDo">移動する</button></div>
-</div></div>
-
-<!-- メンバー -->
-<div class="ov" id="ovMem"><div class="md">
-  <h2 id="memTitle">メンバー</h2>
-  <div id="memWhere" style="font-size:13px;color:var(--sub)"></div>
-  <label>立場</label><select id="memRole"></select>
-  <label>ユーザを検索（users ID・氏名の一部）</label>
-  <input type="text" id="memSearch" placeholder="例：34 / 西田" autocomplete="off">
-  <div id="memCand" style="border:1px solid var(--line);border-radius:4px;max-height:160px;overflow:auto;display:none"></div>
-  <div id="memPicked" style="margin-top:6px;font-size:13px"></div>
-  <label>氏名（台帳の表記．ユーザを選ぶと自動で入ります．空なら空席）</label><input type="text" id="memName">
-  <div class="row"><div><label>開始</label><input type="date" id="memFrom"></div><div><label>終了（空なら期限なし）</label><input type="date" id="memUntil"></div></div>
-  <label>備考</label><input type="text" id="memNote">
-  <label>出典</label><input type="text" id="memSource">
-  <div class="foot"><button class="btn warn left" id="memDel" title="誤って入れたときだけ．記録も消えます">削除</button><button class="btn left" id="memEnd" title="いま終える（記録は残る）">いま終える</button><button class="btn" onclick="hide('ovMem')">閉じる</button><button class="btn pri" id="memSave">保存</button></div>
-</div></div>
-
-<!-- 年度の引き継ぎ -->
-<div class="ov" id="ovCarry"><div class="md">
-  <h2>年度の引き継ぎ</h2>
-  <p style="font-size:12px;color:var(--sub);margin:0 0 8px">写し元の年度の末日（3月31日）で終わる発令を，写し先の年度（4月1日〜翌年3月31日）の発令として写します（ツリーの全ノード）．期限のない発令はそのまま続くので写しません．写し先の年度に同じノード・立場・人の発令が既にあるもの，ノードが閉じているものは飛ばします．</p>
-  <div class="row"><div><label>写し元の年度</label><select id="carryFrom"></select></div><div><label>写し先の年度</label><select id="carryTo"></select></div></div>
-  <pre id="carryOut" style="display:none;background:#f6f8fa;padding:10px;font-size:12px;white-space:pre-wrap"></pre>
-  <div class="foot"><button class="btn" onclick="hide('ovCarry')">閉じる</button><button class="btn" id="carryCheck">検証</button><button class="btn pri" id="carryApply" disabled>写す</button></div>
-</div></div>
-
-<div class="toast" id="toast"></div>
-
+<div class="toast" id="toast" role="status"></div>
 <script>
-const API = '{{ url_for("user_groups.ledger_tree") }}'.replace(/\/tree$/, '');
-const TODAY = '{{ today }}';
-const $ = id => document.getElementById(id);
-const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-function show(id){ $(id).classList.add('on'); }
-function hide(id){ $(id).classList.remove('on'); }
-function toast(msg, ms=2400){ const t=$('toast'); t.textContent=msg; t.style.display='block'; clearTimeout(t._h); t._h=setTimeout(()=>t.style.display='none', ms); }
-async function api(url, method='GET', body=null){
-  const opt = {method, headers:{}};
-  if (body){ opt.headers['Content-Type']='application/json'; opt.body=JSON.stringify(body); }
-  const r = await fetch(url, opt); const j = await r.json().catch(()=>({success:false,error:'応答が不正です'}));
-  if (!j.success) throw new Error(j.error || ('HTTP '+r.status));
-  return j;
-}
-
-// ── 年度・時点 ──
-function fyOf(d){ const dt = new Date(d); return dt.getMonth() >= 3 ? dt.getFullYear() : dt.getFullYear() - 1; }
-const CUR_FY = fyOf(TODAY);
-const fyOpts = sel => { const o = []; for (let y = CUR_FY + 3; y >= 2017; y--) o.push(`<option value="${y}" ${y===sel?'selected':''}>${y}年度${y===CUR_FY?'（今年度）':y>CUR_FY?'（準備）':''}</option>`); return o.join(''); };
-$('fy').innerHTML = '<option value="">（日付で指定）</option>' + fyOpts(CUR_FY);
-function asOf(){ return $('allPeriod').checked ? '' : ($('asof').value || 'today'); }
-function atDate(){ return $('allPeriod').checked ? null : ($('asof').value || TODAY); }
-function fyStartForNew(){ const y = $('fy').value; return (y && Number(y) !== CUR_FY) ? `${y}-04-01` : ''; }
-$('fy').onchange = () => { const y = $('fy').value; if (!y) return; $('asof').value = `${y}-04-01`; $('allPeriod').checked = false; load(); };
-$('asof').onchange = () => { $('fy').value = $('asof').value ? String(fyOf($('asof').value)) : ''; load(); };
-$('btnToday').onclick = () => { $('asof').value = TODAY; $('fy').value = String(CUR_FY); $('allPeriod').checked = false; load(); };
-$('allPeriod').onchange = load;
-
-// ── ツリー ──
-let T = null, sel = null, selLink = null, editing = true, opened = new Set(), firstRender = true;
-let byId = {}, kids = {}, tops = [];
+$('time').innerHTML = TIME_HTML + '<span class="count" id="count"></span>'; setupTime(load);
+let ST = {fy:CUR_FY + 1, items:{}};
+try{ ST.fy = Number(sessionStorage.getItem('ug_st_fy')) || ST.fy; }catch(e){}
+let sel = Number(location.hash.slice(1)) || null, opened = null;
+// ある年度の，部局ごとの状態（暫定・確定）
+const stTag = n => { const s = ST.items[n.id]; if (!s || s.status === 'none') return ''; const l = s.status === 'draft' ? '暫定' : s.status === 'confirmed' ? '確定' : 'データあり';
+  return ` <span class="st ${s.status}" title="${ST.fy}年度：${l}${s.status === 'draft' && s.base ? `（${s.base}年度と同じ）` : ''}">${l}</span>`; };
+function drawSt(){ const o = []; for (let y = CUR_FY + 5; y >= 2016; y--) o.push(`<option value="${y}" ${y === ST.fy ? 'selected' : ''}>${y}年度</option>`); $('stFy').innerHTML = o.join('');
+  const v = T.nodes.filter(n => n.valid && ST.items[n.id]).map(n => ST.items[n.id].status), c = k => v.filter(x => x === k).length;
+  $('stSum').textContent = [c('confirmed') ? `確定 ${c('confirmed')}` : '', c('real') ? `データあり ${c('real')}` : '', c('draft') ? `暫定 ${c('draft')}` : ''].filter(Boolean).join('・') || 'メンバーのいる部局がありません'; }
+const saveOpen = () => { try{ sessionStorage.setItem('ug_tree_open', JSON.stringify([...opened])); }catch(e){} };
 async function load(){
-  try{ T = await api(`${API}/tree?as_of=${encodeURIComponent(asOf())}`); build(); renderTree(); if (sel) loadDetail(sel); }
-  catch(e){ $('tree').innerHTML = `<div class="empty">読み込み失敗：${esc(e.message)}</div>`; }
+  try{ [T, ST] = await Promise.all([api(`${API}/tree?as_of=${asOf()}`), api(`${API}/years_status?fy=${ST.fy}`)]); build(); drawSt();
+    if (!opened){ try{ opened = new Set(JSON.parse(sessionStorage.getItem('ug_tree_open'))); }catch(e){} if (!opened || !opened.size) opened = new Set(tops.map(n => String(n.id))); if (sel) reveal(sel); }
+    renderTree(); $('count').textContent = `${T.nodes.filter(n => n.valid).length} 部局`; if (sel) loadDetail(sel);
+  }catch(e){ $('tree').innerHTML = `<div class="empty">読み込み失敗：${esc(e.message)}</div>`; }
 }
-function build(){
-  byId = {}; kids = {};
-  T.nodes.forEach(n => byId[n.id] = n);
-  const hasParent = new Set();
-  T.links.filter(l => l.valid && byId[l.parent] && byId[l.child] && byId[l.child].valid).forEach(l => {
-    (kids[l.parent] = kids[l.parent] || []).push(l); hasParent.add(l.child);
-  });
-  Object.values(kids).forEach(a => a.sort((x, y) => (x.order - y.order) || (x.id - y.id)));
-  tops = T.nodes.filter(n => n.valid && !hasParent.has(n.id));
-  // 親の数（共有の印）
-  T.nodes.forEach(n => n.parents = 0);
-  T.links.filter(l => l.valid && byId[l.child]).forEach(l => byId[l.child].parents++);
-}
-function matchSet(){
-  const q = $('filter').value.trim(); if (!q) return null;
-  const hit = new Set(T.nodes.filter(n => n.name.includes(q) || n.names.some(x => x.includes(q))).map(n => n.id));
-  return {q, hit};
-}
-function subtreeHas(id, m, path, memo){
-  if (memo.has(id)) return memo.get(id);
-  if (path.has(id)) return false;
-  path.add(id);
-  let r = m.hit.has(id);
-  for (const l of (kids[id] || [])) if (subtreeHas(l.child, m, path, memo)) { r = true; }
-  path.delete(id); memo.set(id, r); return r;
+// その部局が見えるように，上位を開く
+function reveal(id){
+  const up = (i, seen) => { const p = (byId[i] || {parents:[]}).parents.find(x => !seen.includes(x)); return p ? [...up(p, [...seen, p]), i] : [i]; };
+  const path = up(id, [id]); for (let k = 1; k < path.length; k++) opened.add(path.slice(0, k).join('/'));
 }
 function renderTree(){
-  const m = matchSet(), memo = new Map(), out = [];
-  if (firstRender){ tops.forEach(n => opened.add(String(n.id))); firstRender = false; }
-  function row(n, depth, key, link, path, pos, pkey){
-    if (m && !subtreeHas(n.id, m, new Set(), memo)) return;
-    const ch = kids[n.id] || [];
-    const loop = path.includes(n.id);
-    const isOpen = m ? true : opened.has(key);
-    const per = (n.until || (n.from && n.from > TODAY)) ? `<span class="per">${esc(n.from || '…')}〜${esc(n.until)}</span>` : '';
-    out.push(`<div class="tr d${Math.min(depth,2)} ${sel===n.id?'sel':''} ${m && m.hit.has(n.id)?'hit':''}" data-id="${n.id}" data-key="${key}" data-link="${link ? link.id : ''}" style="padding-left:${8 + depth*18}px">
-      <span class="car" data-tog="${key}">${loop ? '↺' : ch.length ? (isOpen ? '▾' : '▸') : ''}</span>
-      <span class="nm">${esc(n.name)}</span>
-      ${n.parents > 1 ? `<span class="bd share" title="${n.parents} つの親に共有されています">共有</span>` : ''}
-      ${n.groups.map(g => `<span class="bd grp" title="対応するシステムグループ">🔗${esc(g.name)}</span>`).join('')}
-      ${per}
-      ${editing ? `<input class="tord" type="number" min="1" value="${pos}" title="同じ親の中の順位" data-pkey="${pkey}">` : ''}
-      
-      <span class="cnt">${n.count ? n.count + '名' : ''}</span>
-    </div>`);
-    if (loop || !isOpen) return;
-    ch.forEach((l, i) => row(byId[l.child], depth + 1, key + '/' + l.child, l, path.concat(n.id), i + 1, String(n.id)));
-  }
-  tops.forEach((n, i) => row(n, 0, String(n.id), null, [], i + 1, ''));
-  $('tree').innerHTML = out.join('') || '<div class="empty">ノードがありません．「編集」から「＋トップノード」で作れます．</div>';
+  const q = $('filter').value.trim(), memo = new Map(), out = [], num = /^[0-9A-Za-z_]+$/.test(q);
+  const hit = n => q && (n.name.includes(q) || n.names.some(x => x.includes(q)) || (num && n.groups.some(g => g.no.startsWith(q))) || n.charge.own && n.charge.managers.some(m => m.name.includes(q)));
+  const has = (id, path) => { if (memo.has(id)) return memo.get(id); if (path.includes(id)) return false; const r = hit(byId[id]) || (kids[id] || []).some(l => has(l.child, [...path, id])); memo.set(id, r); return r; };
+  const row = (n, depth, key, path) => {
+    if (q && !has(n.id, [])) return;
+    const ch = kids[n.id] || [], loop = path.includes(n.id), open = q ? true : opened.has(key);
+    out.push(`<div class="tr d${depth ? 1 : 0} ${sel===n.id?'sel':''} ${hit(n)?'hit':''}" style="padding-left:${depth*16}px">
+      <button class="car" ${ch.length && !loop ? `data-tog="${key}" aria-expanded="${open}" aria-label="${esc(n.name)}の下位を${open ? '閉じる' : '開く'}"` : 'tabindex="-1" disabled'}>${loop ? '↺' : ch.length ? (open ? '▾' : '▸') : ''}</button>
+      <button class="go" data-id="${n.id}">${noTag(n)}<span class="nm">${esc(n.name)}</span>${n.parents.length > 1 ? ` <small title="${n.parents.length} つの上位にあります">共有</small>` : ''}${n.until || n.from > TODAY ? ` <small>${span(n)}</small>` : ''} <small>${n.count ? n.count + '名' : ''}</small>${stTag(n)}${n.mine ? ' <span class="tag own">👑 管理者</span>' : n.charge.own ? ` <span class="mg">${esc(n.charge.managers[0].name)}${n.charge.managers.length > 1 ? ' ほか' : ''}</span>` : ''}</button></div>`);
+    if (!loop && open) ch.forEach(l => row(byId[l.child], depth + 1, key + '/' + l.child, [...path, n.id]));
+  };
+  tops.forEach(n => row(n, 0, String(n.id), []));
+  $('tree').innerHTML = out.join('') || `<div class="empty">${q ? '該当する部局がありません' : '部局がまだありません'}</div>`;
 }
 $('filter').oninput = renderTree;
-// 順位：入力した数の位置へ動かす（同じ親の中）
-$('tree').addEventListener('change', async ev => {
-  const inp = ev.target; if (!inp.classList.contains('tord')) return;
-  const tr = inp.closest('.tr'), pkey = inp.dataset.pkey, want = Math.max(1, Number(inp.value) || 1);
-  try{
-    if (pkey){
-      const list = (kids[Number(pkey)] || []).map(l => l.id), cur = list.indexOf(Number(tr.dataset.link));
-      list.splice(cur, 1); list.splice(Math.min(want - 1, list.length), 0, Number(tr.dataset.link));
-      await api(`${API}/order`, 'POST', {parent_id: Number(pkey), ids: list});
-    } else {
-      const list = tops.map(n => n.id), cur = list.indexOf(Number(tr.dataset.id));
-      list.splice(cur, 1); list.splice(Math.min(want - 1, list.length), 0, Number(tr.dataset.id));
-      await api(`${API}/order`, 'POST', {parent_id: null, ids: list});
-    }
-    toast('順位を変えました'); load();
-  }catch(e){ toast('失敗：'+e.message, 4000); }
-});
-$('btnOpenAll').onclick = () => { $('tree').querySelectorAll('.tr').forEach(()=>{}); openAll(); };
-function openAll(){
-  const walk = (id, key, path) => { if (path.includes(id)) return; opened.add(key); (kids[id] || []).forEach(l => walk(l.child, key + '/' + l.child, path.concat(id))); };
-  tops.forEach(n => walk(n.id, String(n.id), [])); renderTree();
-}
-$('btnCloseAll').onclick = () => { opened.clear(); renderTree(); };
-$('tree').addEventListener('click', async ev => {
-  const tr = ev.target.closest('.tr'); if (!tr) return;
-  const id = Number(tr.dataset.id), key = tr.dataset.key;
-  const b = ev.target.closest('button');
-  if (ev.target.dataset.tog){ opened.has(key) ? opened.delete(key) : opened.add(key); renderTree(); return; }
-  if (ev.target.classList.contains('tord')) return;
-  // 行を押すと右に出す（ノードの編集・＋子・移動は右の欄で行う）
-  sel = id; selLink = tr.dataset.link ? Number(tr.dataset.link) : null; renderTree(); loadDetail(id);
-});
-
-// ── 詳細（メンバーシップ） ──
-let D = null;
+$('stFy').onchange = () => { ST.fy = Number($('stFy').value); try{ sessionStorage.setItem('ug_st_fy', ST.fy); }catch(e){} load(); };
+$('btnOpenAll').onclick = () => { const walk = (id, key, path) => { if (path.includes(id)) return; opened.add(key); (kids[id] || []).forEach(l => walk(l.child, key + '/' + l.child, [...path, id])); }; tops.forEach(n => walk(n.id, String(n.id), [])); saveOpen(); renderTree(); };
+$('btnCloseAll').onclick = () => { opened.clear(); saveOpen(); renderTree(); };
+$('tree').addEventListener('click', ev => { const b = ev.target.closest('button'); if (!b) return;
+  if (b.dataset.tog){ const k = b.dataset.tog; opened.has(k) ? opened.delete(k) : opened.add(k); saveOpen(); renderTree(); const f = $('tree').querySelector(`[data-tog="${k}"]`); if (f) f.focus(); }
+  else if (b.dataset.id) pick(Number(b.dataset.id)); });
+function pick(id, rev){ sel = id; history.replaceState(null, '', '#' + id); if (rev){ reveal(id); saveOpen(); } renderTree(); loadDetail(id); if (matchMedia('(max-width:760px)').matches) document.querySelector('.right').scrollIntoView(); }
+// 右：表示だけ
 async function loadDetail(id){
-  const n = byId[id]; if (!n){ $('detail').innerHTML = '<div class="empty">この時点では無いノードです</div>'; return; }
-  try{ D = await api(`${API}/nodes/${id}/members?as_of=${encodeURIComponent(asOf())}`); D.node = n; renderDetail(); }
-  catch(e){ $('detail').innerHTML = '失敗：' + esc(e.message); }
+  const n = byId[id]; if (!n || !n.valid){ $('detail').innerHTML = '<div class="empty">この時点では無い部局です</div>'; return; }
+  let D; try{ D = await api(`${API}/nodes/${id}/members?as_of=${asOf()}`); }catch(e){ $('detail').innerHTML = `<div class="empty">失敗：${esc(e.message)}</div>`; return; }
+  if (sel !== id) return;
+  const rows = D.items.filter(m => $('allPeriod').checked || m.now || m.future), ch = kids[id] || []; let last = null;
+  $('detail').innerHTML = `<div class="head">${noTag(n)}<h2>${esc(n.name)}</h2>${mgrHtml(n)}${stTag(n) ? `<span class="sub">${ST.fy}年度${stTag(n)}</span>` : ''}<span class="sp"></span>${n.can_edit ? `<a class="btn pri" href="${nodeUrl(id)}">管理ページを開く</a>` : ''}</div>
+    ${span(n) || n.note ? `<div class="sub" style="margin-top:4px">${span(n)} ${esc(n.note)}</div>` : ''}
+    <div class="box"><h3>メンバー <span class="sub">${rows.filter(m => m.now).length} 名${ch.length ? '（この部局に直接いる人）' : ''}</span></h3>
+    ${rows.length ? `<table class="mem"><tr><th class="uid">ID</th><th>氏名</th><th>立場</th><th>期間</th><th>状態</th></tr>${rows.map(m => { const f = m.role !== last; last = m.role; return `<tr class="${m.now ? '' : m.future ? 'fut' : 'past'}">${uidCell(m.user_id)}${nameCell(m)}<td>${f ? esc(m.role) : `<span class="sub">${esc(m.role)}</span>`}</td><td class="per">${span(m)}</td><td>${m.now ? '' : m.future ? '予定' : '終了'}</td></tr>`; }).join('')}</table>` : '<div class="sub">いません</div>'}</div>
+    ${ch.length ? `<div class="box"><h3>下位の部局 <span class="sub">${ch.length}</span></h3><div class="kids">${ch.map(l => { const c = byId[l.child]; return `<button data-goto="${c.id}">${noTag(c)} ${esc(c.name)} <span class="sub">${c.count ? c.count + '名' : ''}</span></button>`; }).join('')}</div></div>
+    <details class="box"><summary><b>配下を含む構成員</b> <span class="sub">${D.subtree_members.length} 名</span></summary><table class="mem" style="margin-top:8px"><tr><th class="uid">ID</th><th>氏名</th><th>どこで（立場）</th></tr>${D.subtree_members.map(p => `<tr>${uidCell(p.user_id)}<td class="nm">${esc(p.name)}${p.user_id || p.name.includes('★') ? '' : ' ★'}</td><td>${p.where.map(esc).join('，')}</td></tr>`).join('')}</table></details>` : ''}`;
 }
-function renderDetail(){
-  const n = D.node, all = $('allPeriod').checked;
-  const rows = D.items.filter(m => all || m.now || m.future);
-  let lastRole = null, k = 0;
-  const tr = rows.map(m => { const first = m.role !== lastRole; lastRole = m.role; k = first ? 1 : k + 1; m.pos = k;
-    return `<tr class="${m.now ? '' : (m.future ? 'fut' : 'past')} ${first ? 'rg' : ''}">
-      ${editing ? `<td><input class="mord" type="number" min="1" value="${m.pos}" data-mid="${m.id}" data-rid="${m.role_id}" title="この立場の中の順位"></td>` : ''}
-      <td class="role">${first ? esc(m.role) : ''}</td><td class="id">${m.user_id ?? '—'}</td>
-      <td>${esc(m.name) || '<span style="color:var(--sub)">空席</span>'}${m.resolved || !m.name ? '' : ' <span title="アカウントと結びついていません">★</span>'}${m.note ? ` <small style="color:var(--sub)">${esc(m.note)}</small>` : ''}</td>
-      <td class="per">${esc(m.from || '…')} 〜 ${esc(m.until)}</td>
-      <td>${m.now ? '' : (m.future ? '予定' : '終了')}</td>
-      ${editing ? `<td style="white-space:nowrap"><button class="btn mini" data-medit="${m.id}">編集</button>${(m.now || m.future) ? ` <button class="btn mini" data-mend="${m.id}">終える</button>` : ''}</td>` : ''}</tr>`; }).join('');
-  const g = D.groups;
-  $('detail').innerHTML = `<h3>${esc(n.name)} <small style="font-weight:normal;color:var(--sub);font-size:12px">${n.from || n.until ? `${esc(n.from || '…')}〜${esc(n.until)}` : ''}</small></h3>
-    <div class="meta">親：${D.parents.length ? D.parents.map(p => `${esc(p.name)}${p.from || p.until ? `<small>（${esc(p.from || '…')}〜${esc(p.until)}）</small>` : ''}${p.valid ? '' : '<small>（この時点では無効）</small>'}`).join('，') : 'なし（トップレベル）'}
-      </div>
-    <div style="display:flex;gap:6px;margin:0 0 8px">
-      <button class="btn mini" data-editnode="${n.id}">ノードを編集</button>
-      <button class="btn mini" data-addchild="${n.id}" title="このノードの下に新しいノードを作る">＋子</button>
-      <button class="btn mini" data-move="${n.id}" title="別の親の下へ移す">移動</button>
-    </div>
-    <div class="box map ${g.length === 1 && g[0].name === n.name ? 'on' : g.length ? 'ex' : 'off'}">
-      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-        <span class="mapst">${g.length === 1 && g[0].name === n.name ? '✔ 対応あり' : g.length === 1 ? '対応あり（名前が違う）' : g.length ? '対応が複数' : '対応なし'}</span>
-        ${g.length ? g.map(x => `<span>システムグループ <b>${esc(x.name)}</b> <small style="color:var(--sub)">#${x.id}</small></span>${x.others.length ? `<small style="color:var(--sub)">（このグループには ${x.others.map(esc).join('，')} も対応）</small>` : ''}`).join('，')
-                   : '<span style="color:var(--sub)">このノードに対応するシステムグループはありません</span>'}
-        ${g.length ? `<span style="color:var(--sub)">構成員 <b style="color:var(--ink)">${D.subtree_users}</b> 名（このノードと配下 ${D.subtree_nodes - 1} ノード）</span>` : ''}
-      </div>
-      ${D.related.length ? `<div style="font-size:12px;color:var(--sub);margin-top:4px">このノードを立場で絞って使うグループ：${D.related.map(x => esc(x.name)).join('，')}</div>` : ''}
-    </div>
-    ${childrenHtml(n)}
-    ${D.children.length ? `<details open class="sect"><summary><b>構成員（自動計算）</b> <small style="color:var(--sub)">このノードと配下の，この時点のメンバー ${D.subtree_members.length} 名</small></summary>
-      ${D.subtree_members.length ? `<table class="mem"><tr><th>#</th><th>ID</th><th>氏名</th><th>どこで（立場）</th></tr>${D.subtree_members.map((p, i) => `<tr><td class="id">${i + 1}</td><td class="id">${p.user_id ?? '—'}</td><td>${esc(p.name)}${p.user_id ? '' : ' ★'}</td><td style="font-size:12px;color:#444">${p.where.map(esc).join('，')}</td></tr>`).join('')}</table>` : '<div style="color:var(--sub);font-size:13px">いません</div>'}
-    </details>` : ''}
-    <div style="display:flex;align-items:center;gap:8px;margin:10px 0 4px">
-      <b style="font-size:14px">${D.children.length ? 'このノードのメンバーシップ（直接）' : 'メンバーシップ'}</b><small style="color:var(--sub)">${all ? '全期間' : 'この時点のメンバーと予定'}　${rows.length} 件</small>
-      <span style="flex:1"></span>${editing ? '<button class="btn mini pri" data-madd="1">＋メンバー</button>' : ''}</div>
-    ${rows.length ? `<table class="mem"><tr>${editing ? '<th title="立場の中の順位">順位</th>' : ''}<th>立場</th><th>ID</th><th>氏名</th><th>期間</th><th>状態</th>${editing ? '<th></th>' : ''}</tr>${tr}</table>` : '<div style="color:var(--sub);font-size:13px">メンバーはいません</div>'}`;
+$('detail').addEventListener('click', ev => { const b = ev.target.closest('[data-goto]'); if (b) pick(Number(b.dataset.goto), true); });
+if (STEWARD){
+  // 最上位の部局
+  $('btnTop').onclick = () => { $('topList').innerHTML = '<tr><th>順位</th><th>部局</th></tr>' + tops.map((n, i) => `<tr><td><input class="ord" type="number" step="any" min="0" value="${i + 1}" data-id="${n.id}" aria-label="${esc(n.name)}の順位"></td><td>${esc(n.name)}</td></tr>`).join(''); $('topName').value = ''; $('topFrom').value = newFrom(); $('topUntil').value = ''; show('ovTop'); };
+  $('topSave').onclick = async () => { const b = $('topSave'), cur = tops.map(n => n.id), rank = [...$('topList').querySelectorAll('input')].map((x, i) => [Number(x.dataset.id), x.value === '' ? 1e9 : Number(x.value), i]).sort((a, c) => a[1] - c[1] || a[2] - c[2]).map(x => x[0]); let made = null; b.disabled = true;
+    try{ if (rank.join() !== cur.join()) await api(`${API}/order`, 'POST', {parent_id:null, ids:rank});
+      if ($('topName').value.trim()){ made = (await api(`${API}/nodes`, 'POST', {name:$('topName').value.trim(), valid_from:$('topFrom').value, valid_until:$('topUntil').value})).id; sel = made; }
+      hide('ovTop'); toast('保存しました'); load(); }catch(e){ toast('失敗：'+e.message, 5000); } finally{ b.disabled = false; } };
 }
-function kidPicker(n){
-  // すべてのノードをツリーの順に並べ，いま子になっているものに印を付ける（同じノードは一度だけ）
-  const cur = new Set(D.children.filter(c => c.valid).map(c => c.id));
-  const seen = new Set(), list = [];
-  const walk = (id, depth) => { if (seen.has(id) || !byId[id]) return; seen.add(id); list.push({n: byId[id], depth}); (kids[id] || []).forEach(l => walk(l.child, depth + 1)); };
-  tops.forEach(t => walk(t.id, 0));
-  T.nodes.filter(x => x.valid && !seen.has(x.id)).forEach(x => list.push({n: x, depth: 0}));
-  return `<details class="sect kp" style="margin-top:8px"><summary><b>下位ノードを選ぶ</b> <small style="color:var(--sub)">印を付けたノードがこのノードの子になります（元の親の下にも残ります）</small></summary>
-    <div class="kplist">${list.filter(x => x.n.id !== n.id).map(x => `<label style="padding-left:${x.depth * 16}px"><input type="checkbox" class="kpc" value="${x.n.id}" ${cur.has(x.n.id) ? 'checked' : ''}> ${esc(x.n.name)}</label>`).join('')}</div>
-    <div style="display:flex;gap:8px;align-items:center;margin-top:6px;font-size:12px">新しく子にする開始日 <input type="date" id="addKidsFrom" value="${fyStartForNew()}">
-      <button class="btn mini pri" data-kpsave="1">下位ノードを保存</button></div>
-  </details>`;
-}
-function childrenHtml(n){
-  const all = $('allPeriod').checked;
-  const ch = D.children.filter(c => all || c.valid || (c.from && c.from > (atDate() || TODAY)));
-  if (!ch.length && !editing) return '';
-  const others = T.nodes.filter(x => x.id !== n.id && x.valid && !D.children.some(c => c.id === x.id && c.valid));
-  return `<details open class="sect"><summary><b>下位ノード</b> <small style="color:var(--sub)">${ch.length} 件${ch.length ? '（構成員はこれらとこのノードのメンバーの和）' : ''}</small></summary>
-    ${ch.length ? `<table class="mem"><tr><th>ノード</th><th>期間</th>${editing ? '<th></th>' : '<th></th>'}</tr>${ch.map(c => `<tr class="${c.valid ? '' : 'past'}">
-      <td><a href="#" data-goto="${c.id}">${esc(c.name)}</a>${byId[c.id] && byId[c.id].parents > 1 ? ' <small style="color:#2c5282">共有</small>' : ''}</td>
-      ${editing ? `<td class="per"><input type="date" class="cf" value="${c.from.slice(0,10)}"> 〜 <input type="date" class="cu" value="${c.until.slice(0,10)}"></td>
-        <td style="white-space:nowrap"><button class="btn mini" data-csave="${c.link_id}">期間を保存</button> <button class="btn mini warn" data-cdel="${c.link_id}">外す</button></td>`
-               : `<td class="per">${esc(c.from || '…')} 〜 ${esc(c.until)}</td><td>${c.valid ? '' : '（この時点では外れている）'}</td>`}</tr>`).join('')}</table>` : ''}
-    ${editing ? kidPicker(n) : ''}
-  </details>`;
-}
-$('detail').addEventListener('click', async ev => {
-  const go = ev.target.closest('[data-goto]');
-  if (go){ ev.preventDefault(); sel = Number(go.dataset.goto); renderTree(); loadDetail(sel); return; }
-  const b = ev.target.closest('button'); if (!b || !D) return;
-  const id = D.node.id;
-  try{
-    if (b.dataset.kpsave){
-      const want = new Set([...$('detail').querySelectorAll('.kpc:checked')].map(x => Number(x.value)));
-      const cur = D.children.filter(c => c.valid);
-      const add = [...want].filter(x => !cur.some(c => c.id === x)), del = cur.filter(c => !want.has(c.id));
-      if (!add.length && !del.length){ toast('変更はありません'); return; }
-      if (!confirm(`子に足す ${add.length} 件・外す ${del.length} 件．よろしいですか`)) return;
-      for (const c of add) await api(`${API}/links`, 'POST', {parent_id:id, child_id:c, valid_from:$('addKidsFrom').value});
-      for (const c of del) await api(`${API}/links/${c.link_id}`, 'DELETE');
-      opened.add(String(id)); toast(`足す ${add.length} 件・外す ${del.length} 件`); load(); return; }
-    if (b.dataset.csave){ const tr = b.closest('tr');
-      await api(`${API}/links/${b.dataset.csave}`, 'PUT', {valid_from: tr.querySelector('.cf').value, valid_until: tr.querySelector('.cu').value}); toast('保存しました'); load(); return; }
-    if (b.dataset.cdel){ if (!confirm('この下位ノードを外しますか（ノードそのものは残ります．時期を区切るだけなら終了日を入れて「期間を保存」）')) return;
-      await api(`${API}/links/${b.dataset.cdel}`, 'DELETE'); toast('外しました'); load(); return; }
-    if (b.dataset.editnode){ openNode(id); return; }
-    if (b.dataset.addchild){ openNode(null, id); return; }
-    if (b.dataset.move){ const link = selLink && T.links.some(l => l.id === selLink && l.child === id) ? selLink : null;
-      openMove(id, link || (T.links.find(l => l.child === id && l.valid) || {}).id || null); return; }
-    if (b.dataset.madd){ openMem(null); return; }
-    if (b.dataset.medit){ openMem(Number(b.dataset.medit)); return; }
-    if (b.dataset.mend){ const m = D.items.find(x => x.id == b.dataset.mend); if (!confirm(`${m.name}（${m.role}）をいま終えますか（記録は残ります）`)) return;
-      await api(`${API}/appointments/${m.id}`, 'PUT', {valid_until: nowStamp()}); toast('終えました'); load(); return; }
-  }catch(e){ toast('失敗：'+e.message, 5000); }
-});
-$('detail').addEventListener('change', async ev => {
-  const inp = ev.target; if (!inp.classList.contains('mord') || !D) return;
-  // 同じ立場の中で，入力した数の位置へ動かす．並びはノードのメンバー全体（全期間）で保存する
-  const rid = Number(inp.dataset.rid), mid = Number(inp.dataset.mid), want = Math.max(1, Number(inp.value) || 1);
-  const shown = [...$('detail').querySelectorAll('input.mord')].filter(x => Number(x.dataset.rid) === rid).map(x => Number(x.dataset.mid));
-  const cur = shown.indexOf(mid); shown.splice(cur, 1); shown.splice(Math.min(want - 1, shown.length), 0, mid);
-  const ids = [];
-  const roles = [...new Set(D.items.map(m => m.role_id))];
-  roles.forEach(r => {
-    const inRole = D.items.filter(m => m.role_id === r).map(m => m.id);
-    if (r === rid) ids.push(...shown, ...inRole.filter(x => !shown.includes(x))); else ids.push(...inRole);
-  });
-  try{ await api(`${API}/nodes/${D.node.id}/order`, 'POST', {ids}); toast('順位を変えました'); loadDetail(D.node.id); }catch(e){ toast('失敗：'+e.message, 4000); }
-});
-function nowStamp(){ const d = new Date(); const p = x => String(x).padStart(2,'0'); return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`; }
-
-// ── 編集モード ──
-
-// ── ノード ──
-let curNode = null, curParent = null;
-async function openNode(id, parentId=null){
-  curNode = id; curParent = parentId;
-  const n = id ? byId[id] : null;
-  $('nodeTitle').textContent = n ? 'ノードを編集' : (parentId ? `「${byId[parentId].name}」の子ノードを作る` : 'トップノードを作る');
-  $('nodeWhere').textContent = n ? '' : '作ると，同名のシステムグループも作って対応付けます（同名のグループが既にあればそれに対応付けます）．';
-  $('nodeName').value = n ? n.name : ''; 
-  $('nodeFrom').value = n ? n.from.slice(0,10) : fyStartForNew(); $('nodeUntil').value = n ? n.until.slice(0,10) : ''; $('nodeNote').value = n ? n.note : '';
-  $('nodeDel').style.display = n ? '' : 'none';
-  $('nodeParents').innerHTML = '';
-  if (n){
-    const r = await api(`${API}/nodes/${id}/members?as_of=`);
-    const others = T.nodes.filter(x => x.id !== id).map(x => `<option value="${x.id}">${esc(x.name)}${x.valid ? '' : '（この時点では無効）'}</option>`).join('');
-    $('nodeParents').innerHTML = `<div style="font-size:12px;color:var(--sub)">親（期間つき．複数の親に共有できます．時期を区切って親を変えるときは，古い親に終了日を入れて新しい親を足します）</div>` +
-      (r.parents.map(p => `<div class="plink" data-lid="${p.link_id}"><span style="min-width:150px">${esc(p.name)}</span><input type="date" class="lf" value="${p.from.slice(0,10)}"> 〜 <input type="date" class="lu" value="${p.until.slice(0,10)}"><button class="btn mini" data-lsave="${p.link_id}">期間を保存</button><button class="btn mini warn" data-ldel="${p.link_id}">外す</button></div>`).join('') || '<div style="font-size:13px">なし（トップレベル）</div>') +
-      `<div class="plink"><select id="newParent" style="max-width:220px"><option value="">（親を足す）</option>${others}</select><input type="date" id="newParentFrom" value="${fyStartForNew()}"> 〜 <button class="btn mini" id="addParent">足す</button></div>`;
-  }
-  show('ovNode'); $('nodeName').focus();
-}
-$('btnTop').onclick = () => openNode(null, null);
-$('nodeParents').addEventListener('click', async ev => {
-  const b = ev.target.closest('button'); if (!b) return;
-  try{
-    if (b.id === 'addParent'){ const p = $('newParent').value; if (!p){ toast('親を選んでください'); return; }
-      await api(`${API}/links`, 'POST', {parent_id:Number(p), child_id:curNode, valid_from:$('newParentFrom').value}); toast('親を足しました'); await load(); openNode(curNode); return; }
-    if (b.dataset.lsave){ const row = b.closest('.plink');
-      await api(`${API}/links/${b.dataset.lsave}`, 'PUT', {valid_from: row.querySelector('.lf').value, valid_until: row.querySelector('.lu').value}); toast('保存しました'); await load(); openNode(curNode); return; }
-    if (b.dataset.ldel){ if (!confirm('この親子の記録を消しますか（時期を区切るだけなら終了日を入れて「期間を保存」）')) return;
-      await api(`${API}/links/${b.dataset.ldel}`, 'DELETE'); toast('外しました'); await load(); openNode(curNode); return; }
-  }catch(e){ toast('失敗：'+e.message, 5000); }
-});
-$('nodeSave').onclick = async () => {
-  const body = {name:$('nodeName').value.trim(), valid_from:$('nodeFrom').value, valid_until:$('nodeUntil').value, note:$('nodeNote').value};
-  try{
-    if (curNode) await api(`${API}/units/${curNode}`, 'PUT', body);
-    else { const r = await api(`${API}/nodes`, 'POST', {...body, parent_id:curParent}); sel = r.id; if (curParent) opened.add(String(curParent)); }
-    hide('ovNode'); toast('保存しました'); load();
-  }catch(e){ toast('失敗：'+e.message, 5000); }
-};
-$('nodeDel').onclick = async () => {
-  if (!confirm('このノードを削除します（このノードの発令・親子・グループとの対応も消えます．配下のノードは残ります）．よろしいですか')) return;
-  try{ await api(`${API}/nodes/${curNode}`, 'DELETE'); hide('ovNode'); if (sel === curNode){ sel = null; $('detail').innerHTML = ''; } toast('削除しました'); load(); }catch(e){ toast('失敗：'+e.message, 5000); }
-};
-
-// ── 移動 ──
-let mv = null;
-function openMove(id, linkId, key){
-  const n = byId[id]; mv = {id, linkId};
-  const fromName = linkId ? (byId[(T.links.find(l => l.id === linkId) || {}).parent] || {}).name : null;
-  $('moveTitle').textContent = `「${n.name}」を移動`;
-  $('moveFrom').textContent = fromName ? `いまの親：${fromName}` + (n.parents > 1 ? '（ほかの親の下にもあります．移すのはこの親の下からだけです）' : '') : 'いまはトップレベルです';
-  const opts = T.nodes.filter(x => x.id !== id && x.valid).map(x => `<option value="${x.id}">${esc(x.name)}</option>`).join('');
-  $('moveTo').innerHTML = '<option value="">（トップレベルへ）</option>' + opts;
-  $('moveDate').value = $('fy').value ? `${$('fy').value}-04-01` : TODAY;
-  document.querySelector('input[name=moveWhen][value=always]').checked = true;
-  show('ovMove'); $('moveTo').focus();
-}
-$('moveDo').onclick = async () => {
-  const when = document.querySelector('input[name=moveWhen]:checked').value;
-  const to = $('moveTo').value;
-  const label = to ? `「${byId[Number(to)].name}」の下へ` : 'トップレベルへ';
-  if (!confirm(`${label}移動します．よろしいですか`)) return;
-  try{ await api(`${API}/nodes/${mv.id}/move`, 'POST', {parent_id: to ? Number(to) : null, from_link_id: mv.linkId, date: when === 'date' ? $('moveDate').value : ''});
-    hide('ovMove'); if (to) opened.add(String(to)); toast('移動しました'); load(); }catch(e){ toast('失敗：'+e.message, 5000); }
-};
-
-// ── メンバー ──
-let curMem = null, memUser = null, memTimer = null;
-function roleOpts(selId){
-  const list = T.roles.slice();
-  if (selId && !list.some(r => r.id === selId)){ const own = T.roles_all.find(r => r.id === selId); if (own) list.unshift(own); }
-  return list.map(r => `<option value="${r.id}" ${r.id===selId?'selected':''}>${esc(r.name)}</option>`).join('') + '<option value="new">（新しい立場を作る）</option>';
-}
-function showPicked(){
-  $('memPicked').innerHTML = memUser ? `<span class="picked">users #${memUser.id} ${esc(memUser.full_name)}${memUser.email ? ' <small>' + esc(memUser.email) + '</small>' : ''}<span class="x" id="memUnpick">✕</span></span>` : '<span style="color:var(--sub)">ユーザに紐づいていません</span>';
-  const u = $('memUnpick'); if (u) u.onclick = () => { memUser = null; showPicked(); };
-}
-function openMem(aid){
-  const n = D.node, m = aid ? D.items.find(x => x.id === aid) : null;
-  curMem = aid;
-  $('memTitle').textContent = m ? 'メンバーを編集' : 'メンバーを追加';
-  $('memWhere').textContent = n.name;
-  $('memRole').innerHTML = roleOpts(m ? m.role_id : null);
-  memUser = m && m.resolved ? {id:m.user_id, full_name:m.name, email:m.email} : null; showPicked();
-  $('memSearch').value = ''; $('memCand').style.display = 'none';
-  $('memName').value = m ? m.ledger_name || m.name : '';
-  $('memFrom').value = m ? m.from.slice(0,10) : fyStartForNew(); $('memUntil').value = m ? m.until.slice(0,10) : '';
-  $('memNote').value = m ? m.note : ''; $('memSource').value = m ? m.source : '組織情報管理';
-  $('memDel').style.display = $('memEnd').style.display = m ? '' : 'none';
-  show('ovMem'); $('memSearch').focus();
-}
-$('memRole').onchange = async () => {
-  if ($('memRole').value !== 'new') return;
-  const name = prompt('新しい立場の名前'); if (!name){ $('memRole').selectedIndex = 0; return; }
-  try{ const r = await api(`${API}/roles`, 'POST', {kind: 'org', name}); const nr = {id:r.id, kind:'org', name, rank:99}; T.roles.push(nr); T.roles_all.push(nr);
-    $('memRole').innerHTML = roleOpts(r.id); }catch(e){ toast('失敗：'+e.message, 5000); }
-};
-$('memSearch').oninput = () => { clearTimeout(memTimer); const q = $('memSearch').value.trim(); if (!q){ $('memCand').style.display='none'; return; }
-  memTimer = setTimeout(async () => { try{ const r = await api(`${API}/users?q=${encodeURIComponent(q)}`);
-    $('memCand').innerHTML = r.items.length ? r.items.map(u => `<div class="cand" data-u='${esc(JSON.stringify(u))}'>#${u.id} <b>${esc(u.full_name)}</b> <small>${esc(u.email)}${u.inactive ? '（停止中）' : ''}</small></div>`).join('') : '<div class="cand"><small>該当なし</small></div>';
-    $('memCand').style.display = ''; }catch(e){} }, 250); };
-$('memCand').onclick = ev => { const d = ev.target.closest('[data-u]'); if (!d) return; memUser = JSON.parse(d.dataset.u); $('memName').value = memUser.full_name; $('memSearch').value=''; $('memCand').style.display='none'; showPicked(); };
-$('memSave').onclick = async () => {
-  if ($('memRole').value === 'new' || !$('memRole').value){ toast('立場を選んでください'); return; }
-  const body = {unit_id:D.node.id, role_id:Number($('memRole').value), person_name:$('memName').value, user_id: memUser ? memUser.id : null,
-                valid_from:$('memFrom').value, valid_until:$('memUntil').value, note:$('memNote').value, source:$('memSource').value};
-  try{ if (curMem) await api(`${API}/appointments/${curMem}`, 'PUT', body); else await api(`${API}/appointments`, 'POST', body);
-    hide('ovMem'); toast('保存しました'); load(); }catch(e){ toast('失敗：'+e.message, 5000); }
-};
-$('memEnd').onclick = async () => { if (!confirm('いま終えますか（記録は残ります）')) return;
-  try{ await api(`${API}/appointments/${curMem}`, 'PUT', {valid_until: nowStamp()}); hide('ovMem'); toast('終えました'); load(); }catch(e){ toast('失敗：'+e.message, 5000); } };
-$('memDel').onclick = async () => { if (!confirm('この発令の記録を消しますか（誤って入れたときだけ）')) return;
-  try{ await api(`${API}/appointments/${curMem}`, 'DELETE'); hide('ovMem'); toast('削除しました'); load(); }catch(e){ toast('失敗：'+e.message, 5000); } };
-
-// ── 年度の引き継ぎ ──
-$('btnCarry').onclick = () => { const base = Number($('fy').value) || CUR_FY; $('carryFrom').innerHTML = fyOpts(base - 1); $('carryTo').innerHTML = fyOpts(base);
-  $('carryOut').style.display = 'none'; $('carryApply').disabled = true; show('ovCarry'); };
-['carryFrom','carryTo'].forEach(id => $(id).onchange = () => { $('carryApply').disabled = true; $('carryOut').style.display = 'none'; });
-async function runCarry(mode){
-  const body = {kind:'tree', from_fy:Number($('carryFrom').value), to_fy:Number($('carryTo').value), mode};
-  $('carryOut').style.display = 'block'; $('carryOut').textContent = mode === 'check' ? '検証中…' : '写しています…';
-  try{ const r = await api(`${API}/carryover`, 'POST', body);
-    $('carryOut').textContent = `[${mode === 'check' ? '検証' : '実行'}] 写す発令 ${r.copied} 件（出典「${r.source}」）\n写し先に既にあるので飛ばす ${r.skipped_existing} 件・ノードが閉じているので飛ばす ${r.skipped_closed} 件\n期限なしでそのまま続く発令 ${r.open_ended} 件` + (r.sample.length ? '\n\n例：\n' + r.sample.map(x => '・' + x).join('\n') : '');
-    if (mode === 'check') $('carryApply').disabled = !r.copied; else { $('carryApply').disabled = true; toast(`${r.copied} 件を写しました`); $('fy').value = String(body.to_fy); $('asof').value = `${body.to_fy}-04-01`; load(); }
-  }catch(e){ $('carryOut').textContent = '失敗：' + e.message; }
-}
-$('carryCheck').onclick = () => runCarry('check');
-$('carryApply').onclick = () => { if (confirm('発令を写します．よろしいですか')) runCarry('apply'); };
-
-
 load();
 </script>
 </body>

@@ -29,7 +29,7 @@ user_groups/ledger.py — ユーザとグループ（台帳の画面とユーザ
 
 このモジュールの API
   ノードの編集（PUT /api/ledger/units/<id>），立場の追加，メンバーシップ（発令）の追加・変更・削除，
-  年度の引き継ぎ，ユーザ検索，名寄せ，名簿，登録申請とブラックリスト
+  ユーザ検索，名寄せ，名簿，登録申請とブラックリスト
 
 テーブル（すべて default DB）
   ug_units          ノード（組織・会議体の木と，種別 group のシステム用グループの単位）
@@ -83,19 +83,19 @@ def _dstr(dt):
     if not dt:
         return ''
     if isinstance(dt, datetime):
-        return dt.strftime('%Y-%m-%d') if (dt.hour, dt.minute) == (0, 0) else dt.strftime('%Y-%m-%d %H:%M')
+        return dt.strftime('%Y-%m-%d') if (dt.hour, dt.minute) in ((0, 0), (23, 59)) else dt.strftime('%Y-%m-%d %H:%M')
     return str(dt)
 
 
 def _as_of_from_request():
-    """?as_of=YYYY-MM-DD．空なら None（全期間）．'today' は今日"""
+    """?as_of=YYYY-MM-DD．空なら None（全期間）．'today' は今"""
     v = _s(request.args.get('as_of'))
     if v == '' or v.lower() == 'all':
         return None
-    if v.lower() == 'today':
-        return _now().replace(hour=0, minute=0, second=0, microsecond=0)
-    dt = parse_input(v)
-    return dt
+    # 今日を指すときは今の時刻で判定する（いま外した人が，その日のうちは残って見えるのを防ぐ）
+    if v.lower() == 'today' or v == _now().strftime('%Y-%m-%d'):
+        return _now()
+    return parse_input(v)
 
 
 def _valid_at(valid_from, valid_until, at):
@@ -106,11 +106,6 @@ def _valid_at(valid_from, valid_until, at):
     if valid_until and valid_until < at:
         return False
     return True
-
-
-def _has_order(cursor):
-    from .stewards import ensure_order_column
-    return ensure_order_column(cursor)
 
 
 def _norm_name(s):
@@ -201,14 +196,13 @@ DENY_PAGE = (
 @user_groups_bp.route('/ledger')
 @login_required
 def ledger_page():
-    if not _can_define_groups():
+    from .departments import can_open_ledger
+    if not can_open_ledger():
         from flask import url_for
         return DENY_PAGE.format(back=url_for('user_groups.return_to_fujin')), 403
     from .stewards import nav_context
     return render_template('ledger.html', page_title='組織情報管理', nav=nav_context('org'),
-                           kinds=KINDS,
-                           is_admin=True,          # 台帳の編集ボタンを出す（admin と統括）
-                           real_admin=_is_admin(),
+                           steward=_can_define_groups(),      # 組織構造を変えられる人（admin と統括）
                            today=_now().strftime('%Y-%m-%d'))
 
 
@@ -413,15 +407,16 @@ class NameResolver:
         return out[:limit]
 
 
-def _resolve_user_id(cursor, name, cache):
-    """後方互換の薄い包み（1件だけ引くとき用）"""
-    return NameResolver(cursor).resolve(name)[0]
-
-
 @user_groups_bp.route('/api/ledger/users')
 @login_required
-@org_only
 def ledger_users_search():
+    from .departments import can_open_ledger
+    if not can_open_ledger():
+        return _deny()
+    return _users_search()
+
+
+def _users_search():
     """発令の編集で人を選ぶための検索：users ID・メール・氏名の一部（空白無視）"""
     q = _s(request.args.get('q'))
     if not q:
@@ -441,184 +436,6 @@ def ledger_users_search():
                               'category': r['category'], 'inactive': not r['is_active']})
         items.sort(key=lambda x: (not (q.isdigit() and x['id'] == int(q)), x['inactive'], x['full_name']))
         return jsonify({'success': True, 'items': items[:12], 'more': max(0, len(items) - 12)})
-    finally:
-        cursor.close()
-        conn.close()
-
-
-@user_groups_bp.route('/api/ledger/appointments', methods=['POST'])
-@login_required
-def ledger_appt_create():
-    if not _can_define_groups():
-        return _deny()
-    data = request.get_json(silent=True) or {}
-    unit_id = data.get('unit_id')
-    role_id = data.get('role_id')
-    if not unit_id or not role_id:
-        return jsonify({'success': False, 'error': '単位と役割は必須です'}), 400
-    person = _s(data.get('person_name'))
-    conn = get_db()
-    cursor = conn.cursor(dictionary=True)
-    try:
-        err = _reserved_unit_guard(cursor, [unit_id])
-        if err:
-            return jsonify({'success': False, 'error': err}), 403
-        user_id = data.get('user_id') if 'user_id' in data else _resolve_user_id(cursor, person, {})
-        cursor.execute("""INSERT INTO ug_appointments
-                          (unit_id, role_id, user_id, person_name, valid_from, valid_until, note, source, created_by)
-                          VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
-                       (unit_id, role_id, user_id, person or None,
-                        parse_input(_s(data.get('valid_from'))), parse_input(_s(data.get('valid_until'))),
-                        _s(data.get('note')) or None, _s(data.get('source')) or None, session.get('user_id')))
-        conn.commit()
-        return jsonify({'success': True, 'id': cursor.lastrowid, 'user_id': user_id})
-    except Exception as e:
-        conn.rollback()
-        return jsonify({'success': False, 'error': str(e)}), 500
-    finally:
-        cursor.close()
-        conn.close()
-
-
-@user_groups_bp.route('/api/ledger/appointments/<int:appt_id>', methods=['PUT'])
-@login_required
-def ledger_appt_update(appt_id):
-    if not _can_define_groups():
-        return _deny()
-    data = request.get_json(silent=True) or {}
-    conn = get_db()
-    cursor = conn.cursor(dictionary=True)
-    try:
-        cursor.execute("SELECT unit_id FROM ug_appointments WHERE id=%s", (appt_id,))
-        row = cursor.fetchone()
-        err = _reserved_unit_guard(cursor, [row['unit_id']] + ([data['unit_id']] if data.get('unit_id') else [])) if row else None
-        if err:
-            return jsonify({'success': False, 'error': err}), 403
-        fields, vals = [], []
-        if 'person_name' in data:
-            person = _s(data['person_name'])
-            fields.append("person_name=%s"); vals.append(person or None)
-            uid = data.get('user_id') if 'user_id' in data else _resolve_user_id(cursor, person, {})
-            fields.append("user_id=%s"); vals.append(uid or None)
-        elif 'user_id' in data:
-            fields.append("user_id=%s"); vals.append(data['user_id'] or None)
-        for col in ('unit_id', 'role_id'):
-            if col in data and data[col]:
-                fields.append(f"{col}=%s"); vals.append(data[col])
-        for col in ('valid_from', 'valid_until'):
-            if col in data:
-                fields.append(f"{col}=%s"); vals.append(parse_input(_s(data[col])))
-        for col in ('note', 'source'):
-            if col in data:
-                fields.append(f"{col}=%s"); vals.append(_s(data[col]) or None)
-        if not fields:
-            return jsonify({'success': False, 'error': '変更がありません'}), 400
-        cursor.execute(f"UPDATE ug_appointments SET {', '.join(fields)} WHERE id=%s", tuple(vals) + (appt_id,))
-        conn.commit()
-        return jsonify({'success': True})
-    except Exception as e:
-        conn.rollback()
-        return jsonify({'success': False, 'error': str(e)}), 500
-    finally:
-        cursor.close()
-        conn.close()
-
-
-@user_groups_bp.route('/api/ledger/appointments/<int:appt_id>', methods=['DELETE'])
-@login_required
-def ledger_appt_delete(appt_id):
-    if not _can_define_groups():
-        return _deny()
-    conn = get_db()
-    cursor = conn.cursor(dictionary=True)
-    try:
-        cursor.execute("SELECT unit_id FROM ug_appointments WHERE id=%s", (appt_id,))
-        row = cursor.fetchone()
-        err = _reserved_unit_guard(cursor, [row['unit_id']]) if row else None
-        if err:
-            return jsonify({'success': False, 'error': err}), 403
-        cursor.execute("DELETE FROM ug_appointments WHERE id=%s", (appt_id,))
-        conn.commit()
-        return jsonify({'success': True})
-    except Exception as e:
-        conn.rollback()
-        return jsonify({'success': False, 'error': str(e)}), 500
-    finally:
-        cursor.close()
-        conn.close()
-
-
-# ────────────────────────────────────────────
-# 年度の引き継ぎ（年度ごとに区切った発令を翌年度へ写す）
-# ────────────────────────────────────────────
-
-@user_groups_bp.route('/api/ledger/carryover', methods=['POST'])
-@login_required
-@org_only
-def ledger_carryover():
-    """
-    {kind, from_fy, to_fy, mode: check|apply}
-    from_fy 年度の末日（3月31日）で終わる発令を，to_fy 年度（4月1日〜3月31日）の発令として写す．
-    期限のない発令はそのまま続くので写さない．写し先の年度に同じ単位・役割・人の発令が既にあれば飛ばす．
-    単位がその年度より前に閉じていれば飛ばす．
-    """
-    data = request.get_json(silent=True) or {}
-    kind = data.get('kind')
-    try:
-        fy0, fy1 = int(data.get('from_fy')), int(data.get('to_fy'))
-    except (TypeError, ValueError):
-        return jsonify({'success': False, 'error': '年度を数で指定してください'}), 400
-    kinds = ['org', 'body'] if kind == 'tree' else [kind]
-    if any(k not in KIND_LABEL for k in kinds) or fy1 <= fy0:
-        return jsonify({'success': False, 'error': '種別と年度（写し先は写し元より後）を指定してください'}), 400
-    apply_ = data.get('mode') == 'apply'
-    src_end = datetime(fy0 + 1, 3, 31)
-    t0, t1 = datetime(fy1, 4, 1), datetime(fy1 + 1, 3, 31)
-    conn = get_db()
-    cursor = conn.cursor(dictionary=True)
-    try:
-        has_order = _has_order(cursor)
-        cursor.execute(f"""
-            SELECT a.id, a.unit_id, a.role_id, a.user_id, a.person_name, a.valid_from, a.valid_until, a.note,
-                   {'a.sort_order' if has_order else 'NULL AS sort_order'},
-                   u.name AS unit_name, u.valid_until AS unit_until, r.name AS role_name
-            FROM ug_appointments a JOIN ug_units u ON u.id=a.unit_id JOIN ug_roles r ON r.id=a.role_id
-            WHERE u.kind IN ({','.join(['%s'] * len(kinds))})""", tuple(kinds))
-        rows = cursor.fetchall()
-        def key(a):
-            return (a['unit_id'], a['role_id'], a['user_id'] or ('n:' + _norm_name(a['person_name'])))
-        in_target = {key(a) for a in rows
-                     if (a['valid_from'] is None or a['valid_from'] <= t1) and (a['valid_until'] is None or a['valid_until'] >= t0)}
-        open_ended = sum(1 for a in rows if a['valid_until'] is None and (a['valid_from'] is None or a['valid_from'] <= t1))
-        copy, skipped_exist, skipped_closed = [], 0, 0
-        for a in rows:
-            if not a['valid_until'] or a['valid_until'].date() != src_end.date():
-                continue
-            if a['unit_until'] and a['unit_until'] < t0:
-                skipped_closed += 1
-                continue
-            if key(a) in in_target:
-                skipped_exist += 1
-                continue
-            copy.append(a)
-        source = f"{fy1}年度（{fy0}年度から引継ぎ）"
-        if apply_:
-            me = session.get('user_id')
-            for a in copy:
-                cursor.execute("""INSERT INTO ug_appointments
-                                  (unit_id, role_id, user_id, person_name, valid_from, valid_until, note, source, created_by)
-                                  VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
-                               (a['unit_id'], a['role_id'], a['user_id'], a['person_name'], t0, t1, a['note'], source, me))
-                if has_order and a['sort_order'] is not None:
-                    cursor.execute("UPDATE ug_appointments SET sort_order=%s WHERE id=%s", (a['sort_order'], cursor.lastrowid))
-            conn.commit()
-        sample = [f"{a['unit_name']}／{a['role_name']}：{a['person_name'] or ''}" for a in copy[:15]]
-        return jsonify({'success': True, 'mode': 'apply' if apply_ else 'check', 'copied': len(copy),
-                        'skipped_existing': skipped_exist, 'skipped_closed': skipped_closed,
-                        'open_ended': open_ended, 'source': source, 'sample': sample})
-    except Exception as e:
-        conn.rollback()
-        return jsonify({'success': False, 'error': str(e)}), 500
     finally:
         cursor.close()
         conn.close()

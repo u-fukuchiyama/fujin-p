@@ -1,0 +1,370 @@
+{#
+  This file is part of FUJIN-P.
+  SPDX-FileCopyrightText: 2024-2026 Toyoaki Nishida
+  SPDX-License-Identifier: AGPL-3.0-or-later
+  Source: https://github.com/u-fukuchiyama/fujin-p
+#}
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>{{ unit.name }} — 組織情報管理</title>
+{% include '_org_ui.html' %}
+<style>
+  .crumb { font-size:13px; color:var(--sub); } .pane { display:none; overflow-x:auto; } .pane.on { display:block; }
+  #hd { flex:none; background:#fff; border-bottom:1px solid var(--line); padding:10px 16px; }
+  .pl { display:flex; flex-wrap:wrap; gap:6px; align-items:center; padding:5px 0; border-bottom:1px solid #eef1f5; font-size:13px; } .pl > span:first-child { min-width:160px; font-weight:600; } .pl input[type=date], .pl select { padding:3px 5px; border:1px solid var(--line); border-radius:4px; font:inherit; font-size:13px; }
+  .box.set { max-width:760px; }
+  .yr { background:#fff; border:1px solid var(--line); border-radius:6px; margin-bottom:14px; overflow-x:auto; }
+  .yr > .yh { display:flex; flex-wrap:wrap; align-items:center; gap:6px 10px; padding:9px 12px; background:#f3f6fa; border-bottom:1px solid var(--line); position:sticky; left:0; }
+  .yh h3 { margin:0; font-size:16px; } .yr.draft { border:2px dashed #d4a017; } .yr.draft > .yh { background:#fff8e1; }
+  .tag.now { background:#e8f0fb; color:#174a80; border:1px solid #b4cbe8; } .tag.fix { background:#e6f6ec; color:#22543d; border:1px solid #9ae6b4; }
+  .tag.new { background:#e6f6ec; color:#22543d; } .tag.out { background:#fdecec; color:#9b2c2c; } .tag.chg { background:#fff0c2; color:#744210; }
+  .yr .dn { padding:7px 12px; font-size:12px; color:#744210; background:#fffdf5; border-bottom:1px solid #f0e2b4; line-height:1.6; }
+  table.mem th.ordc, table.mem td.ordc { width:86px; } tr.gone td { color:#999; } tr.gone td.nm { text-decoration:line-through; }
+  .sum { font-size:14px; line-height:1.8; } .sum > div { display:flex; gap:12px; } .sum b { flex:0 0 10em; }
+  .yr th:nth-child(3) { width:20%; } .yr th:nth-child(4) { width:14%; } .yr th:nth-child(5) { width:20%; }
+  @media (max-width:760px), (max-height:480px){ body { height:auto; display:block; } body > header.topnav { position:static; } .main { overflow:visible; } }
+</style>
+</head><body>
+{% include '_nav.html' %}
+<div class="bar">
+  <a class="btn" id="back" href="{{ url_for('user_groups.ledger_page') }}#{{ unit.id }}">← 組織情報管理へ戻る</a>
+  <span class="crumb" id="crumb"></span><span class="sp"></span>
+  {% if steward %}<button class="btn" id="btnKid" style="display:none">＋下位の部局</button>{% endif %}
+</div>
+<div id="hd"><div class="head" id="head"><h1>{{ unit.name }}</h1></div>
+  {% if steward %}<div class="tabs" id="tabs" style="margin-top:10px"><button data-p="mem" aria-pressed="true">メンバー</button><button data-p="kid" aria-pressed="false">下位の部局</button><button data-p="set" aria-pressed="false">部局の設定</button></div>{% endif %}
+</div>
+<div class="tools"><span class="find" id="findBox"><input type="search" id="filter" placeholder="ID・氏名・立場でさがす" aria-label="ID・氏名・立場でさがす"></span><span id="range" style="display:contents"><label>表示する年度 <select id="yFrom" aria-label="表示する最初の年度"></select></label>〜<select id="yTo" aria-label="表示する最後の年度"></select></span><span id="time" style="display:none"></span><span class="count" id="count"></span></div>
+<div class="main">
+  <div class="pane on" id="p-mem"></div><div class="pane" id="p-kid"></div><div class="pane" id="p-set"></div>
+</div>
+
+<!-- メンバーの追加 -->
+<div class="ov" id="ovAdd"><div class="md" role="dialog" aria-modal="true" aria-labelledby="addTitle">
+  <div class="ct">
+    <h2 id="addTitle">メンバーを追加</h2><div class="sub" id="adWhere"></div>
+    <label class="f" for="adSearch">人（氏名の一部または ID）</label><input type="text" class="in" id="adSearch" autocomplete="off"><div class="cands" id="adCand"></div><div id="adPicked"></div>
+    <label class="opt"><input type="checkbox" id="adNoAcc"><span>アカウントのない人を，氏名だけで入れる <input type="text" class="in" id="adName" placeholder="氏名（空なら空席）" aria-label="氏名" style="display:none"></span></label>
+    <label class="f" for="adRole">立場</label><select class="in" id="adRole"></select>
+    <div class="row"><div><label class="f" for="adFrom">開始</label><input type="date" class="in" id="adFrom"></div><div><label class="f" for="adUntil">終了（空なら期限なし）</label><input type="date" class="in" id="adUntil"></div></div>
+    <div style="margin-top:6px"><button type="button" class="btn mini" data-fyset="adFrom">年度はじめから</button> <button type="button" class="btn mini" data-fyset="adUntil">年度末まで</button></div>
+    <div id="adJoin" class="notice" style="display:none"></div>
+    <label class="f" for="adNote">備考</label><input type="text" class="in" id="adNote">
+  </div>
+  <div class="foot"><button class="btn" onclick="hide('ovAdd')">キャンセル</button><button class="btn pri" id="adSave">追加</button></div>
+</div></div>
+
+<!-- メンバーの変更 -->
+<div class="ov" id="ovMem"><div class="md" role="dialog" aria-modal="true" aria-labelledby="memTitle">
+  <div class="ct">
+    <h2 id="memTitle"></h2><div class="sub" id="memWho"></div>
+    <div id="memLost" class="notice">アカウントと結びついていないので，この部局の権限はまだ働いていません．「入れ替える」で本人のアカウントを選ぶと直ります．</div>
+    <div class="seg" id="memSeg"><button type="button" data-mode="edit">立場と期間を直す</button><button type="button" data-mode="swap">入れ替える</button><button type="button" data-mode="out">外す</button></div>
+    <div id="memTerms" class="memo"></div>
+    <div data-pane="edit">
+      <div id="memNameBox"><label class="f" for="memName">氏名（空なら空席）</label><input type="text" class="in" id="memName"></div>
+      <label class="f" for="memRole">立場</label><select class="in" id="memRole"></select>
+      <div id="roleWhen" style="display:none"><label class="opt"><input type="radio" name="roleMode" value="date"><span>立場がこの日から変わる <input type="date" id="roleDate" aria-label="立場が変わる日">（それまでは元の立場で残ります）</span></label>
+      <label class="opt"><input type="radio" name="roleMode" value="whole"><span>任期のはじめからこの立場だった（入力の誤りを直す）</span></label></div>
+      <div class="row"><div><label class="f" for="memFrom">開始</label><input type="date" class="in" id="memFrom"></div><div><label class="f" for="memUntil">終了（空なら期限なし）</label><input type="date" class="in" id="memUntil"></div></div>
+      <div style="margin-top:6px"><button type="button" class="btn mini" data-fyset="memFrom">年度はじめから</button> <button type="button" class="btn mini" data-fyset="memUntil">年度末まで</button></div>
+      <div class="memo">終了日は，その日いっぱいまで有効です．任期が何年にもわたるときは，年度をこえた日付を入れてください．</div>
+      <div id="memJoin" class="notice" style="display:none"></div>
+      <label class="f" for="memNote">備考</label><input type="text" class="in" id="memNote">
+    </div>
+    <div data-pane="swap">
+      <label class="f" for="swSearch">新しい人（氏名の一部または ID）</label><input type="text" class="in" id="swSearch" autocomplete="off"><div class="cands" id="swCand"></div><div id="swPicked"></div>
+      <label class="opt"><input type="radio" name="swMode" value="date"><span>この日から入れ替える <input type="date" id="swDate" aria-label="入れ替える日"></span></label>
+      <label class="opt"><input type="radio" name="swMode" value="whole"><span id="swWhole"></span></label>
+      <div class="memo">立場，順位，終了日，備考は，新しい人に引き継ぎます．</div>
+    </div>
+    <div data-pane="out">
+      <div id="outLive"><label class="opt" id="outNow"><input type="radio" name="outMode" value="end"><span>いま外す（メンバーだった記録は残ります）</span></label>
+      <label class="opt" id="outDate"><input type="radio" name="outMode" value="date"><span>この日を最後に外す <input type="date" id="outDay" aria-label="最後の日">（記録は残ります）</span></label>
+      <label class="opt" id="outGap"><input type="radio" name="outMode" value="gap"><span id="outGapText"></span></label>
+      <label class="opt"><input type="radio" name="outMode" value="del"><span>誤って入れたので，記録ごと消す</span></label></div>
+      <div id="outDraft" style="font-size:14px;margin-top:10px"></div>
+    </div>
+  </div>
+  <div class="foot"><button class="btn" onclick="hide('ovMem')">キャンセル</button><button class="btn pri" id="memGo">保存</button></div>
+</div></div>
+<!-- 確定 -->
+<div class="ov" id="ovFix"><div class="md" role="dialog" aria-modal="true" aria-labelledby="fxTitle">
+  <div class="ct"><h2 id="fxTitle"></h2><div class="sum" id="fxSum" style="margin-top:8px"></div>
+    <div class="memo" id="fxMemo"></div></div>
+  <div class="foot"><button class="btn" onclick="hide('ovFix')">キャンセル</button><button class="btn pri" id="fxGo">確定</button></div>
+</div></div>
+{% if steward %}
+<!-- 管理者 -->
+<div class="ov" id="ovMgr"><div class="md" role="dialog" aria-modal="true" aria-labelledby="mgrTitle">
+  <div class="ct">
+    <h2 id="mgrTitle">「{{ unit.name }}」の管理者</h2>
+    <div class="memo">管理者は，この部局と配下のメンバーを管理できます．配下の部局に別の管理者を置くと，そこから下はその人だけの受け持ちになります．管理者になっても，部局のメンバーにはなりません．</div>
+    <div id="mgrList" style="margin-top:8px"></div>
+    <div class="seg" id="mgrSeg"><button type="button" data-mode="user" aria-pressed="true">人を足す</button><button type="button" data-mode="group" aria-pressed="false">グループを足す</button></div>
+    <div id="mgrU"><input type="text" class="in" id="mgrSearch" placeholder="氏名の一部または ID" aria-label="管理者にする人" autocomplete="off"><div class="cands" id="mgrCand"></div></div>
+    <div id="mgrG" style="display:none"><select class="in" id="mgrGroup" aria-label="管理者にするグループ"></select><div class="memo">選んだグループの，そのときどきの構成員全員が管理者になります．人が替わっても，ここを直す必要はありません．</div></div>
+  </div>
+  <div class="foot"><button class="btn" id="mgrDone">閉じる</button></div>
+</div></div>
+<!-- 下位の部局を足す -->
+<div class="ov" id="ovKid"><div class="md" role="dialog" aria-modal="true" aria-labelledby="kidTitle">
+  <div class="ct">
+    <h2 id="kidTitle">「{{ unit.name }}」に下位の部局を足す</h2>
+    <div class="seg" id="kidSeg"><button type="button" data-mode="new">新しく作る</button><button type="button" data-mode="pick">いまある部局から選ぶ</button></div>
+    <div id="kidNew"><label class="f" for="kidName">名称</label><input type="text" class="in" id="kidName"><div class="memo">作ると，同じ名前のグループもできて対応します（同名のグループがあれば，それに対応します）．</div></div>
+    <div id="kidPick"><div class="list" id="kidList"></div><div class="memo">選んだ部局は，いまの上位の下にも残ります（共有）．上位を替えるときは，その部局の管理ページの「部局の設定」で移します．</div></div>
+    <div class="row"><div><label class="f" for="kidFrom">いつから（空なら期限なし）</label><input type="date" class="in" id="kidFrom"></div><div><label class="f" for="kidUntil">いつまで（空なら期限なし）</label><input type="date" class="in" id="kidUntil"></div></div>
+  </div>
+  <div class="foot"><button class="btn" onclick="hide('ovKid')">キャンセル</button><button class="btn pri" id="kidSave">足す</button></div>
+</div></div>
+<!-- 下位の部局の変更 -->
+<div class="ov" id="ovLink"><div class="md" role="dialog" aria-modal="true" aria-labelledby="lkTitle">
+  <div class="ct">
+    <h2 id="lkTitle"></h2><div class="sub">「{{ unit.name }}」の下にある期間</div>
+    <div class="seg" id="lkSeg"><button type="button" data-mode="edit">期間を直す</button><button type="button" data-mode="out">外す</button></div>
+    <div id="lkEdit" class="row"><div><label class="f" for="lkFrom">開始</label><input type="date" class="in" id="lkFrom"></div><div><label class="f" for="lkUntil">終了（空なら期限なし）</label><input type="date" class="in" id="lkUntil"></div></div>
+    <div id="lkOut" class="memo" style="font-size:14px">この部局の下から外します．部局そのものと，そのメンバーは残ります．下にあった記録は消えます．時期を区切るだけなら，「期間を直す」で終了日を入れてください．</div>
+  </div>
+  <div class="foot"><button class="btn" onclick="hide('ovLink')">キャンセル</button><button class="btn pri" id="lkGo"></button></div>
+</div></div>
+{% endif %}
+<div class="toast" id="toast" role="status"></div>
+<script>
+const UNIT = {{ unit.id }};
+$('time').innerHTML = TIME_HTML; setupTime(load);
+let D = null, N = null, tab = 'mem';
+const radio = n => document.querySelector(`input[name=${n}]:checked`).value, setRadio = (n, v) => { document.querySelector(`input[name=${n}][value=${v}]`).checked = true; };
+const press = (box, mode) => box.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset.mode === mode));
+async function load(){
+  try{ [T, D] = await Promise.all([api(`${API}/tree?as_of=${asOf()}`), api(`${API}/nodes/${UNIT}/members?as_of=${asOf()}`)]); Y = await api(`${API}/nodes/${UNIT}/years`); build(); N = byId[UNIT]; render(); }
+  catch(e){ $('p-mem').innerHTML = `<div class="empty">読み込み失敗：${esc(e.message)}</div>`; }
+}
+function render(){
+  $('head').innerHTML = `${noTag(N)}<h1>${esc(N.name)}</h1>${mgrHtml(N)}${STEWARD ? '<button class="btn mini" id="btnMgr">管理者を決める</button>' : ''}${N.valid ? '' : '<span class="tag own">この時点では無い部局です</span>'}`;
+  if (STEWARD) $('btnMgr').onclick = openMgr;
+  const up = (i, seen) => { const p = byId[i].parents.find(x => !seen.includes(x)); return p ? [...up(p, [...seen, p]), p] : []; };
+  $('crumb').innerHTML = up(UNIT, [UNIT]).map(i => (byId[i].can_edit ? `<a href="${nodeUrl(i)}">${esc(byId[i].name)}</a>` : esc(byId[i].name)) + ' ／ ').join('') + esc(N.name);
+  renderMem(); if (STEWARD){ renderKids(); renderSet(); }
+}
+// ── メンバー：年度ごと ──
+let Y = null, range = null;
+const fyFrom = y => `${y}-04-01`, fyTo = y => `${y + 1}-03-31`, d10 = s => s.slice(0, 10);
+const yrec = y => Y.years.find(x => x.fy === y);
+function setRange(a, b){ range = [Math.min(a, b), Math.max(a, b)]; try{ sessionStorage.setItem('ug_years', JSON.stringify(range)); }catch(e){} }
+const isDraft = y => ['draft', 'none'].includes(yrec(y).status);     // データのない年度は，近い年度と同じ暫定
+const inYear = (m, y) => (!m.from || d10(m.from) <= fyTo(y)) && (!m.until || d10(m.until) >= fyFrom(y));
+function yearRows(y){      // 任期がその年度に一日でも重なる人．登録済みの人は，どの年度でも同じ一つの記録を見せる
+  const r = yrec(y); if (!isDraft(y)) return Y.items.filter(m => inYear(m, y));
+  return r.rows.map(m => { const live = m.state === 'fixed' && Y.items.find(x => x.id === m.id); return live ? {...live, state:'fixed', no:m.no} : {...m, guess:y}; }); }
+const hitMem = m => { const q = $('filter').value.trim(), id = q.match(/^#?(\d+)$/); return !q || (id && String(m.user_id || '').startsWith(id[1])) || m.name.includes(q) || m.role.includes(q); };
+const noFmt = n => String(Math.round(n * 100) / 100);
+function renderMem(){
+  const list = Y.years.map(y => y.fy), last = list[list.length - 1];
+  if (!range){ let v = null; try{ v = JSON.parse(sessionStorage.getItem('ug_years')); }catch(e){} range = v && v.length === 2 ? v : asOf() === TODAY ? [CUR_FY, CUR_FY + 1] : [fyOf(asOf()), fyOf(asOf())]; }
+  range = range.map(y => Math.min(Math.max(y, list[0]), last));
+  [['yFrom', 0], ['yTo', 1]].forEach(([id, k]) => $(id).innerHTML = list.map(y => `<option value="${y}" ${y === range[k] ? 'selected' : ''}>${y}年度${isDraft(y) ? '（暫定）' : ''}</option>`).join(''));
+  const out = []; for (let y = range[0]; y <= range[1]; y++) out.push(yearCard(y));
+  $('p-mem').innerHTML = conflictHtml() + out.join(''); counts();
+}
+const ref = m => m.guess ? m.key : String(m.id);
+function yearCard(y){
+  const r = yrec(y), draft = isDraft(y), lock = r.locked, base = r.base ? `${r.base}年度${lock ? '（暫定）' : ''}と同じ` : '', all = yearRows(y), some = all.some(m => m.no === null), rows = all.map((m, i) => ({...m, show: some ? i + 1 : m.no})).filter(hitMem); let last = null;
+  const live = all.filter(m => m.state !== 'drop'), heads = a => new Set(a.map(m => m.user_id ? 'u' + m.user_id : m.name ? 'n' + m.name : 'v' + ref(m))).size, guess = heads(live.filter(m => m.guess)), fixed = heads(live.filter(m => !m.guess));
+  const tag = (y === CUR_FY ? '<span class="tag now">今年度</span> ' : '') + (draft ? '<span class="tag own">暫定</span>' : r.status === 'confirmed' ? `<span class="tag fix" title="${esc(r.by)} ${esc(r.at)}">確定</span>` : '');
+  const cnt = draft ? [fixed ? `登録済み ${fixed} 名` : '', guess ? `${base} ${guess} 名` : ''].filter(Boolean).join('・') || '0 名' : `${fixed} 名`;
+  const st = m => m.state === 'drop' ? '<span class="tag out">入れない</span>' : m.guess ? `<span class="tag own">${base}</span>${lock ? '' : ` <button class="btn mini pri" data-one="${esc(m.key)}" title="この人だけ，この期間で登録します" aria-label="${esc(m.name || '空席')}を確定">確定</button>`}` : (draft ? '<span class="sub">登録済み</span> ' : '') + (m.future && y <= CUR_FY ? '予定' : m.until && d10(m.until) < fyTo(y) ? '途中まで' : m.from && d10(m.from) > fyFrom(y) ? '途中から' : '');
+  return `<section class="yr ${draft ? 'draft' : ''}" data-y="${y}"><div class="yh"><h3>${y}年度</h3>${tag}<span class="sub">${cnt}</span>${draft && !lock ? `<button class="btn mini pri" data-fix="${y}" ${all.length ? '' : 'disabled'} title="下に並んでいるとおりに登録します">確定</button>` : ''}<span class="sp"></span>
+      ${lock ? '' : `<button class="btn mini" data-add="${y}">＋メンバー</button>`}</div>
+    ${draft ? `<div class="dn">${lock ? `先に${y - 1}年度を確定すると，直したり確定したりできます．` : guess ? `「${base}」の人は，まだ登録していません．合っている人は「確定」，違う人は「変更」で，一人ずつ登録できます．上の「確定」は，残りの全員をまとめて登録します．` : all.length ? '全員が登録済みです．上の「確定」で，この年度を確定します．' : 'データがありません．「＋メンバー」で足してください．'}</div>` : ''}
+    ${rows.length ? `<table class="mem"><tr><th class="ordc">表示順</th><th class="uid">ID</th><th>氏名</th><th>立場</th><th>期間</th><th>状態</th><th></th></tr>${rows.map(m => { const f = m.role !== last; last = m.role;
+      return `<tr class="${m.state === 'drop' ? 'gone' : !m.guess && y === CUR_FY && !m.now && !m.future ? 'past' : ''}"><td class="ordc">${m.state === 'drop' ? '' : `<input class="ord" ${lock ? 'disabled' : ''} type="number" step="0.01" min="0" value="${noFmt(m.show)}" data-o="${esc(ref(m))}" aria-label="${esc(m.name)}の表示順" title="小さい順に並びます．2.5 のような数で間に入れられます">`}</td>${uidCell(m.user_id)}${nameCell(m)}<td>${f ? esc(m.role) : `<span class="sub">${esc(m.role)}</span>`}</td><td class="per">${m.guess ? `<span class="sub">${span(m)}</span>` : span(m)}</td><td>${st(m)}</td><td class="ops">${lock ? '' : m.state === 'drop' ? `<button class="btn mini" data-back="${esc(m.key)}">戻す</button>` : `<button class="btn mini" data-k="${esc(ref(m))}">変更</button>`}</td></tr>`; }).join('')}</table>`
+      : `<div class="empty">${all.length ? '該当する人がいません' : 'この年度のメンバーはいません．'}</div>`}</section>`;
+}
+// 重なっている記録（同じ人が，同じ期間に二つ入っている）
+function conflictHtml(){ return Y.conflicts.length ? `<div class="notice" style="margin:0 0 12px"><b>同じ人の期間が重なっている記録があります．</b>${Y.conflicts.map(c => `<div style="margin-top:5px">${esc(c.name)}：${c.spans.map(esc).join('　／　')} ${c.same_role ? `<button class="btn mini" data-unify="${c.id}">一つの任期にまとめる</button>` : '<span class="sub">立場が違うので，どちらかの期間か立場を「変更」で直してください</span>'}</div>`).join('')}</div>` : ''; }
+function counts(){ $('count').textContent = tab === 'mem' ? `いま ${new Set(Y.items.filter(m => m.now).map(m => m.user_id || m.name || m.id)).size} 名` : tab === 'kid' ? `下位の部局 ${D.children.length}` : ''; }
+$('filter').oninput = renderMem;
+$('yFrom').onchange = () => { const a = Number($('yFrom').value); setRange(a, Math.max(a, range[1])); renderMem(); };
+$('yTo').onchange = () => { const b = Number($('yTo').value); setRange(Math.min(range[0], b), b); renderMem(); };
+const yurl = y => `${API}/nodes/${UNIT}/years/${y}`;
+$('p-mem').addEventListener('click', async ev => { const b = ev.target.closest('button'); if (!b) return;
+  try{ if (b.dataset.unify){ const r = await api(`${API}/appointments/${b.dataset.unify}/unify`, 'POST', {}); toast(`${r.term} の一つの任期にまとめました`); load(); return; }
+    const y = Number(b.closest('.yr').dataset.y);
+    if (b.dataset.k) openMem(yearRows(y).find(m => ref(m) === b.dataset.k), y);
+    else if (b.dataset.add) openAdd(y);
+    else if (b.dataset.fix){ if ($('filter').value.trim()) openFix(y); else await fixYear(y, b); }
+    else if (b.dataset.one){ b.disabled = true; const m = yearRows(y).find(x => x.key === b.dataset.one); try{ await api(yurl(y), 'PUT', {op:'fix', key:m.key, sig:yrec(y).sig}); toast(`${m.name || '空席'} を${y}年度に登録しました`); }catch(e){ toast('失敗：'+e.message, 6000); } await load(); }
+    else if (b.dataset.back){ await api(yurl(y), 'PUT', {op:'restore', key:b.dataset.back}); toast('元に戻しました'); load(); }
+  }catch(e){ toast('失敗：'+e.message, 5000); } });
+$('p-mem').addEventListener('change', async ev => { const x = ev.target; if (!x.classList.contains('ord')) return; const sec = x.closest('.yr'), y = Number(sec.dataset.y), draft = isDraft(y);
+  if (x.value === '' || !(Number(x.value) >= 0)){ toast('0 以上の数を入れてください'); renderMem(); return; }
+  // 番号をまだ付けていない部局では，いま見えている番号を全員に付けてから直す．絞り込みで隠れている人の番号も一緒に送る
+  const all = yearRows(y), some = all.some(m => m.no === null), orders = {}; if (some) all.forEach((m, i) => orders[ref(m)] = i + 1); orders[x.dataset.o] = Number(x.value);
+  try{ await (draft ? api(yurl(y), 'PUT', {op:'order', orders}) : api(`${API}/nodes/${UNIT}/order`, 'POST', {orders})); toast('表示順を変えました'); }catch(e){ toast('失敗：'+e.message, 5000); } load(); });
+// 確定
+let fxY = null;
+function openFix(y){ fxY = y; const all = yearRows(y), nm = a => a.map(m => `${esc(m.name || '空席')}（${esc(m.role)}）`).join('，'), g = all.filter(m => m.guess && m.state !== 'drop'), out = all.filter(m => m.state === 'drop'), f = all.filter(m => !m.guess);
+  $('fxTitle').textContent = `${y}年度を確定する`;
+  $('fxSum').innerHTML = [['これから登録する', g], ['登録済み', f], ['入れない', out]].map(([k, a]) => a.length ? `<div><b>${k}</b><span>${a.length} 名：${nm(a)}</span></div>` : '').join('');
+  $('fxMemo').textContent = g.length ? `「これから登録する」人の任期は，${y}年4月1日から${y + 1}年3月31日までにします．${y < CUR_FY ? '隣の年度から続いている人は，一つの任期につなげます．' : ''}確定したあとも，一人ずつ「変更」で直せます．` : '確定したあとも，一人ずつ「変更」で直せます．'; show('ovFix'); }
+// 確定：並んでいるとおりに，その場で登録する．絞り込みで隠れている人がいるときだけ，先に全員を窓で示す
+async function fixYear(y, b){ b.disabled = true;
+  try{ const r = await api(`${yurl(y)}/confirm`, 'POST', {sig:yrec(y).sig}); toast(`${y}年度を確定しました` + (r.made ? `（${r.made} 名を登録）` : '')); }catch(e){ toast('失敗：'+e.message, 6000); } finally{ b.disabled = false; hide('ovFix'); } await load(); }
+$('fxGo').onclick = () => fixYear(fxY, $('fxGo'));
+let modalY = CUR_FY;
+document.querySelectorAll('[data-fyset]').forEach(b => b.onclick = () => { $(b.dataset.fyset).value = b.dataset.fyset.endsWith('From') ? fyFrom(modalY) : fyTo(modalY); $(b.dataset.fyset).dispatchEvent(new Event('input')); });
+// 同じ人の，この部局での任期．入れた期間がほかの記録と重なれば，保存すると一つになる
+const same = (m, uid, name) => uid ? m.user_id === uid : !m.user_id && !!name && m.name.replace(/[\s　（）()]/g, '') === name.replace(/[\s　（）()]/g, '');
+const termsOf = (uid, name) => Y.items.filter(m => same(m, uid, name));
+function joinNote(box, uid, name, f, u, but){ let F = f, U = u; const hit = []; for (let go = true; go;){ go = false; for (const m of termsOf(uid, name)) if (m.id !== but && !hit.includes(m) && (!U || !m.from || d10(m.from) <= U) && (!F || !m.until || d10(m.until) >= F)){ hit.push(m); F = !F || !m.from ? '' : F < d10(m.from) ? F : d10(m.from); U = !U || !m.until ? '' : U > d10(m.until) ? U : d10(m.until); go = true; } }
+  box.style.display = hit.length ? '' : 'none'; box.textContent = hit.length ? `登録済みの ${hit.map(m => `${d10(m.from) || '…'}〜${d10(m.until)}`).join('，')} と重なるので，保存すると ${F || '…'}〜${U} の一つの任期になります．` : ''; }
+function roleOpts(id){ const l = T.roles.slice(); if (id && !l.some(r => r.id === id)){ const own = T.roles_all.find(r => r.id === id); if (own) l.unshift(own); }
+  return l.map(r => `<option value="${r.id}" ${r.id===id?'selected':''}>${esc(r.name)}</option>`).join('') + (STEWARD ? '<option value="new">（新しい立場を作る…）</option>' : ''); }
+['adRole','memRole'].forEach(s => $(s).onchange = async () => { if ($(s).value !== 'new') return;
+  const name = (prompt('新しい立場の名前') || '').trim(); if (!name){ $(s).selectedIndex = 0; return; }
+  try{ const r = await api(`${API}/roles`, 'POST', {kind:'org', name}), nr = {id:r.id, kind:'org', name}; T.roles.push(nr); T.roles_all.push(nr); $(s).innerHTML = roleOpts(r.id); }catch(e){ $(s).selectedIndex = 0; toast('失敗：'+e.message, 5000); } });
+// 追加
+let adUser = null;
+const adJoin = () => joinNote($('adJoin'), adUser && adUser.id, $('adNoAcc').checked ? $('adName').value.trim() : '', $('adFrom').value, $('adUntil').value);
+userPicker($('adSearch'), $('adCand'), u => { adUser = u; const t = termsOf(u.id); $('adPicked').innerHTML = pickedHtml(u) + (t.length ? ` <span class="sub">登録済みの任期：${t.map(m => `${esc(m.role)} ${span(m)}`).join('，')}</span>` : ''); adJoin(); });
+['adFrom','adUntil','adName'].forEach(i => $(i).addEventListener('input', adJoin));
+$('adNoAcc').onchange = () => { const on = $('adNoAcc').checked; $('adName').style.display = on ? '' : 'none'; $('adSearch').disabled = on; if (on){ adUser = null; $('adPicked').innerHTML = ''; $('adCand').style.display = 'none'; $('adSearch').value = ''; $('adName').focus(); } };
+function openAdd(y){ modalY = y; const draft = isDraft(y); $('adWhere').textContent = `${N.name}・${y}年度`; adUser = null; $('adJoin').style.display = 'none'; $('adPicked').innerHTML = ''; $('adSearch').value = $('adName').value = $('adNote').value = ''; $('adCand').style.display = 'none'; $('adNoAcc').checked = false; $('adNoAcc').onchange(); $('adRole').innerHTML = roleOpts(); $('adFrom').value = y === CUR_FY && !draft ? TODAY : fyFrom(y); $('adUntil').value = y < CUR_FY ? fyTo(y) : ''; show('ovAdd'); $('adSearch').focus(); }
+$('adSave').onclick = async () => { const no = $('adNoAcc').checked, b = $('adSave');
+  if (!no && !adUser){ toast('人を選んでください'); $('adSearch').focus(); return; } if (!Number($('adRole').value)){ toast('立場を選んでください'); return; }
+  b.disabled = true;
+  try{ const r = await api(`${API}/nodes/${UNIT}/terms`, 'POST', {role_id:Number($('adRole').value), user_id:adUser ? adUser.id : null, name:adUser ? '' : $('adName').value.trim(), from:$('adFrom').value, until:$('adUntil').value, note:$('adNote').value.trim()});
+    hide('ovAdd'); toast(`登録しました：${r.term}`); load(); }catch(e){ toast('失敗：'+e.message, 7000); } finally{ b.disabled = false; } };
+// 変更
+let cm = null, memMode = 'edit', swUser = null;
+function openMem(m, y){
+  cm = m; modalY = y; const g = !!m.guess, cur = y === CUR_FY, live = g || m.now || m.future, others = termsOf(m.user_id, m.name).filter(x => x.id !== m.id || g);
+  $('memTitle').innerHTML = `${m.user_id ? `<span class="no">#${m.user_id}</span> ` : ''}${esc(m.name) || '空席'}`; $('memWho').textContent = `${N.name}・${m.role}` + (g ? `・${y}年度はまだ登録していません` : '') + (m.email ? '・' + m.email : '');
+  $('memTerms').innerHTML = others.length ? `この部局での${g ? '登録済みの' : 'ほかの'}任期：${others.map(x => `${esc(x.role)} ${span(x)}`).join('，')}${g ? others.filter(x => x.role_id === m.role_id && x.from && d10(x.from) > fyTo(y)).slice(0, 1).map(x => ` <button type="button" class="btn mini" id="memLink" data-until="${d10(x.until)}">この任期とつなげる</button>`).join('') : ''}` : '';
+  if ($('memLink')) $('memLink').onclick = () => { $('memUntil').value = $('memLink').dataset.until; memSet('edit'); memJoin(); };
+  $('memLost').style.display = m.resolved || !m.name || !live ? 'none' : ''; $('memNameBox').style.display = m.resolved ? 'none' : ''; $('memName').value = m.ledger_name;
+  $('memRole').innerHTML = roleOpts(m.role_id); $('memFrom').value = d10(m.from); $('memUntil').value = d10(m.until); $('memNote').value = m.note; $('memJoin').style.display = 'none';
+  $('roleWhen').style.display = 'none'; $('roleDate').value = cur ? TODAY : fyFrom(y);
+  $('outLive').style.display = g ? 'none' : ''; $('outDraft').style.display = g ? '' : 'none'; $('outDraft').textContent = `${y}年度には入れません．「戻す」で戻せます．ほかの年度は変わりません．`;
+  const before = !m.from || d10(m.from) < fyFrom(y), after = !m.until || d10(m.until) > fyTo(y);
+  $('outNow').style.display = cur && m.now ? '' : 'none'; $('outGap').style.display = before || after ? '' : 'none';
+  $('outGapText').textContent = `${y}年度だけ外す（${[before ? '前の年度まで' : '', after ? '次の年度から' : ''].filter(Boolean).join('と，')}の分は残ります）`;
+  $('outDay').value = y > CUR_FY && before ? fyTo(y - 1) : cur ? TODAY : fyTo(y); setRadio('outMode', cur && m.now ? 'end' : y > CUR_FY && !before ? 'del' : 'date');
+  $('swWhole').textContent = g ? '年度のはじめから入れ替える' : `はじめから入れ替える（${m.from ? d10(m.from) + ' から．' : ''}前の人の記録は残りません）`;
+  $('swDate').value = cur ? TODAY : fyFrom(y);
+  setRadio('swMode', !g && (m.resolved || !m.name) && d10(m.from) < $('swDate').value && (!m.until || d10(m.until) >= $('swDate').value) ? 'date' : 'whole'); swUser = null; $('swPicked').innerHTML = ''; $('swCand').style.display = 'none'; $('swSearch').value = '';
+  memSet('edit'); show('ovMem');
+}
+const memJoin = () => joinNote($('memJoin'), cm.user_id, cm.resolved ? '' : $('memName').value.trim(), $('memFrom').value, $('memUntil').value, cm.guess ? null : cm.id);
+['memFrom','memUntil','memName'].forEach(i => $(i).addEventListener('input', memJoin));
+$('memRole').addEventListener('change', () => { const ch = !cm.guess && Number($('memRole').value) !== cm.role_id, mid = (!cm.from || d10(cm.from) < $('roleDate').value) && (!cm.until || d10(cm.until) >= $('roleDate').value); $('roleWhen').style.display = ch ? '' : 'none'; if (ch) setRadio('roleMode', mid ? 'date' : 'whole'); });
+$('roleDate').onfocus = () => setRadio('roleMode', 'date');
+function memSet(mode){ memMode = mode; press($('memSeg'), mode); document.querySelectorAll('#ovMem [data-pane]').forEach(p => p.style.display = p.dataset.pane === mode ? '' : 'none');
+  const b = $('memGo'), del = mode === 'out'; b.textContent = mode === 'edit' ? '保存' : mode === 'swap' ? '入れ替える' : !cm.guess && radio('outMode') === 'del' ? '記録ごと消す' : '外す'; b.classList.toggle('pri', !del); b.classList.toggle('del', del);
+  if (mode === 'swap'){ if (!cm.resolved && cm.name && !swUser && !$('swSearch').value){ $('swSearch').value = cm.name.replace(/[★☆\s　]/g, ''); $('swSearch').oninput(); } $('swSearch').focus(); } }
+$('memSeg').onclick = ev => { const b = ev.target.closest('button'); if (b && !b.disabled) memSet(b.dataset.mode); };
+document.querySelectorAll('input[name=outMode]').forEach(r => r.onchange = () => memSet('out'));
+$('swDate').onfocus = () => setRadio('swMode', 'date'); $('outDay').onfocus = () => { setRadio('outMode', 'date'); memSet('out'); };
+userPicker($('swSearch'), $('swCand'), u => { swUser = u; $('swPicked').innerHTML = pickedHtml(u); });
+$('memGo').onclick = async () => { const m = cm, g = m.guess, url = `${API}/appointments/${m.id}`, b = $('memGo'), nm = m.name || '空席'; let msg = '保存しました';
+  if (memMode === 'swap' && !swUser){ toast('新しい人を選んでください'); $('swSearch').focus(); return; }
+  if (memMode === 'swap' && radio('swMode') === 'date' && !$('swDate').value){ toast('入れ替える日を入れてください'); return; }
+  if (memMode === 'edit' && !Number($('memRole').value)) return;
+  try{
+    if (memMode === 'edit'){
+      const v = {role_id:Number($('memRole').value), from:$('memFrom').value, until:$('memUntil').value, note:$('memNote').value.trim()}, name = $('memName').value.trim();
+      if (g){ b.disabled = true; const r = await api(`${API}/nodes/${UNIT}/terms`, 'POST', {...v, user_id:m.user_id, name:m.resolved ? '' : name}); msg = `${nm} の任期を登録しました：${r.term}`; }
+      else { const d = {}; if (v.role_id !== m.role_id){ d.role_id = v.role_id; if (radio('roleMode') === 'date'){ if (!$('roleDate').value){ toast('立場が変わる日を入れてください'); return; } d.role_date = $('roleDate').value; } }
+        if (v.from !== d10(m.from)) d.from = v.from; if (v.until !== d10(m.until)) d.until = v.until; if (v.note !== m.note) d.note = v.note; if (!m.resolved && name !== m.ledger_name) d.name = name;
+        if (!Object.keys(d).length){ hide('ovMem'); return; } b.disabled = true; const r = await api(url, 'PUT', d); msg = `保存しました：${r.term}`; }
+    } else if (memMode === 'swap'){ b.disabled = true; const day = radio('swMode') === 'date' ? $('swDate').value : '';
+      if (g) await api(`${API}/nodes/${UNIT}/terms`, 'POST', {role_id:m.role_id, user_id:swUser.id, from:d10(m.from), until:d10(m.until), note:m.note, fy:g, instead:m.key, date:day});
+      else await api(url + '/replace', 'POST', {user_id:swUser.id, mode:radio('swMode'), date:day});
+      msg = `${nm} を ${swUser.full_name} に入れ替えました`;
+    } else if (g){ b.disabled = true; await api(yurl(g), 'PUT', {op:'drop', key:m.key}); msg = `${nm} を${g}年度に入れないことにしました`;
+    } else { const how = radio('outMode'); if (how === 'del' && !confirm(`${nm} の任期 ${span(m)} の記録を消します．元に戻せません．よろしいですか`)) return;
+      if (how === 'date' && !$('outDay').value){ toast('最後の日を入れてください'); return; } b.disabled = true;
+      if (how === 'del'){ await api(url, 'DELETE'); msg = `${nm} の記録を消しました`; }
+      else if (how === 'end'){ await api(url + '/end', 'POST', {}); msg = `${nm} を外しました`; }
+      else if (how === 'gap'){ await api(url + '/leave', 'POST', {fy:modalY}); msg = `${nm} を${modalY}年度だけ外しました`; }
+      else { await api(url + '/leave', 'POST', {last:$('outDay').value, fy:modalY}); msg = `${nm} の任期を ${$('outDay').value} までにしました`; } }
+    hide('ovMem'); toast(msg, 4000); load();
+  }catch(e){ toast('失敗：'+e.message, 7000); } finally{ b.disabled = false; } };
+{% if steward %}
+// ── タブ ──
+const setTab = p => { tab = p; $('tabs').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset.p === p)); ['mem','kid','set'].forEach(x => $('p-' + x).classList.toggle('on', x === p)); $('range').style.display = p === 'mem' ? 'contents' : 'none'; $('time').style.display = p === 'mem' ? 'none' : 'contents'; $('btnKid').style.display = p === 'kid' ? '' : 'none'; $('findBox').style.display = p === 'mem' ? '' : 'none'; if (D) counts(); };
+$('tabs').onclick = ev => { const b = ev.target.closest('button'); if (b) setTab(b.dataset.p); };
+// ── 管理者 ──
+async function openMgr(){ $('mgrSearch').value = ''; $('mgrCand').style.display = 'none'; await drawMgr(); show('ovMgr'); }
+async function drawMgr(){ try{ const r = await api(`${API}/nodes/${UNIT}/managers`);
+  $('mgrList').innerHTML = r.items.map(m => `<div class="pl"><span>${m.kind === 'user' ? `<b class="no">#${m.ref}</b> ` : ''}${esc(m.name)}${m.kind === 'group' ? '（グループ）' : ''}</span><small class="sub">${esc(m.from.slice(0,10))} から</small><span class="sp"></span><button class="btn mini warn" data-end="${m.id}" data-name="${esc(m.name)}">外す</button></div>`).join('') || `<div class="sub">この部局にはまだ置いていません．${N.charge.managers.length && !N.charge.own ? `いまは上位の「${esc(N.charge.from)}」の管理者（${N.charge.managers.map(m => esc(m.name)).join('，')}）が受け持っています．` : 'いまは admin とグループ管理統括が受け持っています．'}</div>`;
+  $('mgrGroup').innerHTML = '<option value="">グループを選ぶ…</option>' + r.groups.map(g => `<option value="${g.id}">${g.no ? esc(g.no) + ' ' : ''}${esc(g.name)}</option>`).join(''); }catch(e){ toast('失敗：'+e.message, 5000); } }
+async function addMgr(body, name){ if (!confirm(`${name} を「${N.name}」の管理者にします．よろしいですか`)) return; try{ await api(`${API}/nodes/${UNIT}/managers`, 'POST', body); toast('管理者にしました'); await load(); drawMgr(); }catch(e){ toast('失敗：'+e.message, 5000); } }
+userPicker($('mgrSearch'), $('mgrCand'), u => addMgr({user_id:u.id}, u.full_name));
+$('mgrGroup').onchange = async () => { const s = $('mgrGroup'); if (s.value) await addMgr({group_id:Number(s.value)}, `グループ「${s.selectedOptions[0].textContent}」`); s.value = ''; };
+$('mgrSeg').onclick = ev => { const b = ev.target.closest('button'); if (!b) return; press($('mgrSeg'), b.dataset.mode); $('mgrU').style.display = b.dataset.mode === 'user' ? '' : 'none'; $('mgrG').style.display = b.dataset.mode === 'group' ? '' : 'none'; };
+$('mgrList').onclick = async ev => { const b = ev.target.closest('[data-end]'); if (!b || !confirm(`${b.dataset.name} を管理者から外します．よろしいですか`)) return; try{ await api(`${API}/managers/${b.dataset.end}`, 'DELETE'); toast('外しました'); await load(); drawMgr(); }catch(e){ toast('失敗：'+e.message, 5000); } };
+$('mgrDone').onclick = () => hide('ovMgr');
+// ── 下位の部局 ──
+function renderKids(){
+  const rows = D.children.filter(c => c.valid || $('allPeriod').checked || (c.from && c.from > asOf()));
+  $('p-kid').innerHTML = rows.length ? `<table class="mem"><tr><th>順位</th><th>番号</th><th>部局</th><th>管理者</th><th>この下にある期間</th><th></th></tr>${rows.map((c, i) => { const n = byId[c.id]; return `<tr class="${c.valid ? '' : 'past'}"><td><input class="ord" type="number" step="any" min="0" value="${i + 1}" data-lid="${c.link_id}" aria-label="${esc(c.name)}の順位"></td><td class="no">${n ? esc(noOf(n)) : ''}</td><td class="nm"><a href="${nodeUrl(c.id)}">${esc(c.name)}</a></td><td>${n ? n.charge.managers.map(mgrName).join('，') || '<span class="sub">なし</span>' : ''}${n && n.charge.managers.length && !n.charge.own ? ' <span class="sub">（上位から）</span>' : ''}</td><td class="per">${span(c)}</td><td class="ops"><button class="btn mini" data-l="${c.link_id}">変更</button></td></tr>`; }).join('')}</table><div class="memo">名前を押すと，その部局の管理ページに移ります．並びを変えると，既定のグループ番号も変わります．</div>` : '<div class="empty">下位の部局はありません．「＋下位の部局」で足せます．</div>';
+}
+$('p-kid').addEventListener('change', async ev => { if (!ev.target.classList.contains('ord')) return;
+  const val = {}; [...$('p-kid').querySelectorAll('input.ord')].forEach(x => val[x.dataset.lid] = x.value === '' ? 1e9 : Number(x.value));
+  const ids = D.children.map((c, i) => [c.link_id, val[c.link_id] ?? 1e8, i]).sort((a, b) => a[1] - b[1] || a[2] - b[2]).map(x => x[0]);
+  try{ await api(`${API}/order`, 'POST', {parent_id:UNIT, ids}); toast('順位を変えました'); }catch(e){ toast('失敗：'+e.message, 5000); } load(); });
+let lk = null, lkMode = 'edit', kidMode = 'new';
+$('p-kid').addEventListener('click', ev => { const b = ev.target.closest('[data-l]'); if (!b) return; lk = D.children.find(c => c.link_id === Number(b.dataset.l)); $('lkTitle').textContent = lk.name; $('lkFrom').value = lk.from.slice(0,10); $('lkUntil').value = lk.until.slice(0,10); lkSet('edit'); show('ovLink'); });
+function lkSet(m){ lkMode = m; press($('lkSeg'), m); $('lkEdit').style.display = m === 'edit' ? '' : 'none'; $('lkOut').style.display = m === 'out' ? '' : 'none'; const b = $('lkGo'); b.textContent = m === 'edit' ? '保存' : '外す'; b.classList.toggle('pri', m === 'edit'); b.classList.toggle('del', m === 'out'); }
+$('lkSeg').onclick = ev => { const b = ev.target.closest('button'); if (b) lkSet(b.dataset.mode); };
+$('lkGo').onclick = async () => { if (lkMode === 'edit' && $('lkFrom').value && $('lkUntil').value && $('lkUntil').value < $('lkFrom').value){ toast('終了が開始より前です'); return; }
+  try{ if (lkMode === 'edit') await api(`${API}/links/${lk.link_id}`, 'PUT', {valid_from:$('lkFrom').value, valid_until:$('lkUntil').value}); else await api(`${API}/links/${lk.link_id}`, 'DELETE'); hide('ovLink'); toast(lkMode === 'edit' ? '保存しました' : '外しました'); load(); }catch(e){ toast('失敗：'+e.message, 5000); } };
+function kidSet(m){ kidMode = m; press($('kidSeg'), m); $('kidNew').style.display = m === 'new' ? '' : 'none'; $('kidPick').style.display = m === 'pick' ? '' : 'none'; if (m === 'new') $('kidName').focus(); }
+$('kidSeg').onclick = ev => { const b = ev.target.closest('button'); if (b) kidSet(b.dataset.mode); };
+// この部局自身と，その上位は選べない（循環になるため）
+function above(id){ const s = new Set(), go = i => { if (s.has(i) || !byId[i]) return; s.add(i); T.links.filter(l => l.child === i).forEach(l => go(l.parent)); }; go(id); return s; }
+function below(id){ const s = new Set(), go = i => { if (s.has(i)) return; s.add(i); T.links.filter(l => l.parent === i).forEach(l => go(l.child)); }; go(id); return s; }
+function ordered(){ const seen = new Set(), out = [], walk = (id, d) => { if (seen.has(id)) return; seen.add(id); out.push([byId[id], d]); (kids[id] || []).forEach(l => walk(l.child, d + 1)); }; tops.forEach(n => walk(n.id, 0)); T.nodes.filter(n => !seen.has(n.id)).forEach(n => out.push([n, 0])); return out; }
+$('btnKid').onclick = () => { const no = above(UNIT), cur = new Set(D.children.filter(c => c.valid).map(c => c.id)); $('kidName').value = ''; $('kidFrom').value = newFrom(); $('kidUntil').value = '';
+  $('kidList').innerHTML = ordered().filter(([n]) => !no.has(n.id)).map(([n, d]) => `<label style="padding-left:${d * 16}px"><input type="checkbox" value="${n.id}" ${cur.has(n.id) ? 'disabled checked' : ''}> ${esc(noOf(n))} ${esc(n.name)}${cur.has(n.id) ? ' <span class="sub">もう下にあります</span>' : ''}</label>`).join('') || '<div class="sub">選べる部局がありません</div>'; show('ovKid'); kidSet('new'); };
+$('kidSave').onclick = async () => { const b = $('kidSave'), t = {valid_from:$('kidFrom').value, valid_until:$('kidUntil').value}, picks = [...$('kidList').querySelectorAll('input:checked:not(:disabled)')].map(x => Number(x.value));
+  if (kidMode === 'new' && !$('kidName').value.trim()){ toast('名称を入れてください'); return; } if (kidMode === 'pick' && !picks.length){ toast('部局を選んでください'); return; }
+  b.disabled = true; try{ if (kidMode === 'new') await api(`${API}/nodes`, 'POST', {name:$('kidName').value.trim(), parent_id:UNIT, ...t}); else for (const c of picks) await api(`${API}/links`, 'POST', {parent_id:UNIT, child_id:c, ...t}); hide('ovKid'); toast('足しました'); load(); }catch(e){ toast('失敗：'+e.message, 5000); } finally{ b.disabled = false; } };
+// ── 部局の設定 ──
+function renderSet(){
+  const no = below(UNIT), opts = ordered().filter(([n]) => !no.has(n.id)).map(([n, d]) => `<option value="${n.id}">${'　'.repeat(d)}${esc(n.name)}</option>`).join(''), g = D.groups;
+  $('p-set').innerHTML = `<div class="box set" style="margin-top:0"><h3>名称と期間</h3>
+      <label class="f" for="stName">名称</label><input type="text" class="in" id="stName" value="${esc(N.name)}">
+      <div class="row"><div><label class="f" for="stFrom">開始</label><input type="date" class="in" id="stFrom" value="${N.from.slice(0,10)}"></div><div><label class="f" for="stUntil">終了（空なら期限なし）</label><input type="date" class="in" id="stUntil" value="${N.until.slice(0,10)}"></div></div>
+      <label class="f" for="stNote">備考</label><input type="text" class="in" id="stNote" value="${esc(N.note)}">
+      <div style="margin-top:10px"><button class="btn pri" data-act="save">保存</button></div></div>
+    <div class="box set"><h3>もとになっているグループ</h3><div style="font-size:13px">${g.map(x => `${byId[UNIT].groups.filter(y => y.id === x.id).map(y => `<b class="no">${esc(y.no)}</b>`).join('')} ${esc(x.name)}${x.others.length ? ` <span class="sub">（${x.others.map(esc).join('，')} も対応）</span>` : ''}`).join('，') || 'ありません'}</div>
+      <div class="memo">この部局と配下のメンバー（${D.subtree_users} 名）が，そのままグループの構成員になります．部局の名称を変えても，グループの名前は変わりません．</div>${D.related.length ? `<div class="memo">立場で絞って使っているグループ：${D.related.map(x => esc(x.name)).join('，')}</div>` : ''}</div>
+    <div class="box set"><h3>上位の部局</h3>${D.parents.map(p => `<div class="pl" data-lid="${p.link_id}"><span>${esc(p.name)}</span><input type="date" class="lf" value="${p.from.slice(0,10)}" aria-label="開始"> 〜 <input type="date" class="lu" value="${p.until.slice(0,10)}" aria-label="終了"><button class="btn mini" data-act="lsave">期間を保存</button><button class="btn mini warn" data-act="ldel">外す</button></div>`).join('') || '<div class="sub">ありません（最上位）</div>'}
+      <div class="pl" style="border:0"><span>別の上位へ移す</span><select id="mvTo"><option value="">（最上位にする）</option>${opts}</select> いつから <input type="date" id="mvDate" aria-label="移す日"> <button class="btn mini" data-act="move">移す</button></div>
+      <div class="pl" style="border:0"><span>上位を足す（共有）</span><select id="upTo"><option value="">選ぶ…</option>${opts}</select><button class="btn mini" data-act="up">足す</button></div>
+      <div class="memo">移す日を入れると，その前日までは元の上位の下に残ります．空なら，はじめから移す先にあったことになります．</div></div>
+    <div class="box set"><h3>部局の削除</h3><div class="memo" style="margin-top:0">この部局のメンバーの記録，上位・下位の関係，グループとの対応も消えます．下位の部局は残ります．廃止した部局は，削除せずに終了日を入れてください．</div><div style="margin-top:8px"><button class="btn del" data-act="del">この部局を削除する</button></div></div>`;
+}
+$('p-set').addEventListener('click', async ev => { const b = ev.target.closest('[data-act]'); if (!b) return; const a = b.dataset.act, pl = b.closest('.pl'); let msg = '保存しました';
+  try{
+    if (a === 'save'){ const d = {}, v = {name:$('stName').value.trim(), note:$('stNote').value.trim(), valid_from:$('stFrom').value, valid_until:$('stUntil').value}; if (!v.name){ toast('名称を入れてください'); return; } if (v.valid_from && v.valid_until && v.valid_until < v.valid_from){ toast('終了が開始より前です'); return; }
+      if (v.name !== N.name) d.name = v.name; if (v.note !== N.note) d.note = v.note; if (v.valid_from !== N.from.slice(0,10)) d.valid_from = v.valid_from; if (v.valid_until !== N.until.slice(0,10)) d.valid_until = v.valid_until;
+      if (!Object.keys(d).length){ toast('変更はありません'); return; } await api(`${API}/units/${UNIT}`, 'PUT', d); }
+    else if (a === 'lsave') await api(`${API}/links/${pl.dataset.lid}`, 'PUT', {valid_from:pl.querySelector('.lf').value, valid_until:pl.querySelector('.lu').value});
+    else if (a === 'ldel'){ if (!confirm('この上位の下から外します．記録も消えます．よろしいですか')) return; await api(`${API}/links/${pl.dataset.lid}`, 'DELETE'); msg = '外しました'; }
+    else if (a === 'up'){ if (!$('upTo').value){ toast('上位の部局を選んでください'); return; } await api(`${API}/links`, 'POST', {parent_id:Number($('upTo').value), child_id:UNIT, valid_from:newFrom()}); msg = '上位を足しました'; }
+    else if (a === 'move'){ const to = $('mvTo').value; if (!confirm(`${to ? `「${byId[to].name}」の下へ` : '最上位へ'}移します${N.parents.length > 1 ? `．いまの上位 ${N.parents.length} つすべてから外れます` : ''}．よろしいですか`)) return; await api(`${API}/nodes/${UNIT}/move`, 'POST', {parent_id:to ? Number(to) : null, from_link_id:null, date:$('mvDate').value}); msg = '移しました'; }
+    else if (a === 'del'){ if (!confirm(`「${N.name}」を削除します．メンバーの記録 ${D.items.length} 件も消え，元に戻せません．よろしいですか`)) return; await api(`${API}/nodes/${UNIT}`, 'DELETE'); location.href = LEDGER; return; }
+    toast(msg); load();
+  }catch(e){ toast('失敗：'+e.message, 5000); } });
+{% endif %}
+load();
+</script>
+</body>
+</html>

@@ -83,15 +83,51 @@
   .toast { position:fixed; bottom:16px; left:50%; transform:translateX(-50%); background:#333; color:#fff; padding:8px 16px; border-radius:6px; display:none; z-index:60; }
 </style>
 <style>
-  .layout { display:flex; gap:0; min-height:calc(100vh - 100px); }
-  .side { width:280px; flex:0 0 280px; border-right:1px solid var(--line); background:#fff; padding:8px 10px; overflow:auto; max-height:calc(100vh - 100px); position:sticky; top:96px; }
+  /* 画面の高さに収め，左右の一覧だけをそれぞれ送る．操作の帯はいつも一覧の上に残る */
+  body { height:100vh; height:100dvh; display:flex; flex-direction:column; }
+  body > header, body > .bar { flex:none; }
+  .layout { flex:1; min-height:0; display:flex; }
+  .side { width:300px; flex:0 0 300px; min-height:0; display:flex; flex-direction:column; border-right:1px solid var(--line); background:#fff; }
+  .right { flex:1; min-width:0; min-height:0; display:flex; flex-direction:column; }
+  #side { flex:1; min-height:0; overflow:auto; padding:4px 10px 12px; }
+  .tools { flex:none; display:flex; flex-wrap:wrap; align-items:center; gap:7px 10px; padding:9px 10px; font-size:13px; }
+  .side .tools { background:#dce8f7; border-bottom:1px solid #b4cbe8; }
+  .right .tools { background:#dff0e4; border-bottom:1px solid #b3d6be; padding-left:16px; padding-right:16px; }
+  .tools label { white-space:nowrap; }
+  .tools select { padding:4px; border:1px solid #9aa7b5; border-radius:4px; background:#fff; font:inherit; }
+  .find { position:relative; flex:1 1 220px; }
+  .side .find { flex-basis:100%; }
+  .right .find { max-width:380px; }
+  .find::before { content:'🔍'; position:absolute; left:8px; top:50%; transform:translateY(-50%); font-size:13px; pointer-events:none; }
+  .find input { width:100%; padding:7px 8px 7px 30px; border:2px solid #d4a017; border-radius:6px; background:#fff6c9; color:var(--ink); font:inherit; font-size:14px; }
+  .find input::placeholder { color:#6d5c1e; opacity:1; }
+  .find input:focus { outline:2px solid var(--acc); outline-offset:1px; }
+  .find input:not(:placeholder-shown) { background:#ffe680; border-color:#b7791f; font-weight:600; }
+  #count { color:#3c5a46; font-size:12px; margin-left:auto; }
+  .tag { display:inline-block; border-radius:4px; padding:1px 7px; font-size:12px; font-weight:600; white-space:nowrap; }
+  .tag.own { background:#fff0c2; color:#744210; border:1px solid #e0b84c; }
+  .tag.org { background:#e3e7ee; color:#465063; border:1px solid #c3cad6; }
+  .card h3 { flex-wrap:wrap; }
+  .card h3 .mgr { font-size:13px; font-weight:normal; color:var(--ink); }
+  .side .gr .tag { font-size:11px; padding:0 5px; font-weight:normal; }
+  .side .gr .mgr { font-size:12px; color:#3f5b7a; }
+  .seg { display:flex; gap:0; margin:12px 0 4px; }
+  .seg button { flex:1; padding:8px 6px; border:1px solid #9fb3ca; background:#fff; font:inherit; font-size:14px; cursor:pointer; margin-left:-1px; }
+  .seg button:first-child { border-radius:6px 0 0 6px; margin-left:0; } .seg button:last-child { border-radius:0 6px 6px 0; }
+  .seg button[aria-pressed=true] { background:var(--acc); border-color:var(--acc); color:#fff; font-weight:600; }
+  .md label.opt { display:flex; gap:7px; align-items:flex-start; font-size:14px; color:var(--ink); margin-top:10px; cursor:pointer; }
+  .md .opt input { margin-top:4px; } .md .memo { font-size:12px; color:var(--sub); margin-top:8px; line-height:1.6; }
+  .md .notice { background:#fff6db; border:1px solid #ecd28a; border-radius:5px; padding:7px 10px; font-size:13px; margin-top:8px; }
+  .btn.del { background:var(--bad); border-color:var(--bad); color:#fff; }
+  .card { overflow-x:auto; }
+  .md .opt { flex-wrap:nowrap; } .md .opt span { flex:1; } .md .opt input[type=radio] { flex:none; }
+  .bar .guide { color:var(--sub); font-size:12px; }
   .side .gr { display:flex; gap:4px; align-items:flex-start; font-size:13px; border-radius:4px; }
   .side .gr.on { background:#e8f0fb; }
   .side .gr input { margin:6px 2px 0 4px; cursor:pointer; }
   .side .gr button { flex:1; min-width:0; border:0; background:none; padding:4px; font:inherit; color:var(--ink); text-align:left; cursor:pointer; border-radius:4px; overflow-wrap:anywhere; }
   .side .gr button:hover { background:#dbe8f8; }
   .side .gr small { color:var(--sub); }
-  .side .hint { font-size:11px; color:var(--sub); margin:6px 0 0; }
   .side .grp-h { font-size:11px; color:var(--sub); margin:8px 0 2px; }
   .side .no { color:var(--acc); font-variant-numeric:tabular-nums; margin-right:4px; }
   .card h3 .no { border:1px solid var(--line); background:#f3f6fa; color:var(--acc); border-radius:4px; padding:2px 8px; font:inherit; font-size:13px; font-variant-numeric:tabular-nums; white-space:nowrap; }
@@ -100,7 +136,7 @@
   .card h3 .no.def { font-weight:normal; background:#fff; }
   .card h3 .noed { display:inline-flex; gap:4px; align-items:center; }
   .card h3 .noed input { width:130px; padding:3px 6px; border:1px solid var(--acc); border-radius:4px; font:inherit; font-size:13px; }
-  .main { flex:1; padding:10px 16px; min-width:0; }
+  .main { flex:1; padding:10px 16px; min-width:0; min-height:0; overflow:auto; }
   .card { background:#fff; border:1px solid var(--line); border-radius:6px; padding:10px 12px; margin-bottom:12px; }
   .card h3 { margin:0 0 6px; font-size:15px; display:flex; align-items:center; gap:8px; }
   .card h3 .sp { flex:1; }
@@ -124,38 +160,48 @@
   .card:not(.ro) .chip.m { cursor:pointer; }
   .card:not(.ro) .chip.m:hover { background:#ffe9c7; }
   .mini { padding:2px 8px; font-size:12px; }
-  @media (max-width:760px){ .layout { flex-direction:column; } .side { width:auto; flex:none; position:static; max-height:none; border-right:0; border-bottom:1px solid var(--line); } }
+  /* 狭い画面と，縦がごく短い画面では，ページ全体を送る */
+  @media (max-width:760px), (max-height:400px){ body { height:auto; display:block; } body > header.topnav { position:static; } .side, .right, #side, .main { min-height:0; } .layout { align-items:flex-start; } #side { max-height:70vh; } .main { overflow:visible; } .right .tools { position:sticky; top:0; z-index:10; } }
+  @media (max-width:760px){ .layout { flex-direction:column; align-items:stretch; } .side { width:auto; flex:none; border-right:0; border-bottom:1px solid var(--line); } #side { max-height:45vh; } .right { flex:none; } }
+  @media print { body { height:auto; display:block; } .side, .bar, .tools { display:none; } .main { overflow:visible; } }
 </style>
 
 </head>
 <body>
 {% include '_nav.html' %}
 
+<!-- 画面全体：グループを作る -->
 <div class="bar">
-  <label>期間 <select id="period" style="padding:4px">
-    <option value="now">いまのメンバー</option>
-    <option value="future">いまと予定</option>
-    <option value="all">すべて（過去も）</option>
-  </select></label>
-  <label><input type="checkbox" id="showClosed"> 廃止したグループも一覧に出す</label>
   {% if me.can_steward %}<button class="btn pri" id="btnNew" title="システム用グループを作ります（グループ管理統括）">＋グループ</button>{% endif %}
-  <input type="search" id="filter" placeholder="表示中のメンバーを絞り込み（氏名）" style="width:240px;margin-left:12px">
-  <span class="sp"></span>
-  <span id="count" style="color:var(--sub);font-size:12px"></span>
+  <span class="guide">左で名前を押すと，そのグループだけを右に開きます．印を付けると並べて開きます．</span>
 </div>
 
 <div class="layout">
+  <!-- 左：どのグループを出すか -->
   <div class="side">
-    <div style="display:flex;gap:6px;margin-bottom:6px">
-      <button class="btn mini" id="selAll">すべて</button>
-      {% if me.managed %}<button class="btn mini" id="selMine">自分の管理</button>{% endif %}
-      <button class="btn mini" id="selNone">なし</button>
+    <div class="tools" role="group" aria-label="グループの一覧の操作">
+      <div class="find"><input type="search" id="sideFilter" placeholder="番号・グループ名・氏名でさがす" title="番号・グループ名・氏名で絞り込みます" aria-label="番号・グループ名・氏名でグループを絞り込み"></div>
+      <span>印を付ける</span>
+      <button class="btn mini" id="selAll" title="一覧に出ているグループすべてに印を付けます">すべて</button>
+      {% if me.managed %}<button class="btn mini" id="selMine" title="自分が管理しているグループだけに印を付けます">自分の管理</button>{% endif %}
+      <button class="btn mini" id="selNone" title="印をすべて外します">外す</button>
+      <label><input type="checkbox" id="showClosed"> 廃止したグループも出す</label>
     </div>
-    <input type="search" id="sideFilter" placeholder="番号・グループ名・氏名で絞り込み" style="width:100%;padding:4px 6px;border:1px solid var(--line);border-radius:4px">
-    <div class="hint">名前を押すと，そのグループだけを開きます．印を付けると並べて表示します．並びはグループ番号順です．</div>
     <div id="side">読み込み中…</div>
   </div>
-  <div class="main" id="main"></div>
+  <!-- 右：開いたグループの，どのメンバーを出すか -->
+  <div class="right">
+    <div class="tools" role="group" aria-label="メンバーの表示の操作">
+      <div class="find"><input type="search" id="filter" placeholder="表示中のメンバーを氏名でさがす" aria-label="表示中のメンバーを氏名で絞り込み"></div>
+      <label>期間 <select id="period">
+        <option value="now">いまのメンバー</option>
+        <option value="future">いまと予定</option>
+        <option value="all">すべて（過去も）</option>
+      </select></label>
+      <span id="count"></span>
+    </div>
+    <div class="main" id="main"></div>
+  </div>
 </div>
 
 <!-- メンバーを追加 -->
@@ -170,13 +216,31 @@
   <div class="foot"><button class="btn" onclick="hide('ovAdd')">閉じる</button><button class="btn pri" id="addSave">追加</button></div>
 </div></div>
 
-<!-- メンバーの編集 -->
-<div class="ov" id="ovMem"><div class="md">
-  <h2 id="memTitle">メンバー</h2>
+<!-- メンバーの変更：期間・入れ替え・外すを一つの窓で -->
+<div class="ov" id="ovMem"><div class="md" role="dialog" aria-modal="true" aria-labelledby="memTitle">
+  <h2 id="memTitle" style="margin-bottom:4px">メンバー</h2>
   <div id="memWho" style="font-size:13px;color:var(--sub)"></div>
-  <div class="row"><div><label>開始</label><input type="date" id="memFrom"></div><div><label>終了（空なら期限なし）</label><input type="date" id="memUntil"></div></div>
-  <label>備考</label><input type="text" id="memNote">
-  <div class="foot"><button class="btn warn left" id="memDel" title="誤って入れたときだけ．記録も消えます">取り消し</button><button class="btn left" id="memEnd" title="いま終える（記録は残る）">いま退出</button><button class="btn" onclick="hide('ovMem')">閉じる</button><button class="btn pri" id="memSave">保存</button></div>
+  <div id="memLost" class="notice">アカウントと結びついていないので，このグループの権限はまだ働いていません．「入れ替える」で本人のアカウントを選ぶと直ります．</div>
+  <div class="seg" id="memSeg"><button type="button" data-mode="edit">期間を直す</button><button type="button" data-mode="swap">入れ替える</button><button type="button" data-mode="out">外す</button></div>
+  <div data-pane="edit">
+    <div class="row"><div><label for="memFrom">開始</label><input type="date" id="memFrom"></div><div><label for="memUntil">終了（空なら期限なし）</label><input type="date" id="memUntil"></div></div>
+    <div class="memo">終了日は，その日の0時で切れます（前日まで有効）．</div>
+    <label for="memNote">備考</label><input type="text" id="memNote">
+  </div>
+  <div data-pane="swap">
+    <label for="swSearch">新しい人（氏名の一部または users ID）</label>
+    <input type="text" id="swSearch" autocomplete="off">
+    <div id="swCand" style="border:1px solid var(--line);border-radius:4px;max-height:160px;overflow:auto;display:none"></div>
+    <div id="swPicked" style="margin-top:6px"></div>
+    <label class="opt"><input type="radio" name="swMode" value="date"><span>この日から入れ替える <input type="date" id="swDate" style="width:auto" aria-label="入れ替える日"></span></label>
+    <label class="opt"><input type="radio" name="swMode" value="whole"><span>はじめから入れ替える（前の人の記録は残りません）</span></label>
+    <div class="memo">順位，終了日，備考は，新しい人に引き継ぎます．</div>
+  </div>
+  <div data-pane="out">
+    <label class="opt"><input type="radio" name="outMode" value="end"><span>いま外す（メンバーだった記録は残ります）</span></label>
+    <label class="opt"><input type="radio" name="outMode" value="del"><span>誤って入れたので，記録ごと消す</span></label>
+  </div>
+  <div class="foot"><button class="btn" onclick="hide('ovMem')">キャンセル</button><button class="btn pri" id="memGo">保存</button></div>
 </div></div>
 
 <!-- 新しいグループ -->
@@ -188,7 +252,7 @@
   <input type="text" id="newSearch" placeholder="氏名の一部または users ID" autocomplete="off">
   <div id="newCand" style="border:1px solid var(--line);border-radius:4px;max-height:160px;overflow:auto;display:none"></div>
   <div id="newPicked" style="margin-top:6px"></div>
-  <div class="foot"><button class="btn" onclick="hide('ovNew')">閉じる</button><button class="btn pri" id="newSave">作る</button></div>
+  <div class="foot"><button class="btn" onclick="hide('ovNew')">キャンセル</button><button class="btn pri" id="newSave">作る</button></div>
 </div></div>
 
 <!-- グループの編集 -->
@@ -211,6 +275,7 @@
 const SAPI = '{{ url_for("user_groups.steward_groups") }}'.replace(/\/groups$/, '');
 const TODAY = '{{ today }}';
 const FOCUS = '{{ focus }}';
+const NODE_URL = {{ (url_for('user_groups.ledger_page') ~ '/nodes')|tojson }};
 const CAN_STEWARD = {{ 'true' if me.can_steward else 'false' }};
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -237,7 +302,7 @@ function userPicker(input, box, onPick){
   box.onclick = ev => { const d = ev.target.closest('[data-u]'); if (!d) return; onPick(JSON.parse(d.dataset.u)); input.value=''; box.style.display='none'; };
 }
 
-let items = [], derived = [], sel = new Set(), addUnit = null, addUser = null, curMem = null;
+let terms = {}, stewards = [], items = [], derived = [], sel = new Set(), addUnit = null, addUser = null, curMem = null;
 const KEY = 'ug_view_sel';
 const keyU = g => 'u' + g.unit_id, keyG = g => 'g' + g.group_id;
 
@@ -248,7 +313,7 @@ function allKeys(){ return [...items.map(keyU), ...derived.map(keyG)]; }
 async function load(first=false){
   try{
     const r = await api(`${SAPI}/my?closed=${$('showClosed').checked ? 1 : 0}`);
-    items = r.items; derived = r.derived; hasNo = r.has_no;
+    items = r.items; derived = r.derived; hasNo = r.has_no; stewards = r.stewards || []; terms = r.terms || {};
     if (first){
       const all = new Set(allKeys());
       if (FOCUS) sel = new Set(['u' + FOCUS]);
@@ -268,12 +333,29 @@ function openOnly(k){
   sel = new Set([k]); saveSel();
   $('side').querySelectorAll('.gr').forEach(el => { const on = el.dataset.row === k; el.classList.toggle('on', on); el.querySelector('input').checked = on; });
   renderMain();
-  if (matchMedia('(max-width:760px)').matches) $('main').scrollIntoView(); else window.scrollTo(0, 0);
+  if (matchMedia('(max-width:760px)').matches) document.querySelector('.right').scrollIntoView(); else { $('main').scrollTop = 0; window.scrollTo(0, 0); }
+}
+// 台帳のグループでないものの由来
+function originTag(g){
+  if (g.system) return '<span class="tag org">システム</span>';
+  return g.rules.length ? '<span class="tag org" title="メンバーは組織情報管理で決まります">組織情報</span>' : '<span class="tag org" title="組織情報との対応も，管理者もありません">由来なし</span>';
+}
+// カードの見出しに出す，管理者または変更の頼み先
+function mgrTag(g){
+  const names = g.managers.map(m => m.name);
+  if (g.mine) return `<span class="tag own">👑 管理者</span>`;
+  return `<span class="mgr">管理者：${names.map(esc).join('，') || 'なし'}</span>`;
+}
+function orgContact(g){
+  if (g.system) return '';
+  const names = (g.managers || []).map(m => m.people.length ? `<span title="${esc(m.people.join('，'))}">${esc(m.name)}（グループ）</span>` : esc(m.name)).join('，') || `なし（${stewards.map(esc).join('，') || 'サイトのadmin'} が管理）`;
+  if (!g.node_id) return CAN_STEWARD ? '' : `<span class="mgr">変更の連絡先：${stewards.map(esc).join('，') || 'サイトのadmin'}</span>`;
+  return `${g.mine ? '<span class="tag own">👑 管理者</span>' : `<span class="mgr">管理者：${names}</span>`}${g.node_edit ? ` <a class="btn mini" style="text-decoration:none;color:var(--acc)" href="${NODE_URL}/${g.node_id}">管理ページを開く</a>` : ''}`;
 }
 function renderSide(){
   const row = (k, g, extra='') => `<div class="gr ${sel.has(k)?'on':''}" data-row="${k}"><input type="checkbox" data-k="${k}" ${sel.has(k)?'checked':''} title="並べて表示する" aria-label="${esc(g.name)}を並べて表示"><button type="button" data-only="${k}" title="このグループだけを開く">${g.no ? `<span class="no">${esc(g.no)}</span>` : ''}${esc(g.name)}${extra} <small>${g.member_count}名</small></button></div>`;
   // 番号の付いたグループは区分を問わず一つの並びにし，まだ番号の無いものを区分ごとに下へ置く
-  const rowI = g => row(keyU(g), g, g.closed ? '（廃止）' : ''), rowD = g => row(keyG(g), g, g.system ? '（システム）' : '（導出）');
+  const rowI = g => row(keyU(g), g, (g.closed ? '（廃止）' : '') + (g.mine ? ' <span class="tag own" title="あなたが管理者です">👑 管理者</span>' : ` <span class="mgr">${g.managers.length ? esc(g.managers[0].name) + (g.managers.length > 1 ? ' ほか' : '') : '管理者なし'}</span>`)), rowD = g => row(keyG(g), g, ' ' + originTag(g) + (g.mine ? ' <span class="tag own">👑 管理者</span>' : ''));
   const vis = visItems(), der = visDerived();
   const numbered = [...vis.map(g => [g, rowI]), ...der.map(g => [g, rowD])].filter(([g]) => g.no).sort((a, b) => a[0].seq - b[0].seq);
   const rest = vis.filter(g => !g.no), mine = rest.filter(g => g.mine), other = rest.filter(g => !g.mine), derRest = der.filter(g => !g.no);
@@ -337,20 +419,19 @@ $('main').addEventListener('keydown', ev => {
 function groupCard(g){
   const mem = memberRows(g), ed = g.can_edit, dirty = !!pending[g.unit_id];
   const rows = mem.map((m, i) => `<tr class="${m.now ? '' : (m.future ? 'fut' : 'past')}" data-row="${m.id}">
-      <td class="num">${ed ? `<input class="ord" type="number" min="1" value="${i + 1}" data-ord="${m.id}">` : (i + 1)}</td>
+      <td class="num">${ed ? `<input class="ord" type="number" min="0" step="any" value="${i + 1}" title="小さい順に並びます．2.5 のような数で間に入れられます" data-ord="${m.id}">` : (i + 1)}</td>
       <td class="id">${m.user_id ?? '—'}</td>
-      <td>${esc(m.name)}${m.resolved ? '' : ' <span title="アカウントと結びついていません">★</span>'}${m.note ? ` <small style="color:var(--sub)">${esc(m.note)}</small>` : ''}</td>
+      <td>${esc(m.name)}${m.resolved || m.name.includes('★') ? '' : ' <span title="アカウントと結びついていません">★</span>'}${m.note ? ` <small style="color:var(--sub)">${esc(m.note)}</small>` : ''}</td>
       <td class="per">${esc(m.from || '…')} 〜 ${esc(m.until)}</td>
       <td>${stateLabel(m)}</td>
-      ${ed ? `<td class="ops"><button class="btn mini" data-up="${m.id}" title="一つ上へ">↑</button><button class="btn mini" data-down="${m.id}" title="一つ下へ">↓</button> <button class="btn mini" data-m="${m.id}">編集</button>${(m.now || m.future) ? ` <button class="btn mini" data-end="${m.id}">退出</button>` : ''}</td>` : ''}
+      ${ed ? `<td class="ops"><button class="btn mini" data-m="${m.id}">変更</button></td>` : ''}
     </tr>`).join('');
   return `<div class="card ${ed ? '' : 'ro'}" data-g="${g.unit_id}">
-    <h3>${esc(g.name)}${noTag(g)}${g.closed ? '<small style="color:var(--bad)">（廃止）</small>' : ''}<span class="sp"></span>
+    <h3>${esc(g.name)}${noTag(g)}${mgrTag(g)}${g.closed ? '<small style="color:var(--bad)">（廃止）</small>' : ''}<span class="sp"></span>
       <small style="color:var(--sub);font-weight:normal">いま ${g.member_count} 名</small>
       ${ed ? `<button class="btn mini pri" data-add="${g.unit_id}">＋メンバー</button>` : ''}
-      ${CAN_STEWARD ? `<button class="btn mini" data-gedit="${g.unit_id}" title="改名・管理者の任命・廃止">グループ編集</button>` : ''}</h3>
+      ${CAN_STEWARD ? `<button class="btn mini" data-gedit="${g.unit_id}" title="グループ編集：改名・管理者の任命・廃止" aria-label="グループ編集">${g.mine ? '⚙' : 'グループ編集'}</button>` : ''}</h3>
     ${g.note ? `<div class="mg">${esc(g.note)}</div>` : ''}
-    <div class="mg">管理者：${g.managers.map(m => esc(m.name)).join('，') || 'なし'}</div>
     ${ed ? `<div class="ordbar ${dirty ? 'on' : ''}">表示順を変えました（まだ保存していません）<button class="btn mini pri" data-osave="${g.unit_id}">順位を保存</button><button class="btn mini" data-oreset="${g.unit_id}">元に戻す</button></div>` : ''}
     ${mem.length ? `<table class="mem"><tr><th class="num">順位</th><th>ID</th><th>氏名</th><th>有効期間</th><th>状態</th>${ed ? '<th></th>' : ''}</tr>${rows}</table>`
                  : '<span style="color:var(--sub);font-size:12px">この期間のメンバーはいません</span>'}
@@ -358,13 +439,16 @@ function groupCard(g){
 }
 function derivedCard(g){
   const q = $('filter').value.trim();
-  const mem = g.members.filter(m => !q || m.name.includes(q));
+  // 組織情報管理の記録（誰が・どの部局に・いつからいつまで）をそのまま見せる
+  const recs = g.units.flatMap(u => terms[u] || []), seen = new Set(recs.filter(m => m.now).map(m => m.user_id));
+  const mem = [...recs, ...g.members.filter(m => !seen.has(m.user_id)).map(m => ({...m, unit:'', role:g.system ? '' : '以前の直接登録', from:'', until:'', now:true, future:false}))].filter(m => inPeriod(m) && (!q || m.name.includes(q)));
+  const many = new Set(recs.map(m => m.unit)).size > 1;
   return `<div class="card ro">
-    <h3>${esc(g.name)}${noTag(g)}${g.system ? '<small style="color:var(--sub)">（システム）</small>' : ''}<span class="sp"></span>
+    <h3>${esc(g.name)}${noTag(g)}${originTag(g)}${orgContact(g)}<span class="sp"></span>
       <small style="color:var(--sub);font-weight:normal">いま ${g.member_count} 名</small></h3>
     ${g.description ? `<div class="mg">${esc(g.description)}</div>` : ''}
-    <div class="mg">組織・会議体から導かれたグループです．構成員は台帳の発令で決まり，ここでは変えられません（定義は組織情報管理の「グループとの対応表」）．${g.rules.length ? '<br>導出：' + g.rules.map(esc).join('，') : '<br><span style="color:var(--bad)">導出の定義がありません（旧来のグループ）</span>'}</div>
-    ${mem.length ? `<table class="mem"><tr><th class="num">#</th><th>ID</th><th>氏名</th></tr>${mem.map((m, i) => `<tr><td class="num">${i + 1}</td><td class="id">${m.user_id}</td><td>${esc(m.name)}</td></tr>`).join('')}</table>`
+    <div class="mg">${g.rules.length ? '導出：' + g.rules.map(esc).join('，') : '<span style="color:var(--bad)">導出の定義がありません（旧来のグループ）</span>'}</div>
+    ${mem.length ? `<table class="mem"><tr><th class="num">#</th><th>ID</th><th>氏名</th>${many ? '<th>部局</th>' : ''}<th>立場</th><th>有効期間</th><th>状態</th></tr>${mem.map((m, i) => `<tr class="${m.now ? '' : m.future ? 'fut' : 'past'}"><td class="num">${i + 1}</td><td class="id">${m.user_id ?? '—'}</td><td>${esc(m.name)}${m.user_id || m.name.includes('★') ? '' : ' <span title="アカウントと結びついていません">★</span>'}</td>${many ? `<td>${esc(m.unit)}</td>` : ''}<td>${esc(m.role)}</td><td class="per">${m.from || m.until ? `${esc(m.from || '…')} 〜 ${esc(m.until)}` : ''}</td><td>${stateLabel(m)}</td></tr>`).join('')}</table>`
                  : '<span style="color:var(--sub);font-size:12px">構成員はいません</span>'}
   </div>`;
 }
@@ -400,11 +484,6 @@ $('main').addEventListener('click', async ev => {
   if (t.dataset.add){ openAdd(Number(t.dataset.add)); return; }
   if (t.dataset.gedit){ openEdit(Number(t.dataset.gedit)); return; }
   if (t.dataset.m){ openMem(g.unit_id, Number(t.dataset.m)); return; }
-  if (t.dataset.up || t.dataset.down){
-    const id = Number(t.dataset.up || t.dataset.down), ids = curOrder(g), i = ids.indexOf(id), k = t.dataset.up ? i - 1 : i + 1;
-    if (i < 0 || k < 0 || k >= ids.length) return;
-    [ids[i], ids[k]] = [ids[k], ids[i]]; setOrder(g, ids); return;
-  }
   if (t.dataset.oreset){ delete pending[g.unit_id]; renderMain(); return; }
   if (t.dataset.osave){
     // 画面に出ている人を新しい順に，出ていない人（期間外）はその後ろに元の順で
@@ -412,11 +491,6 @@ $('main').addEventListener('click', async ev => {
     try{ await api(`${SAPI}/groups/${g.unit_id}/order`, 'POST', {ids: [...shown, ...rest]}); delete pending[g.unit_id]; toast('順位を保存しました'); load(); }
     catch(e){ toast('失敗：'+e.message, 5000); }
     return;
-  }
-  if (t.dataset.end){
-    const m = g.members.find(x => x.id === Number(t.dataset.end));
-    if (!confirm(`${m.name} をいま退出させますか（記録は残ります）`)) return;
-    try{ await api(`${SAPI}/appointments/${m.id}/end`, 'POST', {}); toast('退出させました'); load(); }catch(e){ toast('失敗：'+e.message, 5000); }
   }
 });
 
@@ -437,26 +511,66 @@ $('addSave').onclick = async () => {
   }catch(e){ toast('失敗：'+e.message, 5000); }
 };
 
-// 編集
+// メンバーの変更：期間・入れ替え・外すを一つの窓で扱う
+let memMode = 'edit', swUser = null;
+const radio = n => document.querySelector(`input[name=${n}]:checked`).value;
+const setRadio = (n, v) => { document.querySelector(`input[name=${n}][value=${v}]`).checked = true; };
 function openMem(unit, aid){
   const g = items.find(x => x.unit_id === unit); curMem = g.members.find(m => m.id === aid); if (!curMem) return;
+  const live = curMem.now || curMem.future;
   $('memTitle').textContent = curMem.name; $('memWho').textContent = g.name + (curMem.email ? '　' + curMem.email : '');
   $('memFrom').value = curMem.from.slice(0,10); $('memUntil').value = curMem.until.slice(0,10); $('memNote').value = curMem.note;
-  $('memEnd').style.display = curMem.now || curMem.future ? '' : 'none';
-  show('ovMem');
+  $('memLost').style.display = curMem.resolved || !live ? 'none' : '';
+  document.querySelector('#memSeg [data-mode=swap]').disabled = !live;            // 終わった人は入れ替えない
+  document.querySelector('input[name=outMode][value=end]').disabled = !live;
+  setRadio('outMode', live ? 'end' : 'del');
+  setRadio('swMode', curMem.resolved && curMem.now ? 'date' : 'whole');
+  swUser = null; $('swPicked').innerHTML = ''; $('swCand').style.display = 'none'; $('swDate').value = TODAY;
+  $('swSearch').value = '';
+  memSet('edit'); show('ovMem');
 }
-$('memSave').onclick = async () => {
-  try{ await api(`${SAPI}/appointments/${curMem.id}`, 'PUT', {valid_from: $('memFrom').value, valid_until: $('memUntil').value, note: $('memNote').value.trim()});
-    hide('ovMem'); toast('保存しました'); load(); }catch(e){ toast('失敗：'+e.message, 5000); }
+function memSet(mode){
+  memMode = mode;
+  document.querySelectorAll('#memSeg button').forEach(b => b.setAttribute('aria-pressed', b.dataset.mode === mode));
+  document.querySelectorAll('#ovMem [data-pane]').forEach(p => p.style.display = p.dataset.pane === mode ? '' : 'none');
+  const b = $('memGo'), del = mode === 'out';
+  b.textContent = mode === 'edit' ? '保存' : mode === 'swap' ? '入れ替える' : radio('outMode') === 'del' ? '記録ごと消す' : '外す';
+  b.classList.toggle('pri', !del); b.classList.toggle('del', del);
+  if (mode === 'swap'){
+    // 未結合の人は，まず同じ名前のアカウントを探しておく
+    if (!curMem.resolved && !swUser && !$('swSearch').value){ $('swSearch').value = curMem.name.replace(/[★☆\s　]/g, ''); $('swSearch').oninput(); }
+    $('swSearch').focus();
+  }
+}
+$('memSeg').onclick = ev => { const b = ev.target.closest('button'); if (b && !b.disabled) memSet(b.dataset.mode); };
+document.querySelectorAll('input[name=outMode]').forEach(r => r.onchange = () => memSet('out'));
+$('swDate').onfocus = () => setRadio('swMode', 'date');
+userPicker($('swSearch'), $('swCand'), u => { swUser = u; $('swPicked').innerHTML = `<span class="picked">${esc(u.full_name)} <small>#${u.id}${u.email ? ' ' + esc(u.email) : ''}</small></span>`; });
+$('memGo').onclick = async () => {
+  const m = curMem, url = `${SAPI}/appointments/${m.id}`, b = $('memGo'); let msg = '保存しました';
+  try{
+    if (memMode === 'edit'){
+      // 変えた項目だけを送る（時刻つきの記録を，備考だけ直したときに日付へ丸めないため）
+      const d = {};
+      if ($('memFrom').value !== m.from.slice(0,10)) d.valid_from = $('memFrom').value;
+      if ($('memUntil').value !== m.until.slice(0,10)) d.valid_until = $('memUntil').value;
+      if ($('memNote').value.trim() !== m.note) d.note = $('memNote').value.trim();
+      if (!Object.keys(d).length){ hide('ovMem'); return; }
+      b.disabled = true; await api(url, 'PUT', d);
+    } else if (memMode === 'swap'){
+      if (!swUser){ toast('新しい人を選んでください'); $('swSearch').focus(); return; }
+      if (radio('swMode') === 'date' && !$('swDate').value){ toast('入れ替える日を入れてください'); return; }
+      b.disabled = true; await api(url + '/replace', 'POST', {user_id: swUser.id, mode: radio('swMode'), date: $('swDate').value});
+      msg = `${m.name} を ${swUser.full_name} に入れ替えました`;
+    } else if (radio('outMode') === 'del'){
+      if (!confirm(`${m.name} の記録を消します．元に戻せません．よろしいですか`)) return;
+      b.disabled = true; await api(url, 'DELETE'); msg = `${m.name} の記録を消しました`;
+    } else { b.disabled = true; await api(url + '/end', 'POST', {}); msg = `${m.name} を外しました`; }
+    delete pending[g_of(m)]; hide('ovMem'); toast(msg); await load();
+  }catch(e){ toast('失敗：' + e.message, 5000); }
+  finally{ b.disabled = false; }
 };
-$('memEnd').onclick = async () => {
-  if (!confirm(`${curMem.name} をいま退出させますか（記録は残ります）`)) return;
-  try{ await api(`${SAPI}/appointments/${curMem.id}/end`, 'POST', {}); hide('ovMem'); toast('退出させました'); load(); }catch(e){ toast('失敗：'+e.message, 5000); }
-};
-$('memDel').onclick = async () => {
-  if (!confirm(`${curMem.name} のこの記録を取り消します（誤って入れたときだけ使ってください）．よろしいですか`)) return;
-  try{ await api(`${SAPI}/appointments/${curMem.id}`, 'DELETE'); hide('ovMem'); toast('取り消しました'); load(); }catch(e){ toast('失敗：'+e.message, 5000); }
-};
+const g_of = m => (items.find(g => g.members.some(x => x.id === m.id)) || {}).unit_id;
 
 let cur = null, picked = [];
 if (CAN_STEWARD){

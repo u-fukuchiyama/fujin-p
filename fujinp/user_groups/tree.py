@@ -40,7 +40,8 @@ from decorators import login_required
 from . import user_groups_bp
 from .routes import get_db, parse_input
 from .ledger import (org_only, admin_only, _s, _dstr, _now, _valid_at, _as_of_from_request, _reserved_unit_guard,
-                     _norm_name, KIND_LABEL)
+                     _norm_name, KIND_LABEL, _can_define_groups)
+from .departments import ledger_view, managed_nodes, node_managers
 
 TREE_KINDS = ('org', 'body')          # ツリーに出す種別（分担事務は別に管理，グループはグループ管理で扱う）
 
@@ -130,7 +131,7 @@ def _mapped_groups(cursor, unit_ids=None):
 
 @user_groups_bp.route('/api/ledger/tree')
 @login_required
-@org_only
+@ledger_view
 def ledger_tree():
     """ツリーの材料：ノード・親子・役割．?as_of=YYYY-MM-DD（空＝全期間）"""
     at = _as_of_from_request()
@@ -155,6 +156,14 @@ def ledger_tree():
             if nm:
                 names.setdefault(a['unit_id'], []).append(nm)
         groups = _mapped_groups(cursor, ids)
+        from .stewards import group_no_map, _steward_names
+        nos = group_no_map(cursor)
+        for gs in groups.values():
+            for g in gs:
+                g['no'] = nos.get(g['id'], '')
+        steward = _can_define_groups()
+        charge, mine = node_managers(cursor), managed_nodes(cursor, session.get('user_id'))
+        nobody = {'own': False, 'from': '', 'managers': []}
         cursor.execute(f"SELECT id, kind, name, `rank` FROM ug_roles WHERE kind IN ({marks}) ORDER BY `rank`, sort_order, id", TREE_KINDS)
         roles_all = cursor.fetchall()
         # 立場の一覧は種別を問わず一つにまとめる（同名は序列の小さいものを代表にする．既存の発令の立場はそのまま）
@@ -168,7 +177,10 @@ def ledger_tree():
                                    'from': _dstr(u['valid_from']), 'until': _dstr(u['valid_until']),
                                    'valid': at is None or _valid_at(u['valid_from'], u['valid_until'], at),
                                    'note': u['note'] or '', 'count': cnt.get(u['id'], 0),
-                                   'names': names.get(u['id'], []), 'groups': groups.get(u['id'], [])} for u in units],
+                                   'names': names.get(u['id'], []), 'groups': groups.get(u['id'], []),
+                                   'charge': charge.get(u['id'], nobody), 'mine': u['id'] in mine,
+                                   'can_edit': steward or u['id'] in mine} for u in units],
+                        'steward': steward, 'stewards': _steward_names(cursor),
                         'links': [{'id': l['id'], 'parent': l['parent_id'], 'child': l['child_id'],
                                    'from': _dstr(l['valid_from']), 'until': _dstr(l['valid_until']),
                                    'valid': at is None or _valid_at(l['valid_from'], l['valid_until'], at),
@@ -179,7 +191,7 @@ def ledger_tree():
 
 @user_groups_bp.route('/api/ledger/nodes/<int:unit_id>/members')
 @login_required
-@org_only
+@ledger_view
 def ledger_node_members(unit_id):
     """ノードのメンバーシップ（全期間．画面で時点を当てる）と，配下を含めたその時点の構成員数"""
     at = _as_of_from_request()
@@ -192,13 +204,14 @@ def ledger_node_members(unit_id):
 
     def run(cursor):
         from .stewards import ensure_order_column
+        from .terms import disp_sql
         has = ensure_order_column(cursor)
         cursor.execute(f"""SELECT a.id, a.role_id, a.user_id, a.person_name, a.valid_from, a.valid_until, a.note, a.source,
                                   {'a.sort_order' if has else 'NULL AS sort_order'},
                                   r.name AS role_name, r.`rank`, u.full_name, u.email
                            FROM ug_appointments a JOIN ug_roles r ON r.id=a.role_id
                            LEFT JOIN users u ON u.id=a.user_id
-                           WHERE a.unit_id=%s ORDER BY r.`rank`, r.id, (a.sort_order IS NULL), a.sort_order, a.valid_from, a.id""",
+                           WHERE a.unit_id=%s ORDER BY {disp_sql(cursor)}r.`rank`, r.id, (a.sort_order IS NULL), a.sort_order, a.valid_from, a.id""",
                        (unit_id,))
         now = at or _now()
         rows = [{'id': a['id'], 'role_id': a['role_id'], 'role': a['role_name'], 'user_id': a['user_id'],
@@ -308,6 +321,12 @@ def ledger_node_delete(unit_id):
         cursor.execute("DELETE FROM ug_unit_links WHERE parent_id=%s OR child_id=%s", (unit_id, unit_id))
         cursor.execute("DELETE FROM ug_group_rules WHERE unit_id=%s", (unit_id,))
         cursor.execute("UPDATE ug_units SET parent_id=NULL WHERE parent_id=%s", (unit_id,))
+        cursor.execute("SHOW TABLES LIKE 'ug_unit_managers'")
+        if cursor.fetchall():
+            cursor.execute("DELETE FROM ug_unit_managers WHERE unit_id=%s", (unit_id,))
+        cursor.execute("SHOW TABLES LIKE 'ug_unit_years'")
+        if cursor.fetchall():
+            cursor.execute("DELETE FROM ug_unit_years WHERE unit_id=%s", (unit_id,))
         cursor.execute("DELETE FROM ug_units WHERE id=%s", (unit_id,))
         return jsonify({'success': True, 'deleted_appointments': na})
     return _with_cursor(run)
@@ -386,24 +405,6 @@ def ledger_tree_order():
         for n, i in enumerate(ids, start=1):
             cursor.execute(f"UPDATE {table} SET sort_order=%s WHERE id=%s", (n * 10, i))
         return jsonify({'success': True, 'count': len(ids)})
-    return _with_cursor(run)
-
-
-@user_groups_bp.route('/api/ledger/nodes/<int:unit_id>/order', methods=['POST'])
-@login_required
-@org_only
-def ledger_member_order(unit_id):
-    """ノードのメンバーの並び．ids＝発令 id を表示したい順に（立場ごとの並びは立場の序列が先）"""
-    data = request.get_json(silent=True) or {}
-    ids = [int(x) for x in (data.get('ids') or []) if str(x).isdigit()]
-
-    def run(cursor):
-        from .stewards import ensure_order_column
-        if not ensure_order_column(cursor):
-            raise ValueError('表示順の列（ug_appointments.sort_order）がありません')
-        for n, i in enumerate(ids, start=1):
-            cursor.execute("UPDATE ug_appointments SET sort_order=%s WHERE id=%s AND unit_id=%s", (n, i, unit_id))
-        return jsonify({'success': True})
     return _with_cursor(run)
 
 

@@ -126,6 +126,7 @@ def membership_get(user_id):
         at = _now()
         mrid, brid = manager_role_id(cursor), member_role_id(cursor)
         units, gids, order = _open_units(cursor, at), _gid_map(cursor), group_order_map(cursor)
+        from .terms import terms_of_user
         nos = group_no_map(cursor)
         mine = {}
         for a in _appts_of(cursor, [u['id'] for u in units]):
@@ -155,7 +156,7 @@ def membership_get(user_id):
             d['no'] = nos.get(d['group_id']) or ''
         derived.sort(key=lambda d: (group_no_key(d['no']), d['name']))
         return jsonify({'success': True, 'groups': groups,
-                        'derived': derived,
+                        'derived': derived, 'terms': terms_of_user(cursor, user_id, nos),
                         'user': {'id': user['id'], 'full_name': user['full_name'] or '', 'email': user['email'] or '',
                                  'category': user['category'] or '', 'affiliation': user['affiliation'] or '',
                                  'inactive': not user['is_active']}})

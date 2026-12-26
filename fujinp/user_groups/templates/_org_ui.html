@@ -1,0 +1,126 @@
+{#
+  This file is part of FUJIN-P.
+  SPDX-FileCopyrightText: 2024-2026 Toyoaki Nishida
+  SPDX-License-Identifier: AGPL-3.0-or-later
+  Source: https://github.com/u-fukuchiyama/fujin-p
+#}
+{# 組織情報管理の2画面（ledger.html・department.html）で共通の見た目と小道具．配置と色はグループ管理・ユーザ管理と同じ #}
+<style>
+  :root { --line:#d9dee5; --head:#eef3f8; --ink:#222; --sub:#667; --acc:#2b6cb0; --warn:#b7791f; --bad:#c53030; }
+  * { box-sizing:border-box; }
+  body { margin:0; height:100vh; height:100dvh; display:flex; flex-direction:column; font-family:"Segoe UI","Hiragino Sans","Noto Sans JP",sans-serif; color:var(--ink); background:#fafbfc; font-size:14px; }
+  body > header, body > .bar { flex:none; }
+  a { color:var(--acc); }
+  .bar { display:flex; flex-wrap:wrap; align-items:center; gap:8px; padding:8px 16px; background:#fff; border-bottom:1px solid var(--line); }
+  .bar .guide { color:var(--sub); font-size:12px; } .sp { flex:1; }
+  .btn { display:inline-block; border:1px solid var(--line); background:#fff; color:var(--ink); padding:6px 12px; cursor:pointer; border-radius:4px; font:inherit; font-size:13px; white-space:nowrap; text-decoration:none; }
+  .btn.pri { background:var(--acc); color:#fff; border-color:var(--acc); } .btn.del { background:var(--bad); color:#fff; border-color:var(--bad); } .btn.warn { color:var(--bad); }
+  .btn.mini { padding:3px 9px; font-size:12px; } .btn:disabled { opacity:.5; cursor:default; }
+  .tools { flex:none; display:flex; flex-wrap:wrap; align-items:center; gap:7px 10px; padding:9px 16px; font-size:13px; background:#dff0e4; border-bottom:1px solid #b3d6be; }
+  .tools label { white-space:nowrap; }
+  .tools select, .tools input[type=date] { padding:4px; border:1px solid #9aa7b5; border-radius:4px; background:#fff; font:inherit; }
+  .tools .count { color:#3c5a46; font-size:12px; margin-left:auto; }
+  .find { position:relative; flex:1 1 200px; max-width:380px; }
+  .find::before { content:'🔍'; position:absolute; left:8px; top:50%; transform:translateY(-50%); font-size:13px; pointer-events:none; }
+  .find input { width:100%; padding:7px 8px 7px 30px; border:2px solid #d4a017; border-radius:6px; background:#fff6c9; color:var(--ink); font:inherit; font-size:14px; }
+  .find input::placeholder { color:#6d5c1e; opacity:1; } .find input:focus { outline:2px solid var(--acc); outline-offset:1px; }
+  .find input:not(:placeholder-shown) { background:#ffe680; border-color:#b7791f; font-weight:600; }
+  .no { color:var(--acc); font-variant-numeric:tabular-nums; }
+  .tag { display:inline-block; border-radius:4px; padding:1px 7px; font-size:12px; font-weight:600; white-space:nowrap; }
+  .tag.own { background:#fff0c2; color:#744210; border:1px solid #e0b84c; }
+  .main { flex:1; min-width:0; min-height:0; overflow:auto; padding:12px 16px; }
+  .head { display:flex; flex-wrap:wrap; align-items:center; gap:6px 10px; }
+  .head h1, .head h2 { margin:0; font-size:18px; } .head .no { border:1px solid #b4cbe8; background:#eaf2fc; border-radius:5px; padding:1px 9px; font-weight:700; }
+  .mgrs { font-size:13px; } .mgrs small, .sub { color:var(--sub); font-size:12px; }
+  .box { background:#fff; border:1px solid var(--line); border-radius:6px; padding:10px 14px; margin-top:12px; overflow-x:auto; }
+  .box h3 { margin:0 0 6px; font-size:14px; }
+  .empty { padding:24px; color:var(--sub); }
+  table.mem { border-collapse:collapse; width:100%; font-size:13px; background:#fff; }
+  table.mem th, table.mem td { border-bottom:1px solid var(--line); padding:5px 8px; text-align:left; vertical-align:middle; }
+  table.mem th { background:var(--head); white-space:nowrap; }
+  table.mem td.uid, table.mem th.uid { width:60px; text-align:right; border-right:2px solid #b4cbe8; } table.mem td.uid { background:#eaf2fc; color:#174a80; font-size:15px; font-weight:700; font-variant-numeric:tabular-nums; }
+  table.mem td.uid.none { color:#8a94a3; font-weight:400; background:#f5f6f8; }
+  table.mem td.nm { font-weight:600; white-space:nowrap; } table.mem td.per { white-space:nowrap; font-variant-numeric:tabular-nums; } table.mem td.ops { text-align:right; white-space:nowrap; width:1%; }
+  table.mem tr.past td { color:#888; } table.mem tr.fut td:not(.uid) { background:#fffbea; }
+  input.ord { width:58px; text-align:right; padding:3px 4px; border:1px solid var(--line); border-radius:4px; font:inherit; font-size:13px; }
+  .tabs, .seg { display:flex; } .tabs button, .seg button { padding:7px 14px; border:1px solid #9fb3ca; background:#fff; color:var(--ink); font:inherit; font-size:14px; cursor:pointer; margin-left:-1px; }
+  .tabs button:first-child, .seg button:first-child { border-radius:6px 0 0 6px; margin-left:0; } .tabs button:last-child, .seg button:last-child { border-radius:0 6px 6px 0; }
+  .tabs button[aria-pressed=true], .seg button[aria-pressed=true] { background:var(--acc); border-color:var(--acc); color:#fff; font-weight:600; }
+  .seg { margin:12px 0 4px; } .seg button { flex:1; } .seg button:disabled { color:#99a; background:#f3f5f8; cursor:default; }
+  .ov { position:fixed; inset:0; background:rgba(0,0,0,.35); display:none; align-items:center; justify-content:center; z-index:50; } .ov.on { display:flex; }
+  .md { background:#fff; border-radius:8px; width:560px; max-width:95vw; max-height:92vh; max-height:92dvh; box-shadow:0 8px 30px rgba(0,0,0,.25); display:flex; flex-direction:column; overflow:hidden; }
+  .md .ct { flex:1; min-height:0; overflow:auto; padding:16px 20px; } .md .foot { flex:none; display:flex; gap:8px; justify-content:flex-end; padding:10px 20px; border-top:1px solid var(--line); }
+  .md h2 { font-size:17px; margin:0 0 4px; }
+  label.f { display:block; font-size:12px; color:var(--sub); margin-top:9px; }
+  .in { width:100%; padding:6px 8px; border:1px solid var(--line); border-radius:4px; font:inherit; font-size:14px; background:#fff; color:var(--ink); }
+  .row { display:flex; gap:10px; flex-wrap:wrap; } .row > div { flex:1 1 150px; min-width:0; }
+  label.opt { display:flex; gap:8px; align-items:flex-start; font-size:14px; margin-top:11px; cursor:pointer; line-height:1.6; } label.opt input[type=radio], label.opt input[type=checkbox] { margin-top:5px; flex:none; } label.opt span { flex:1; }
+  .memo { font-size:12px; color:var(--sub); margin-top:8px; line-height:1.6; }
+  .notice { background:#fff6db; border:1px solid #ecd28a; border-radius:5px; padding:7px 10px; font-size:13px; margin-top:8px; }
+  .cands { border:1px solid var(--line); border-radius:4px; max-height:170px; overflow:auto; display:none; } .cand { padding:5px 8px; cursor:pointer; font-size:13px; border-bottom:1px solid #eef1f5; } .cand:hover { background:#e8f0fb; }
+  .picked { display:inline-block; padding:2px 10px; border-radius:10px; border:1px solid var(--acc); background:#e8f0fb; margin-top:6px; font-size:13px; }
+  .list { border:1px solid var(--line); border-radius:6px; max-height:38vh; overflow:auto; padding:4px 8px; margin-top:6px; } .list label { display:block; font-size:13px; padding:2px 0; cursor:pointer; }
+  .toast { position:fixed; bottom:16px; left:50%; transform:translateX(-50%); background:#333; color:#fff; padding:8px 16px; border-radius:6px; display:none; z-index:60; max-width:90vw; }
+</style>
+<script>
+const API = '{{ url_for("user_groups.ledger_tree") }}'.replace(/\/tree$/, ''), LEDGER = '{{ url_for("user_groups.ledger_page") }}';
+const TODAY = '{{ today }}', STEWARD = {{ 'true' if steward else 'false' }};
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const show = id => $(id).classList.add('on'), hide = id => $(id).classList.remove('on');
+function toast(msg, ms=2600){ const t=$('toast'); t.textContent=msg; t.style.display='block'; clearTimeout(t._h); t._h=setTimeout(()=>t.style.display='none', ms); }
+async function api(url, method='GET', body=null){
+  const opt = {method, headers:{}}; if (body){ opt.headers['Content-Type']='application/json'; opt.body=JSON.stringify(body); }
+  const r = await fetch(url, opt); const j = await r.json().catch(()=>({success:false,error:'応答が不正です'}));
+  if (!j.success) throw new Error(j.error || ('HTTP '+r.status));
+  return j;
+}
+const nodeUrl = id => `${LEDGER}/nodes/${id}`;
+// 年度と時点（2画面で引き継ぐ）
+const fyOf = d => { const [y, m] = d.split('-').map(Number); return m >= 4 ? y : y - 1; }, CUR_FY = fyOf(TODAY);
+const fyOpts = sel => { const o = []; for (let y = CUR_FY + 3; y >= 2017; y--) o.push(`<option value="${y}" ${y===sel?'selected':''}>${y}年度${y===CUR_FY?'（今年度）':y>CUR_FY?'（準備）':''}</option>`); return o.join(''); };
+const TIME_HTML = '<label>年度 <select id="fy"></select></label><label>時点 <input type="date" id="asof"></label><button class="btn mini" id="btnToday">今日</button><label><input type="checkbox" id="allPeriod"> 終わったものも出す</label>';
+function setupTime(onChange){
+  $('fy').innerHTML = '<option value="">（日付で指定）</option>' + fyOpts(CUR_FY);
+  let v = TODAY; try{ v = sessionStorage.getItem('ug_asof') || TODAY; }catch(e){}
+  const set = d => { $('asof').value = d; $('fy').value = String(fyOf(d)); try{ d === TODAY ? sessionStorage.removeItem('ug_asof') : sessionStorage.setItem('ug_asof', d); }catch(e){} };
+  set(v);
+  $('fy').onchange = () => { const y = $('fy').value; if (!y) return; set(Number(y) === CUR_FY ? TODAY : `${y}-04-01`); onChange(); };
+  $('asof').onchange = () => { if (!$('asof').value) return; set($('asof').value); onChange(); };
+  $('btnToday').onclick = () => { set(TODAY); $('allPeriod').checked = false; onChange(); };
+  $('allPeriod').onchange = onChange;
+}
+const asOf = () => $('asof').value || TODAY;
+const newFrom = () => asOf() === TODAY ? '' : `${fyOf(asOf())}-04-01`;
+// ツリー
+let T = null, byId = {}, kids = {}, tops = [];
+function build(){
+  byId = {}; kids = {}; T.nodes.forEach(n => { byId[n.id] = n; n.parents = []; });
+  T.links.filter(l => l.valid && byId[l.parent] && byId[l.child] && byId[l.child].valid).forEach(l => { (kids[l.parent] = kids[l.parent] || []).push(l); byId[l.child].parents.push(l.parent); });
+  Object.values(kids).forEach(a => a.sort((x, y) => (x.order - y.order) || (x.id - y.id)));
+  tops = T.nodes.filter(n => n.valid && !n.parents.length);
+}
+const noOf = n => n.groups.map(g => g.no).filter(Boolean).join('，');
+const noTag = n => noOf(n) ? `<span class="no" title="もとになっているグループの番号">${esc(noOf(n))}</span>` : '';
+const span = x => x.from || x.until ? `${esc(x.from || '…')}〜${esc(x.until)}` : '';
+// 管理者の表示：自分なら印，ほかの人なら名前．上位から引き継いでいるときは，どこに置いてあるかも
+function mgrName(m){ return m.kind === 'group' ? `<span title="${esc(m.people.join('，') || '構成員なし')}">${esc(m.name)}（グループ）</span>` : esc(m.name); }
+function mgrHtml(n){
+  const c = n.charge, names = c.managers.map(mgrName).join('，');
+  if (n.mine) return `<span class="mgrs"><span class="tag own" title="${esc(c.managers.map(m => m.name).join('，'))}">👑 管理者</span>${c.own ? '' : ` <small>上位の「${esc(c.from)}」から</small>`}</span>`;
+  return `<span class="mgrs">管理者：${names || `なし <small>（${T.stewards.length ? T.stewards.map(esc).join('，') : 'サイトのadmin'} が管理）</small>`}${names && !c.own ? ` <small>上位の「${esc(c.from)}」から</small>` : ''}</span>`;
+}
+function userPicker(input, box, onPick){
+  let timer = null;
+  input.oninput = () => { clearTimeout(timer); timer = setTimeout(async () => {
+    const q = input.value.trim(); if (!q){ box.style.display='none'; return; }
+    try{ const r = await api(`${API}/users?q=${encodeURIComponent(q)}`);
+      box.innerHTML = r.items.map(u => `<div class="cand" data-u='${esc(JSON.stringify(u))}'><b class="no">#${u.id}</b> ${esc(u.full_name)} <small>${esc(u.email)}${u.inactive ? '（停止中）' : ''}</small></div>`).join('') || '<div class="cand">該当なし</div>';
+    }catch(e){ box.innerHTML = `<div class="cand">${esc(e.message)}</div>`; }
+    box.style.display = ''; box.style.display = 'block'; }, 250); };
+  box.onclick = ev => { const d = ev.target.closest('[data-u]'); if (!d) return; onPick(JSON.parse(d.dataset.u)); input.value=''; box.style.display='none'; };
+}
+const pickedHtml = u => `<span class="picked"><b class="no">#${u.id}</b> ${esc(u.full_name)}</span>`;
+const uidCell = id => `<td class="uid ${id ? '' : 'none'}">${id ?? '—'}</td>`;
+const nameCell = m => `<td class="nm"${m.note ? ` title="備考：${esc(m.note)}"` : ''}>${esc(m.name) || '<span class="sub">空席</span>'}${m.resolved || !m.name || m.name.includes('★') ? '' : ' <span title="アカウントと結びついていません">★</span>'}</td>`;
+</script>

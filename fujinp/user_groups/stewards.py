@@ -81,7 +81,7 @@ def _s(v):
 def _dstr(dt):
     if not dt:
         return ''
-    return dt.strftime('%Y-%m-%d') if (dt.hour, dt.minute) == (0, 0) else dt.strftime('%Y-%m-%d %H:%M')
+    return dt.strftime('%Y-%m-%d') if (dt.hour, dt.minute) in ((0, 0), (23, 59)) else dt.strftime('%Y-%m-%d %H:%M')
 
 
 def _valid_at(valid_from, valid_until, at):
@@ -252,12 +252,13 @@ def clean_group_no(text):
 def nav_context(active):
     """
     全画面の上のタブ．権限のないタブは出さない．
-      ユーザ管理（admin）／グループ管理（regular 以上）／組織情報管理（admin・統括）／管理（admin）
+      ユーザ管理（admin）／グループ管理（regular 以上）／組織情報管理（admin・統括・部局の管理者）／管理（admin）
     """
     def run(c):
+        from .departments import managed_nodes
         w = who(c, session.get('user_id'))
         return {'active': active, 'users': w['admin'], 'groups': w['view'],
-                'org': w['can_steward'], 'system': w['admin']}
+                'org': w['can_steward'] or bool(managed_nodes(c, session.get('user_id'))), 'system': w['admin']}
     return _with_cursor(run)
 
 
@@ -519,12 +520,17 @@ def _appoint(cursor, unit_id, role_id, uid, me, valid_from=None, valid_until=Non
     if role_id != member_role_id(cursor) and not can_view_category(cursor, uid):
         raise ValueError(f'{name} は regular 以上ではないので，統括・管理者には任命できません')
     at = _now()
-    if uid in _valid_appt_users(cursor, unit_id, role_id, at):
-        raise ValueError(f'{name} は既に入っています')
+    start = valid_from or at.replace(hour=0, minute=0, second=0, microsecond=0)
+    cursor.execute("""SELECT valid_from, valid_until FROM ug_appointments WHERE unit_id=%s AND role_id=%s AND user_id=%s
+                      AND (valid_until IS NULL OR valid_until > %s) AND (valid_from IS NULL OR %s IS NULL OR valid_from < %s) LIMIT 1""",
+                   (unit_id, role_id, uid, start if start.date() < at.date() else max(start, at), valid_until, valid_until))
+    hit = cursor.fetchone()
+    if hit:                                     # 同じ人の期間は重ねない
+        raise ValueError(f"{name} は，{_dstr(hit['valid_from'])}〜{_dstr(hit['valid_until'])} に入っています．期間を変えるときは「変更」で直してください")
     cursor.execute("""INSERT INTO ug_appointments
                       (unit_id, role_id, user_id, person_name, valid_from, valid_until, note, source, created_by)
                       VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
-                   (unit_id, role_id, uid, name, valid_from or at.replace(hour=0, minute=0, second=0, microsecond=0),
+                   (unit_id, role_id, uid, name, start,
                     valid_until, note or None, SOURCE, me))
     aid = cursor.lastrowid
     if ensure_order_column(cursor):
@@ -846,8 +852,21 @@ def steward_my_groups():
             g['can_edit'] = (g['mine'] or w['admin'] or w['supervisor']) and not g['closed']
             g['order'] = order.get(g['group_id'])
         derived = _derived_groups(cursor, {g['group_id'] for g in items} | _group_unit_gids(cursor))
+        # 組織情報から決まるグループ：もとになっている部局と，その管理者
+        from .departments import managed_nodes, node_managers
+        from .terms import terms_by_unit
+        from .utils import _descendant_unit_ids
+        charge, my_nodes = node_managers(cursor), managed_nodes(cursor, uid)
+        cursor.execute("""SELECT r.group_id, r.unit_id FROM ug_group_rules r JOIN ug_units u ON u.id=r.unit_id
+                          WHERE r.role_id IS NULL AND r.mode='include' AND u.kind IN ('org','body') ORDER BY r.id DESC""")
+        node_of = {r['group_id']: r['unit_id'] for r in cursor.fetchall()}
         for g in derived:
             g['order'] = order.get(g['group_id'])
+            n = node_of.get(g['group_id'])
+            g['node_id'], g['mine'] = n, n in my_nodes
+            g['units'] = sorted(_descendant_unit_ids(cursor, n, _now())) if n else []
+            g['node_edit'] = bool(n) and (w['can_steward'] or n in my_nodes)
+            g['managers'] = [{'name': m['name'], 'people': m['people']} for m in charge.get(n, {}).get('managers', [])]
         nos = group_numbers(cursor)
         for g in items + derived:
             n = nos.get(g['group_id']) or {}
@@ -859,9 +878,16 @@ def steward_my_groups():
         for i, g in enumerate(sorted((g for g in items + derived if g['no']), key=lambda g: group_no_key(g['no']))):
             g['seq'] = i
         return jsonify({'success': True, 'items': _hide_emails(items, w), 'derived': derived,
-                        'has_no': has_group_no(cursor),
+                        'has_no': has_group_no(cursor), 'terms': terms_by_unit(cursor), 'stewards': _steward_names(cursor),
                         'admin': w['admin'], 'supervisor': w['supervisor'], 'managed': sorted(w['managed'])})
     return _api(run, 'view')
+
+
+def _steward_names(cursor):
+    """グループ管理統括の表示名（組織情報から導かれたグループの，変更の頼み先として見せる）"""
+    sid = _supervisor_unit_id(cursor)
+    ids = _valid_appt_users(cursor, sid, member_role_id(cursor), _now()) if sid else set()
+    return sorted(n for n in (_user_label(cursor, i) for i in ids) if n)
 
 
 def _group_unit_gids(cursor):
@@ -1034,6 +1060,12 @@ def steward_appt_update(appt_id):
         vu = vals[fields.index('valid_until=%s')] if 'valid_until=%s' in fields else a['valid_until']
         if vf and vu and vu < vf:
             raise ValueError('終了が開始より前です')
+        cursor.execute("""SELECT o.id FROM ug_appointments a JOIN ug_appointments o ON o.unit_id=a.unit_id AND o.role_id=a.role_id
+                                 AND o.user_id=a.user_id AND o.id<>a.id
+                          WHERE a.id=%s AND (o.valid_until IS NULL OR %s IS NULL OR o.valid_until > %s)
+                                AND (o.valid_from IS NULL OR %s IS NULL OR o.valid_from < %s) LIMIT 1""", (appt_id, vf, vf, vu, vu))
+        if cursor.fetchone():
+            raise ValueError('この人の別の期間の記録と重なります．重ならない日付にしてください')
         cursor.execute(f"UPDATE ug_appointments SET {', '.join(fields)} WHERE id=%s", tuple(vals) + (appt_id,))
         if a['kind'] == 'group':
             refresh_group_unit(cursor, a['unit_id'], uid)
@@ -1054,6 +1086,75 @@ def steward_appt_end(appt_id):
             cursor.execute("UPDATE ug_appointments SET valid_until=%s WHERE id=%s", (now, appt_id))
         refresh_group_unit(cursor, a['unit_id'], uid)
         return jsonify({'success': True})
+    return _api(run, 'view')     # 権限は _appt_for_edit が役割ごとに判定する
+
+
+def replace_appointment(cursor, row, data, uid, source):
+    """
+    発令 row の人を入れ替える．順位・備考・終了日は引き継ぐ．戻り値 (発令 id, 新しい人の氏名)
+      data: user_id, mode（'whole'＝はじめから／ほか＝date の日から）, date（省略時は今日）
+    """
+    new = int(data.get('user_id') or 0)
+    name = _user_label(cursor, new)
+    if name is None:
+        raise ValueError('入れ替える相手を選んでください')
+    if row['user_id'] == new:
+        raise ValueError(f'{name} は，いまのメンバーと同じ人です')
+    whole = data.get('mode') == 'whole'
+    start = row['valid_from'] if whole else \
+        (parse_input(_s(data.get('date'))) or _now().replace(hour=0, minute=0, second=0, microsecond=0))
+    if not whole:
+        if row['valid_from'] and start <= row['valid_from']:
+            raise ValueError('入れ替える日が，前の人の開始日以前です．「はじめから入れ替える」を選んでください')
+        if row['valid_until'] and start >= row['valid_until']:
+            raise ValueError('入れ替える日が，前の人の終了日以後です')
+    # 新しい人が，重なる期間にもう入っていないか
+    cursor.execute("""SELECT id FROM ug_appointments WHERE unit_id=%s AND role_id=%s AND user_id=%s AND id<>%s
+                      AND (valid_until IS NULL OR %s IS NULL OR valid_until > %s)
+                      AND (valid_from IS NULL OR %s IS NULL OR valid_from < %s) LIMIT 1""",
+                   (row['unit_id'], row['role_id'], new, row['id'], start, start, row['valid_until'], row['valid_until']))
+    if cursor.fetchone():
+        raise ValueError(f'{name} は，重なる期間にもう入っています')
+    if whole:
+        cursor.execute("UPDATE ug_appointments SET user_id=%s, person_name=%s WHERE id=%s", (new, name, row['id']))
+        nid = row['id']
+    else:
+        # 前の人は，入れ替える日の前日いっぱいまで（日付だけの指定のとき）
+        end = start - timedelta(seconds=1) if (start.hour, start.minute) == (0, 0) else start
+        cursor.execute("UPDATE ug_appointments SET valid_until=%s WHERE id=%s", (end, row['id']))
+        cursor.execute("""INSERT INTO ug_appointments
+                          (unit_id, role_id, user_id, person_name, valid_from, valid_until, note, source, created_by)
+                          VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+                       (row['unit_id'], row['role_id'], new, name, start, row['valid_until'], row['note'], source, uid))
+        nid = cursor.lastrowid
+        if ensure_order_column(cursor):
+            cursor.execute("UPDATE ug_appointments SET sort_order=%s WHERE id=%s", (row.get('sort_order'), nid))
+        if row.get('disp_no') is not None:
+            cursor.execute("UPDATE ug_appointments SET disp_no=%s WHERE id=%s", (row['disp_no'], nid))
+    return nid, name
+
+
+@user_groups_bp.route('/api/steward/appointments/<int:appt_id>/replace', methods=['POST'])
+@login_required
+def steward_appt_replace(appt_id):
+    """
+    メンバーを別の人に入れ替える（2026-12-26）．順位・備考・終了日は引き継ぐ．
+      mode=date  … date（省略時は今日）から新しい人．前の人はその時点で終わり，記録は残る
+      mode=whole … はじめから新しい人だったことにする（アカウント未結合の人を実在のアカウントに直すときなど）
+    """
+    data = request.get_json(silent=True) or {}
+
+    def run(cursor, uid, w):
+        a = _appt_for_edit(cursor, w, appt_id)
+        if a['role_id'] != member_role_id(cursor) or a['unit_name'] == SUPERVISOR_NAME:
+            raise ValueError('入れ替えられるのは，グループのメンバーだけです')
+        u = _group_unit(cursor, a['unit_id'])
+        if not _valid_at(u['valid_from'], u['valid_until'], _now()):
+            raise ValueError('廃止したグループです')
+        cursor.execute("SELECT * FROM ug_appointments WHERE id=%s", (appt_id,))
+        nid, name = replace_appointment(cursor, cursor.fetchone(), data, uid, SOURCE)
+        refresh_group_unit(cursor, a['unit_id'], uid)
+        return jsonify({'success': True, 'id': nid, 'name': name})
     return _api(run, 'view')     # 権限は _appt_for_edit が役割ごとに判定する
 
 
