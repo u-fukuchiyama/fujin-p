@@ -3957,24 +3957,21 @@ def api_my_cases():
 # API: 学内公開（最小限情報）
 # ────────────────────────────────────────────
 
-@ethics_review_bp.route('/api/public/cases', methods=['GET'])
-@login_required
-def api_public_cases():
+def load_public_cases(fiscal_year=None):
     """
-    学内一般公開：最小限情報
+    学内公開（最小限情報）の案件一覧。学内公開ページ（/public）の表と同じ中身。
+    API（api_public_cases）と，ぎじーのコレクターの口（pinapi.py）が共用する。
+    伏せ方をここ1か所で決めるため，どちらにも同じものだけが出る。
     返す項目：受付番号、受付日、ステータス、最終日、最終状態
+    研究課題・申請者・担当者・所見は SELECT しない。
     """
-    fiscal_year = request.args.get('fiscal_year', type=int)
-
-    where = []
-    params = []
+    where_sql, params = '', []
     if fiscal_year:
-        where.append("fiscal_year = %s")
+        where_sql = 'WHERE fiscal_year = %s'
         params.append(fiscal_year)
-    where_sql = ('WHERE ' + ' AND '.join(where)) if where else ''
 
+    conn = mysql.connector.connect(**DatabaseConfig.default())
     try:
-        conn   = mysql.connector.connect(**DatabaseConfig.default())
         cursor = conn.cursor(dictionary=True)
         cursor.execute(
             f"SELECT case_display_id, status, "
@@ -3983,42 +3980,54 @@ def api_public_cases():
             f"{where_sql} "
             f"ORDER BY fiscal_year DESC, seq_no DESC",
             params)
-        items = []
-        for r in cursor.fetchall():
-            status     = r['status']
-            # 申請者未通知の最終判定は学内にも出さない（通知待ちとして表示）
-            if not is_result_disclosed(r):
-                items.append({
-                    'case_display_id': r['case_display_id'],
-                    'received_date':   fmt_date(r.get('received_date')),
-                    'status':          RESULT_PENDING_STATUS,
-                    'status_label':    RESULT_PENDING_LABEL,
-                    'is_active':       True,
-                    'is_final':        False,
-                    'final_date':      None,
-                    'final_label':     None,
-                })
-                continue
-            is_active  = status in ACTIVE_STATUSES
-            is_final   = status in TERMINAL_STATUSES
-            final_label = STATUS_LABELS.get(status) if is_final else None
+        rows = cursor.fetchall()
+        cursor.close()
+    finally:
+        conn.close()
+
+    items = []
+    for r in rows:
+        status = r['status']
+        # 申請者未通知の最終判定は学内にも出さない（通知待ちとして表示）
+        if not is_result_disclosed(r):
             items.append({
                 'case_display_id': r['case_display_id'],
                 'received_date':   fmt_date(r.get('received_date')),
-                'status':          status,
-                'status_label':    STATUS_LABELS.get(status, status),
-                'is_active':       is_active,
-                'is_final':        is_final,
-                'final_date':      fmt_date(r.get('final_date')),
-                'final_label':     final_label,
+                'status':          RESULT_PENDING_STATUS,
+                'status_label':    RESULT_PENDING_LABEL,
+                'is_active':       True,
+                'is_final':        False,
+                'final_date':      None,
+                'final_label':     None,
             })
+            continue
+        is_final = status in TERMINAL_STATUSES
+        items.append({
+            'case_display_id': r['case_display_id'],
+            'received_date':   fmt_date(r.get('received_date')),
+            'status':          status,
+            'status_label':    STATUS_LABELS.get(status, status),
+            'is_active':       status in ACTIVE_STATUSES,
+            'is_final':        is_final,
+            'final_date':      fmt_date(r.get('final_date')),
+            'final_label':     STATUS_LABELS.get(status) if is_final else None,
+        })
+    return items
+
+
+@ethics_review_bp.route('/api/public/cases', methods=['GET'])
+@login_required
+def api_public_cases():
+    """
+    学内一般公開：最小限情報
+    返す項目：受付番号、受付日、ステータス、最終日、最終状態
+    """
+    try:
+        items = load_public_cases(request.args.get('fiscal_year', type=int))
         return jsonify({'success': True, 'cases': items})
     except Exception as e:
         logging.error("api_public_cases error: %s", e)
         return jsonify({'success': False, 'error': str(e)}), 500
-    finally:
-        if 'conn' in locals() and conn.is_connected():
-            cursor.close(); conn.close()
 
 
 @ethics_review_bp.route('/api/public/approved', methods=['GET'])
