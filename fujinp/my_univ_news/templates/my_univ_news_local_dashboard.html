@@ -1,0 +1,171 @@
+{% extends "my_univ_news_base.html" %}
+{% block title %}ローカル閲覧ダッシュボード{% endblock %}
+
+{% block content %}
+{% if user_can_scrape %}
+<div class="row">
+    <div class="col-12 d-flex justify-content-between align-items-center">
+        <h1 class="page-header">ローカル閲覧ダッシュボード</h1>
+        <a href="/my_univ_news/dashboard" class="btn btn-outline-secondary">
+            <i class="bi bi-gear"></i> 管理ダッシュボードへ
+        </a>
+        <a href="/my_univ_news/api/download-images-zip" class="btn btn-outline-primary ms-2">
+            <i class="bi bi-file-zip"></i> 画像をZIPダウンロード
+        </a>
+        <button id="clear-local-btn" class="btn btn-outline-danger ms-2">
+            <i class="bi bi-trash"></i> ローカルデータを全件クリア
+        </button>
+    </div>
+</div>
+{% endif %}
+
+<div class="card">
+    <div class="card-header bg-success text-white">
+        <h5 class="mb-0">ローカル保存済みニュース記事</h5>
+    </div>
+    <div class="card-body">
+        <!-- フィルター行（既存ダッシュボードと同様） -->
+        <div class="row mb-3">
+            <div class="col-md-4">
+                <div class="input-group">
+                    <span class="input-group-text">カテゴリ</span>
+                    <select id="category-filter" class="form-select">
+                        <option value="">すべて</option>
+                        <option value="important">重要なお知らせ</option>
+                        <option value="notice">お知らせ</option>
+                        <option value="report">レポート</option>
+                        <option value="bid">入札・公募</option>
+                        <option value="recruit">採用情報</option>
+                        <option value="admission">入学者選抜</option>
+                    </select>
+                </div>
+            </div>
+            <div class="col-md-4">
+                <div class="input-group">
+                    <span class="input-group-text">並び順</span>
+                    <select id="sort-order" class="form-select">
+                        <option value="desc">日付の新しい順</option>
+                        <option value="asc">日付の古い順</option>
+                    </select>
+                </div>
+            </div>
+            <div class="col-md-4">
+                <div class="form-check mt-2">
+                    <input class="form-check-input" type="checkbox" id="important-filter">
+                    <label class="form-check-label" for="important-filter">
+                        重要なお知らせのみ
+                    </label>
+                </div>
+            </div>
+        </div>
+
+        <div id="sort-info" class="mb-2 text-muted" style="font-size:0.9em; font-style:italic;">
+            日付の新しい順で表示中
+        </div>
+
+        <div class="table-responsive">
+            <table class="table table-striped table-hover" id="local-news-table">
+                <thead>
+                    <tr>
+                        <th>日付</th>
+                        <th>カテゴリ</th>
+                        <th>タイトル</th>
+                        <th>閲覧</th>
+                    </tr>
+                </thead>
+                <tbody id="local-news-body">
+                    <tr><td colspan="4" class="text-center">読み込み中...</td></tr>
+                </tbody>
+            </table>
+        </div>
+
+        <div class="mt-3">
+            <span id="local-news-count" class="badge bg-success">0</span> 件（ローカル保存済み）
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    function loadLocalNews() {
+        const cat   = document.getElementById('category-filter').value;
+        const imp   = document.getElementById('important-filter').checked ? '1' : '0';
+        const sort  = document.getElementById('sort-order').value;
+        const info  = document.getElementById('sort-info');
+        info.textContent = sort === 'asc' ? '日付の古い順で表示中' : '日付の新しい順で表示中';
+
+        fetch(`/my_univ_news/api/local-news?category=${cat}&important=${imp}&sort=${sort}`)
+            .then(r => r.json())
+            .then(data => {
+                const tbody = document.getElementById('local-news-body');
+                const count = document.getElementById('local-news-count');
+                tbody.innerHTML = '';
+
+                if (!data.data || data.data.news.length === 0) {
+                    tbody.innerHTML = '<tr><td colspan="4" class="text-center">' +
+                        'ローカル保存済みの記事がありません。管理ダッシュボードで「ローカルにマイグレート」を実行してください。' +
+                        '</td></tr>';
+                    count.textContent = '0';
+                    return;
+                }
+
+                data.data.news.forEach(item => {
+                    const badges = item.categories.map(c =>
+                        `<span class="category-tag category-${c.code}">${c.text}</span>`
+                    ).join(' ');
+
+                    const tr = document.createElement('tr');
+                    if (item.important) tr.classList.add('important-row');
+                    tr.innerHTML = `
+                        <td>${item.date}</td>
+                        <td>${badges}</td>
+                        <td>${item.title}</td>
+                        <td>
+                            <a href="/my_univ_news/article/${item.id}"
+                               target="_blank" class="btn btn-sm btn-outline-success">
+                                <i class="bi bi-eye"></i> 閲覧
+                            </a>
+                        </td>
+                    `;
+                    tbody.appendChild(tr);
+                });
+
+                count.textContent = data.data.news.length;
+                info.textContent += `（${data.data.news.length} 件）`;
+            })
+            .catch(err => {
+                console.error(err);
+                showToast('データの読み込みに失敗しました', 'error');
+            });
+    }
+
+    document.addEventListener('DOMContentLoaded', function() {
+        loadLocalNews();
+        document.getElementById('category-filter').addEventListener('change', loadLocalNews);
+        document.getElementById('sort-order').addEventListener('change', loadLocalNews);
+        document.getElementById('important-filter').addEventListener('change', loadLocalNews);
+        document.getElementById('clear-local-btn').addEventListener('click', function() {
+            if (!confirm('ローカル保存済みの全記事本文と画像を削除します。再マイグレートで復旧できます。よろしいですか？')) return;
+            const btn = this;
+            btn.disabled = true;
+            btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> クリア中...';
+            fetch('/my_univ_news/api/clear-local', { method: 'POST' })
+                .then(r => r.json())
+                .then(data => {
+                    if (data.status === 'success') {
+                        showToast(data.message, 'success');
+                        loadLocalNews();
+                    } else {
+                        showToast('クリアに失敗しました: ' + data.message, 'error');
+                    }
+                })
+                .catch(() => showToast('通信エラーが発生しました', 'error'))
+                .finally(() => {
+                    btn.disabled = false;
+                    btn.innerHTML = '<i class="bi bi-trash"></i> ローカルデータを全件クリア';
+                });
+        });
+    });
+</script>
+{% endblock %}

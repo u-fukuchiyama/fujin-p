@@ -1,0 +1,1376 @@
+{% extends "my_univ_news_base.html" %}
+
+{% block title %}福知山公立大学 お知らせページのスクレイピング{% endblock %}
+
+{% block content %}
+<div class="row">
+    <div class="col-12">
+        <h1 class="page-header">福知山公立大学 お知らせページのスクレイピング</h1>
+        <p class="text-muted">最終更新: <span id="last-updated">読み込み中...</span></p>
+        <div class="d-flex justify-content-end mb-3">
+            <a href="{{ url_for('my_univ_news.return_to_fujin') }}" class="btn-return">🏠 FUJIN-Pダッシュボードに戻る</a>
+        </div>
+    </div>
+</div>
+
+<ul class="nav nav-tabs" id="myTab" role="tablist">
+    <li class="nav-item" role="presentation">
+        <button class="nav-link active" id="news-tab" data-bs-toggle="tab" data-bs-target="#news-content" type="button" role="tab" aria-controls="news-content" aria-selected="true">
+            ニュース一覧
+        </button>
+    </li>
+    {% if user_can_scrape %}
+    <li class="nav-item" role="presentation">
+        <button class="nav-link" id="scrape-tab" data-bs-toggle="tab" data-bs-target="#scrape-content" type="button" role="tab" aria-controls="scrape-content" aria-selected="false">
+            スクレイピング管理
+        </button>
+    </li>
+    {% endif %}
+</ul>
+
+{% if user_can_scrape %}
+<div class="d-flex justify-content-end mb-2">
+    <a href="/my_univ_news/local_dashboard" class="btn btn-outline-success me-2" target="_blank">
+        <i class="bi bi-eye"></i> ローカルダッシュボード
+    </a>
+    <button id="export-t1201-btn" class="btn btn-info text-white me-2">
+        <i class="bi bi-database-up"></i> T_12_01へエクスポート
+    </button>
+    <button id="migrate-local-btn" class="btn btn-warning"
+            data-bs-toggle="collapse" data-bs-target="#migrate-range-panel">
+        <i class="bi bi-cloud-arrow-down"></i> ローカルにマイグレート
+    </button>
+    <button id="salvage-images-btn" class="btn btn-success ms-2"
+            data-bs-toggle="collapse" data-bs-target="#salvage-range-panel">
+        <i class="bi bi-images"></i> 画像サルベージ
+    </button>
+</div>
+<div class="collapse mt-2" id="migrate-range-panel">
+    <div class="card card-body bg-light border mb-2">
+        <h6 class="mb-2"><i class="bi bi-calendar-range"></i> マイグレート対象期間を指定</h6>
+        <div class="row align-items-end g-2">
+            <div class="col-auto">
+                <label class="form-label small mb-1">開始</label>
+                <div class="d-flex gap-1">
+                    <select id="migrate-start-year" class="form-select form-select-sm" style="width:90px"></select>
+                    <select id="migrate-start-month" class="form-select form-select-sm" style="width:75px">
+                        {% for m in range(1,13) %}<option value="{{ m }}">{{ m }}月</option>{% endfor %}
+                    </select>
+                </div>
+            </div>
+            <div class="col-auto text-muted">〜</div>
+            <div class="col-auto">
+                <label class="form-label small mb-1">終了</label>
+                <div class="d-flex gap-1">
+                    <select id="migrate-end-year" class="form-select form-select-sm" style="width:90px"></select>
+                    <select id="migrate-end-month" class="form-select form-select-sm" style="width:75px">
+                        {% for m in range(1,13) %}<option value="{{ m }}">{{ m }}月</option>{% endfor %}
+                    </select>
+                </div>
+            </div>
+            <div class="col-auto ms-2">
+                <button id="do-migrate-local-btn" class="btn btn-warning btn-sm">
+                    <i class="bi bi-cloud-arrow-down"></i> この期間でマイグレート
+                </button>
+            </div>
+        </div>
+        <div class="mt-2 text-muted" style="font-size:0.82em;">
+            <i class="bi bi-info-circle"></i>
+            既にローカル保存済みの記事はスキップされます。
+        </div>
+    </div>
+</div>
+
+<!-- 2. 期間指定パネル（migrate-range-panelの直後に追加） -->
+<div class="collapse mt-2" id="salvage-range-panel">
+    <div class="card card-body bg-light border mb-2">
+        <h6 class="mb-2"><i class="bi bi-images"></i> 画像サルベージ対象期間を指定</h6>
+        <div class="row align-items-end g-2">
+            <div class="col-auto">
+                <label class="form-label small mb-1">開始</label>
+                <div class="d-flex gap-1">
+                    <select id="salvage-start-year" class="form-select form-select-sm" style="width:90px"></select>
+                    <select id="salvage-start-month" class="form-select form-select-sm" style="width:75px">
+                        {% for m in range(1,13) %}<option value="{{ m }}">{{ m }}月</option>{% endfor %}
+                    </select>
+                </div>
+            </div>
+            <div class="col-auto text-muted">〜</div>
+            <div class="col-auto">
+                <label class="form-label small mb-1">終了</label>
+                <div class="d-flex gap-1">
+                    <select id="salvage-end-year" class="form-select form-select-sm" style="width:90px"></select>
+                    <select id="salvage-end-month" class="form-select form-select-sm" style="width:75px">
+                        {% for m in range(1,13) %}<option value="{{ m }}">{{ m }}月</option>{% endfor %}
+                    </select>
+                </div>
+            </div>
+            <div class="col-auto ms-2">
+                <button id="do-salvage-images-btn" class="btn btn-success btn-sm">
+                    <i class="bi bi-images"></i> この期間で画像サルベージ
+                </button>
+            </div>
+        </div>
+        <div class="mt-2 text-muted" style="font-size:0.82em;">
+            <i class="bi bi-info-circle"></i>
+            第1弾（HTML保存済み）の記事のみ対象。画像をいめくらに登録してDriveのHTMLを上書き更新します。
+        </div>
+    </div>
+</div>
+{% endif %}
+
+<div class="tab-content" id="myTabContent">
+    <!-- News Listing Tab -->
+    <div class="tab-pane fade show active" id="news-content" role="tabpanel" aria-labelledby="news-tab">
+        <div class="card">
+            <div class="card-header bg-primary text-white">
+                <div class="d-flex justify-content-between align-items-center">
+                    <h5 class="mb-0">ニュース記事一覧</h5>
+                    <div>
+                        <button id="view-html-btn" class="btn btn-sm btn-outline-light me-2" title="HTML表示" disabled>
+                            <i class="bi bi-code-slash"></i> HTML表示
+                        </button>
+                        <button id="download-html-btn" class="btn btn-sm btn-outline-light" title="HTMLダウンロード" disabled>
+                            <i class="bi bi-download"></i> HTMLダウンロード
+                        </button>
+                    </div>
+                </div>
+            </div>
+            <div class="card-body">
+
+                <!-- ★ 変更: フィルター＋実行ボタンのパネル -->
+                <div class="p-3 mb-3 border rounded bg-light">
+                    <div class="row align-items-end g-2">
+                        <div class="col-md-3">
+                            <label class="form-label mb-1 fw-bold">カテゴリ</label>
+                            <select id="category-filter" class="form-select">
+                                <option value="">すべて</option>
+                                <option value="important">重要なお知らせ</option>
+                                <option value="notice">お知らせ</option>
+                                <option value="report">レポート</option>
+                                <option value="bid">入札・公募</option>
+                                <option value="recruit">採用情報</option>
+                                <option value="admission">入学者選抜</option>
+                            </select>
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label mb-1 fw-bold">並び順</label>
+                            <select id="sort-order" class="form-select">
+                                <option value="desc">日付の新しい順</option>
+                                <option value="asc">日付の古い順</option>
+                            </select>
+                        </div>
+                        <div class="col-md-2">
+                            <label class="form-label mb-1 fw-bold">表示件数</label>
+                            <select id="per-page" class="form-select">
+                                <option value="50">50件</option>
+                                <option value="100" selected>100件</option>
+                                <option value="200">200件</option>
+                                <option value="99999">全件</option>
+                            </select>
+                        </div>
+                        <div class="col-md-2">
+                            <div class="form-check mt-4">
+                                <input class="form-check-input" type="checkbox" id="important-filter">
+                                <label class="form-check-label fw-bold" for="important-filter">
+                                    重要のみ
+                                </label>
+                            </div>
+                        </div>
+                        <!-- ★ 実行ボタン -->
+                        <div class="col-md-2">
+                            <button id="search-execute-btn" class="btn btn-primary w-100 mt-1">
+                                <i class="bi bi-search"></i> 実行
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- ★ 件数・ページ情報 -->
+                <div id="sort-info" class="mb-2 text-muted" style="font-size:0.9em; font-style:italic;">
+                    条件を設定して「実行」ボタンを押してください。
+                </div>
+
+                <!-- ★ ローディング表示 -->
+                <div id="news-loading" class="text-center py-4" style="display:none;">
+                    <div class="spinner-border text-primary" role="status"></div>
+                    <div class="mt-2 text-muted">読み込み中...</div>
+                </div>
+
+                <!-- テーブル -->
+                <div id="news-table-wrapper">
+                    <div class="table-responsive">
+                        <table class="table table-striped table-hover" id="news-table">
+                            <thead>
+                                <tr>
+                                    <th style="width:110px">日付</th>
+                                    <th style="width:150px">カテゴリ</th>
+                                    <th>タイトル</th>
+                                </tr>
+                            </thead>
+                            <tbody id="news-table-body">
+                                <tr>
+                                    <td colspan="3" class="text-center text-muted py-4">
+                                        条件を設定して「実行」ボタンを押してください。
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <!-- ★ ページネーション -->
+                    <div class="d-flex justify-content-between align-items-center mt-2">
+                        <div>
+                            <span id="news-count" class="badge bg-secondary">0</span> 件表示中
+                        </div>
+                        <nav>
+                            <ul class="pagination pagination-sm mb-0 flex-wrap" id="news-pagination"></ul>
+                        </nav>
+                    </div>
+                </div>
+
+            </div>
+        </div>
+    </div>
+
+    <!-- Scraping Management Tab （変更なし） -->
+    <div class="tab-pane fade" id="scrape-content" role="tabpanel" aria-labelledby="scrape-tab">
+        <div class="card">
+            <div class="card-header bg-primary text-white">
+                <h5 class="mb-0">スクレイピング管理</h5>
+            </div>
+            <div class="card-body">
+                <div class="row mb-4">
+                    <div class="col-md-12">
+                        <div class="d-flex justify-content-between align-items-center">
+                            <h4>スクレイピングインデックス</h4>
+                            <div>
+                                <button id="initialize-db-btn" class="btn btn-danger me-2">
+                                    <i class="bi bi-exclamation-triangle"></i> データベース初期化
+                                </button>
+                                <button id="generate-index-btn" class="btn btn-success me-2"
+                                        data-bs-toggle="collapse" data-bs-target="#index-range-panel">
+                                    <i class="bi bi-plus-circle"></i> インデックス生成
+                                </button>
+                                <button id="scrape-all-btn" class="btn btn-primary">
+                                    <i class="bi bi-cloud-download"></i> 全ての保留ページをスクレイプ
+                                </button>
+                                <button id="clear-pending-btn" class="btn btn-outline-warning ms-2">
+                                    <i class="bi bi-x-circle"></i> 保留をすべて削除
+                                </button>
+                                <button id="manage-index-btn" class="btn btn-secondary ms-2">
+                                    <i class="bi bi-gear"></i> インデックス管理
+                                </button>
+                            </div>
+                        </div>
+                        <div class="collapse mt-3" id="index-range-panel">
+                            <div class="card card-body bg-light border mb-3">
+                                <h6 class="mb-3"><i class="bi bi-calendar-range"></i> スクレイプ対象期間を指定</h6>
+                                <div class="row align-items-end g-2">
+                                    <div class="col-auto">
+                                        <label class="form-label small mb-1">開始</label>
+                                        <div class="d-flex gap-1">
+                                            <select id="range-start-year" class="form-select form-select-sm" style="width:90px"></select>
+                                            <select id="range-start-month" class="form-select form-select-sm" style="width:75px">
+                                                {% for m in range(1,13) %}<option value="{{ m }}">{{ m }}月</option>{% endfor %}
+                                            </select>
+                                        </div>
+                                    </div>
+                                    <div class="col-auto text-muted">〜</div>
+                                    <div class="col-auto">
+                                        <label class="form-label small mb-1">終了</label>
+                                        <div class="d-flex gap-1">
+                                            <select id="range-end-year" class="form-select form-select-sm" style="width:90px"></select>
+                                            <select id="range-end-month" class="form-select form-select-sm" style="width:75px">
+                                                {% for m in range(1,13) %}<option value="{{ m }}">{{ m }}月</option>{% endfor %}
+                                            </select>
+                                        </div>
+                                    </div>
+                                    <div class="col-auto ms-2">
+                                        <button id="do-generate-index-btn" class="btn btn-success btn-sm">
+                                            <i class="bi bi-cloud-download"></i> この期間でインデックス生成
+                                        </button>
+                                    </div>
+                                </div>
+                                <div class="mt-2 text-muted" style="font-size:0.82em;">
+                                    <i class="bi bi-info-circle"></i>
+                                    収集済みの期間と重なっても、既存データは上書きされません（新規分のみ追加）。
+                                </div>
+                            </div>
+                        </div>
+                        <div class="mt-3">
+                            <div class="row">
+                                <div class="col-md-4">
+                                    <div class="input-group mb-3">
+                                        <span class="input-group-text">年</span>
+                                        <select id="year-filter" class="form-select">
+                                            <option value="">すべて</option>
+                                        </select>
+                                    </div>
+                                </div>
+                                <div class="col-md-4">
+                                    <div class="input-group mb-3">
+                                        <span class="input-group-text">月</span>
+                                        <select id="month-filter" class="form-select">
+                                            <option value="">すべて</option>
+                                            {% for m in range(1,13) %}
+                                            <option value="{{ m }}">{{ m }}月</option>
+                                            {% endfor %}
+                                        </select>
+                                    </div>
+                                </div>
+                                <div class="col-md-4">
+                                    <div class="input-group mb-3">
+                                        <span class="input-group-text">状態</span>
+                                        <select id="status-filter" class="form-select">
+                                            <option value="">すべて</option>
+                                            <option value="pending">保留中</option>
+                                            <option value="in_progress">進行中</option>
+                                            <option value="scraped">完了</option>
+                                            <option value="error">エラー</option>
+                                            <option value="not_found">見つからない</option>
+                                            <option value="manual">手動</option>
+                                        </select>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="table-responsive">
+                            <table class="table table-striped table-hover" id="index-table">
+                                <thead>
+                                    <tr>
+                                        <th>年</th>
+                                        <th>月</th>
+                                        <th>ページ</th>
+                                        <th>URL</th>
+                                        <th>状態</th>
+                                        <th>アクション</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="index-table-body">
+                                    <tr>
+                                        <td colspan="6" class="text-center">読み込み中...</td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+
+                        <div class="mt-3">
+                            <span id="index-count" class="badge bg-secondary">0</span> 件表示中
+                        </div>
+                    </div>
+                </div>
+
+                <div class="row mt-4">
+                    <div class="col-md-12">
+                        <h4>タスク状況</h4>
+                        <div id="task-status" class="alert alert-secondary">
+                            実行中のタスクはありません
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Edit Index Entry Modal -->
+<div class="modal fade" id="edit-index-modal" tabindex="-1" aria-labelledby="edit-index-modal-label" aria-hidden="true">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="edit-index-modal-label">インデックスエントリ編集</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <div id="edit-index-form">
+                    <input type="hidden" id="edit-index-year">
+                    <input type="hidden" id="edit-index-month">
+                    <input type="hidden" id="edit-index-page">
+                    <div class="mb-3">
+                        <label for="edit-index-url" class="form-label">URL</label>
+                        <input type="text" class="form-control" id="edit-index-url" required>
+                    </div>
+                    <div class="mb-3">
+                        <label for="edit-index-status" class="form-label">状態</label>
+                        <select class="form-select" id="edit-index-status" required>
+                            <option value="pending">保留中</option>
+                            <option value="scraped">完了</option>
+                            <option value="error">エラー</option>
+                            <option value="not_found">見つからない</option>
+                            <option value="manual">手動</option>
+                        </select>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">キャンセル</button>
+                <button type="button" class="btn btn-primary" id="save-index-btn">保存</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 確認モーダル -->
+<div class="modal fade" id="confirm-modal" tabindex="-1" aria-labelledby="confirm-modal-label" aria-hidden="true">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="confirm-modal-label">確認</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <p id="confirm-modal-message">実行してもよろしいですか？</p>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">キャンセル</button>
+                <button type="button" class="btn btn-danger" id="confirm-modal-ok">実行する</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- HTML表示モーダル -->
+<div class="modal fade" id="news-html-modal" tabindex="-1" aria-labelledby="news-html-modal-label" aria-hidden="true">
+    <div class="modal-dialog modal-xl">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="news-html-modal-label">ニュース一覧 HTML</h5>
+                <div class="ms-auto me-2">
+                    <button type="button" class="btn btn-sm btn-outline-secondary" id="copy-news-html-btn">
+                        <i class="bi bi-clipboard"></i> コピー
+                    </button>
+                    <button type="button" class="btn btn-sm btn-outline-primary" id="download-news-html-btn">
+                        <i class="bi bi-download"></i> ダウンロード
+                    </button>
+                </div>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <div class="mb-3">
+                    <small class="text-muted">
+                        現在表示中のニュース一覧テーブルのHTMLです。コピーして他の場所に貼り付けてご利用ください。
+                    </small>
+                </div>
+                <textarea class="form-control" id="news-html-content" rows="25"
+                          style="font-family: monospace; font-size: 12px;" readonly></textarea>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">閉じる</button>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+// ============================================================
+// ★ ニュース一覧: 状態管理
+// ============================================================
+let newsCurrentPage  = 1;
+let newsTotalPages   = 1;
+let newsTotalCount   = 0;
+let newsLastParams   = {};
+let newsHasSearched  = false;
+
+
+
+// ============================================================
+// 初期化
+// ============================================================
+document.addEventListener('DOMContentLoaded', function() {
+    initProgressDisplay();
+    updateLastUpdated();
+    loadScrapeIndex();
+
+    if (document.getElementById('range-start-year'))   initRangeSelectors();
+    if (document.getElementById('migrate-start-year')) initMigrateRangeSelectors();
+
+    // ★ ニュース一覧: 実行ボタンのみで検索（セレクト変更では起動しない）
+    document.getElementById('search-execute-btn').addEventListener('click', function() {
+        newsCurrentPage = 1;
+        executeNewsSearch();
+    });
+
+    // スクレイピングタブのフィルター
+    document.getElementById('year-filter').addEventListener('change', loadScrapeIndex);
+    document.getElementById('month-filter').addEventListener('change', loadScrapeIndex);
+    document.getElementById('status-filter').addEventListener('change', loadScrapeIndex);
+
+    // ボタン群
+    document.getElementById('initialize-db-btn').addEventListener('click', function() {
+        showConfirmModal('データベースを初期化すると、すべてのスクレイピングデータが削除されます。よろしいですか？', initializeDatabase);
+    });
+    const _genIdx = document.getElementById('do-generate-index-btn'); if (_genIdx) _genIdx.addEventListener('click', generateScrapeIndexByPeriod);
+    const _migBtn = document.getElementById('do-migrate-local-btn'); if (_migBtn) _migBtn.addEventListener('click', doMigrateLocal);
+    document.getElementById('scrape-all-btn').addEventListener('click', scrapeAllPages);
+    document.getElementById('clear-pending-btn').addEventListener('click', function() {
+        showConfirmModal('保留中のインデックスをすべて削除しますか？', function() {
+            fetch('/my_univ_news/api/scrape-index/delete-pending', { method: 'POST' })
+                .then(r => r.json())
+                .then(data => {
+                    if (data.status === 'success') {
+                        showToast(data.message, 'success');
+                        loadScrapeIndex();
+                    } else {
+                        showToast('削除に失敗しました: ' + data.message, 'error');
+                    }
+                })
+                .catch(() => showToast('通信エラーが発生しました', 'error'));
+        });
+    });
+    document.getElementById('save-index-btn').addEventListener('click', saveIndexEntry);
+    const _exportBtn = document.getElementById('export-t1201-btn');
+    if (_exportBtn) _exportBtn.addEventListener('click', exportToT1201);
+    const _manageBtn = document.getElementById('manage-index-btn');
+    if (_manageBtn) _manageBtn.addEventListener('click', function() {
+        const modalEl = document.getElementById('manage-index-modal');
+        if (modalEl) {
+            new bootstrap.Modal(modalEl).show();
+            if (typeof loadYearOptions === 'function') loadYearOptions();
+        }
+    });
+    // manage-index-modal 内要素（モーダルが存在する場合のみバインド）
+    const _addSubmit = document.getElementById('add-index-submit');
+    if (_addSubmit) _addSubmit.addEventListener('click', addIndexEntry);
+    const _delSearch = document.getElementById('delete-index-search');
+    if (_delSearch) _delSearch.addEventListener('click', searchIndexEntries);
+    const _selAll = document.getElementById('delete-select-all');
+    if (_selAll) _selAll.addEventListener('change', function() { toggleAllEntrySelection(this.checked); });
+    const _delSubmit = document.getElementById('delete-index-submit');
+    if (_delSubmit) _delSubmit.addEventListener('click', deleteSelectedEntries);
+
+    document.getElementById('index-table-body').addEventListener('click', function(e) {
+        if (e.target.closest('.scrape-btn')) {
+            const b = e.target.closest('.scrape-btn');
+            scrapePage(b.dataset.year, b.dataset.month, b.dataset.page);
+        }
+        if (e.target.closest('.edit-btn')) {
+            const b = e.target.closest('.edit-btn');
+            openEditIndexModal(b.dataset.year, b.dataset.month, b.dataset.page, b.dataset.url, b.dataset.status);
+        }
+    });
+
+    document.getElementById('view-html-btn').addEventListener('click', showNewsHtml);
+    document.getElementById('download-html-btn').addEventListener('click', downloadNewsHtml);
+    document.getElementById('copy-news-html-btn').addEventListener('click', copyNewsHtml);
+    document.getElementById('download-news-html-btn').addEventListener('click', downloadNewsHtmlFromModal);
+
+initSalvageRangeSelectors();
+document.getElementById('do-salvage-images-btn').addEventListener('click', doSalvageImages);
+
+});
+
+
+function initSalvageRangeSelectors() {
+    const now = new Date();
+    const cy = now.getFullYear(), cm = now.getMonth() + 1;
+    ['salvage-start-year', 'salvage-end-year'].forEach(id => {
+        const sel = document.getElementById(id); if (!sel) return;
+        sel.innerHTML = '';
+        for (let y = cy; y >= 2016; y--) {
+            const opt = document.createElement('option');
+            opt.value = y; opt.textContent = y + '年'; sel.appendChild(opt);
+        }
+    });
+    const sy = cm === 1 ? cy - 1 : cy, sm = cm === 1 ? 12 : cm - 1;
+    const ssy = document.getElementById('salvage-start-year');   if (ssy) ssy.value = sy;
+    const ssm = document.getElementById('salvage-start-month');  if (ssm) ssm.value = sm;
+    const sey = document.getElementById('salvage-end-year');     if (sey) sey.value = cy;
+    const sem = document.getElementById('salvage-end-month');    if (sem) sem.value = cm;
+}
+
+function doSalvageImages() {
+    const sy = parseInt(document.getElementById('salvage-start-year').value);
+    const sm = parseInt(document.getElementById('salvage-start-month').value);
+    const ey = parseInt(document.getElementById('salvage-end-year').value);
+    const em = parseInt(document.getElementById('salvage-end-month').value);
+    if (sy > ey || (sy === ey && sm > em)) { showToast('開始年月が終了年月より後です', 'error'); return; }
+    if (!confirm(`${sy}年${sm}月〜${ey}年${em}月の画像サルベージを開始します。\n時間がかかります。よろしいですか？`)) return;
+
+    const btn = document.getElementById('do-salvage-images-btn');
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> サルベージ中...';
+    showProgressModal('画像サルベージ');
+    addProgressLog('画像サルベージ開始...', 'info');
+
+    const url = `/my_univ_news/api/salvage-images/progress?start_year=${sy}&start_month=${sm}&end_year=${ey}&end_month=${em}`;
+    const evtSource = new EventSource(url);
+    evtSource.onmessage = function(e) {
+        const data = JSON.parse(e.data);
+        if (data.type === 'start') {
+            addProgressLog(`対象: ${data.total} 件`, 'info');
+        } else if (data.type === 'progress') {
+            updateProgressBar(data.percent);
+            addProgressLog(data.message, data.level || 'info');
+        } else if (data.type === 'complete') {
+            updateProgressBar(100);
+            addProgressLog(
+                `完了: 成功 ${data.success} 件 / エラー ${data.error} 件`,
+                'success'
+            );
+            evtSource.close();
+            btn.disabled = false;
+            btn.innerHTML = '<i class="bi bi-images"></i> この期間で画像サルベージ';
+            showToast('画像サルベージ完了', 'success');
+        } else if (data.type === 'error') {
+            addProgressLog('エラー: ' + data.message, 'error');
+            evtSource.close();
+            btn.disabled = false;
+            btn.innerHTML = '<i class="bi bi-images"></i> この期間で画像サルベージ';
+        }
+    };
+    evtSource.onerror = function() {
+        addProgressLog('接続が切断されました', 'error');
+        evtSource.close();
+        btn.disabled = false;
+        btn.innerHTML = '<i class="bi bi-images"></i> この期間で画像サルベージ';
+    };
+}
+
+
+
+
+// ============================================================
+// ★ ニュース検索の実行
+// ============================================================
+function executeNewsSearch() {
+    newsLastParams = {
+        category:  document.getElementById('category-filter').value,
+        sort:      document.getElementById('sort-order').value,
+        per_page:  parseInt(document.getElementById('per-page').value),
+        important: document.getElementById('important-filter').checked ? '1' : '0'
+    };
+    loadNewsData();
+}
+
+// ============================================================
+// ★ ニュースデータ読み込み（ページネーション対応）
+// ============================================================
+function loadNewsData() {
+    const btn = document.getElementById('search-execute-btn');
+    btn.disabled = true;
+    document.getElementById('view-html-btn').disabled = true;
+    document.getElementById('download-html-btn').disabled = true;
+    document.getElementById('news-loading').style.display = 'block';
+    document.getElementById('news-table-body').innerHTML =
+        '<tr><td colspan="3" class="text-center">読み込み中...</td></tr>';
+    document.getElementById('news-pagination').innerHTML = '';
+    document.getElementById('news-count').textContent = '0';
+    document.getElementById('sort-info').textContent = '読み込み中...';
+
+    const params = new URLSearchParams({
+        ...newsLastParams,
+        page: newsCurrentPage
+    });
+
+    fetch(`/my_univ_news/api/news?${params}`)
+        .then(r => r.json())
+        .then(data => {
+            document.getElementById('news-loading').style.display = 'none';
+            btn.disabled = false;
+
+            if (data.status !== 'success') {
+                document.getElementById('sort-info').innerHTML =
+                    `<span class="text-danger">⚠ ${data.message}</span>`;
+                return;
+            }
+
+            const d = data.data;
+            newsTotalPages  = d.total_pages;
+            newsTotalCount  = d.total;
+            newsHasSearched = true;
+
+            // テーブル描画
+            renderNewsTable(d.news);
+            // ページネーション描画
+            renderNewsPagination(d.page, d.total_pages);
+
+            // 件数・ページ情報
+            const sortLabel = newsLastParams.sort === 'asc' ? '古い順' : '新しい順';
+            document.getElementById('sort-info').textContent =
+                `${sortLabel}で表示中（全 ${d.total.toLocaleString()} 件 ／ `
+                + `${d.page} / ${d.total_pages} ページ）`;
+            document.getElementById('news-count').textContent =
+                `${d.count} / ${d.total.toLocaleString()}`;
+
+            document.getElementById('view-html-btn').disabled = false;
+            document.getElementById('download-html-btn').disabled = false;
+        })
+        .catch(err => {
+            document.getElementById('news-loading').style.display = 'none';
+            btn.disabled = false;
+            document.getElementById('sort-info').innerHTML =
+                `<span class="text-danger">⚠ 通信エラー: ${err.message}</span>`;
+            document.getElementById('news-table-body').innerHTML =
+                '<tr><td colspan="3" class="text-center text-danger">読み込みエラー</td></tr>';
+        });
+}
+
+// ============================================================
+// ★ テーブル描画
+// ============================================================
+function renderNewsTable(news) {
+    const tbody = document.getElementById('news-table-body');
+    if (!news || news.length === 0) {
+        tbody.innerHTML =
+            '<tr><td colspan="3" class="text-center text-muted py-3">該当する記事がありません</td></tr>';
+        return;
+    }
+    tbody.innerHTML = news.map(item => {
+        const categoryBadges = item.categories.map(cat =>
+            `<span class="category-tag category-${cat.code}">${cat.text}</span>`
+        ).join(' ');
+        const rowClass = item.important ? ' class="important-row"' : '';
+        return `<tr${rowClass}>
+            <td>${item.date}</td>
+            <td>${categoryBadges || '<span class="text-muted small">カテゴリ不明</span>'}</td>
+            <td><a href="${item.url}" target="_blank">${item.title}</a></td>
+        </tr>`;
+    }).join('');
+}
+
+// ============================================================
+// ★ ページネーション描画
+// ============================================================
+function renderNewsPagination(current, total) {
+    const ul = document.getElementById('news-pagination');
+    if (total <= 1) { ul.innerHTML = ''; return; }
+
+    const pages = [];
+
+    // 前へ
+    pages.push(`<li class="page-item ${current <= 1 ? 'disabled' : ''}">
+        <a class="page-link" href="#"
+           onclick="newsGoToPage(${current - 1});return false">«</a></li>`);
+
+    // ページ番号（省略付き）
+    const shown = new Set();
+    [1, 2, current - 1, current, current + 1, total - 1, total]
+        .filter(p => p >= 1 && p <= total)
+        .forEach(p => shown.add(p));
+
+    let prev = 0;
+    [...shown].sort((a, b) => a - b).forEach(p => {
+        if (prev && p - prev > 1) {
+            pages.push('<li class="page-item disabled"><span class="page-link">…</span></li>');
+        }
+        pages.push(`<li class="page-item ${p === current ? 'active' : ''}">
+            <a class="page-link" href="#"
+               onclick="newsGoToPage(${p});return false">${p}</a></li>`);
+        prev = p;
+    });
+
+    // 次へ
+    pages.push(`<li class="page-item ${current >= total ? 'disabled' : ''}">
+        <a class="page-link" href="#"
+           onclick="newsGoToPage(${current + 1});return false">»</a></li>`);
+
+    ul.innerHTML = pages.join('');
+}
+
+function newsGoToPage(page) {
+    if (page < 1 || page > newsTotalPages) return;
+    newsCurrentPage = page;
+    loadNewsData();
+    // テーブル先頭へスクロール
+    document.getElementById('news-table-wrapper')
+            .scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+// ============================================================
+// 以下：既存関数（変更なし）
+// ============================================================
+function updateLastUpdated() {
+    document.getElementById('last-updated').textContent = new Date().toLocaleString('ja-JP');
+}
+
+function loadScrapeIndex() {
+    fetch('/my_univ_news/api/scrape-index')
+        .then(r => r.json())
+        .then(data => {
+            if (data.status !== 'success') {
+                showToast('インデックスデータの読み込みに失敗しました: ' + data.message, 'error');
+                return;
+            }
+            const indexTable = document.getElementById('index-table-body');
+            const indexCount = document.getElementById('index-count');
+            const yearFilter = document.getElementById('year-filter');
+
+            indexTable.innerHTML = '';
+            if (!data.data.entries || data.data.entries.length === 0) {
+                indexTable.innerHTML = '<tr><td colspan="6" class="text-center">インデックスが見つかりません。「インデックス生成」ボタンを押してください。</td></tr>';
+                indexCount.textContent = '0';
+                yearFilter.innerHTML = '<option value="">すべて</option>';
+                return;
+            }
+
+            const years = new Set();
+            const yearValue   = document.getElementById('year-filter').value;
+            const monthValue  = document.getElementById('month-filter').value;
+            const statusValue = document.getElementById('status-filter').value;
+
+            let filtered = data.data.entries;
+            if (yearValue)   filtered = filtered.filter(e => e.year == yearValue);
+            if (monthValue)  filtered = filtered.filter(e => e.month == monthValue);
+            if (statusValue) filtered = filtered.filter(e => e.status === statusValue);
+
+            filtered.forEach(entry => {
+                years.add(entry.year);
+                const row = document.createElement('tr');
+                row.innerHTML = `
+                    <td>${entry.year}</td>
+                    <td>${entry.month}</td>
+                    <td>${entry.page}</td>
+                    <td><a href="${entry.url}" target="_blank">${entry.url}</a></td>
+                    <td><span class="badge status-badge-${entry.status}">${getStatusLabel(entry.status)}</span></td>
+                    <td>
+                        <button class="btn btn-sm btn-outline-primary scrape-btn"
+                            data-year="${entry.year}" data-month="${entry.month}" data-page="${entry.page}">
+                            <i class="bi bi-cloud-download"></i> スクレイプ
+                        </button>
+                        <button class="btn btn-sm btn-outline-secondary edit-btn"
+                            data-year="${entry.year}" data-month="${entry.month}" data-page="${entry.page}"
+                            data-url="${entry.url}" data-status="${entry.status}">
+                            <i class="bi bi-pencil"></i> 編集
+                        </button>
+                    </td>`;
+                indexTable.appendChild(row);
+            });
+
+            indexCount.textContent = filtered.length.toString();
+            const cur = yearFilter.value;
+            yearFilter.innerHTML = '<option value="">すべて</option>';
+            Array.from(years).sort((a, b) => b - a).forEach(y => {
+                const opt = document.createElement('option');
+                opt.value = y; opt.textContent = y + '年';
+                yearFilter.appendChild(opt);
+            });
+            yearFilter.value = cur;
+        })
+        .catch(err => {
+            showToast('インデックスデータの読み込み中にエラーが発生しました', 'error');
+            document.getElementById('index-table-body').innerHTML =
+                '<tr><td colspan="6" class="text-center">読み込みエラー</td></tr>';
+        });
+}
+
+function getStatusLabel(status) {
+    const map = { pending:'保留中', in_progress:'進行中', scraped:'完了',
+                  error:'エラー', not_found:'見つからない', manual:'手動' };
+    return map[status] || status;
+}
+
+function initializeDatabase() {
+    const button = document.getElementById('initialize-db-btn');
+    const taskStatus = document.getElementById('task-status');
+    button.disabled = true;
+    button.innerHTML = '<span class="spinner-border spinner-border-sm"></span> 初期化中...';
+    taskStatus.className = 'alert alert-info';
+    taskStatus.innerHTML = '<span class="spinner-border spinner-border-sm"></span> データベース初期化中...';
+
+    fetch('/my_univ_news/api/initialize-db', { method: 'POST' })
+        .then(r => r.json())
+        .then(data => {
+            if (data.status === 'success') {
+                taskStatus.className = 'alert alert-success';
+                taskStatus.innerHTML = '<i class="bi bi-check-circle"></i> データベースを初期化しました';
+                showToast('データベースを初期化しました', 'success');
+                document.getElementById('news-table-body').innerHTML =
+                    '<tr><td colspan="3" class="text-center text-muted">条件を設定して「実行」ボタンを押してください。</td></tr>';
+                document.getElementById('news-count').textContent = '0';
+                document.getElementById('sort-info').textContent = '条件を設定して「実行」ボタンを押してください。';
+                document.getElementById('news-pagination').innerHTML = '';
+                loadScrapeIndex();
+            } else {
+                taskStatus.className = 'alert alert-danger';
+                taskStatus.innerHTML = `<i class="bi bi-exclamation-triangle"></i> エラー: ${data.message}`;
+                showToast('データベース初期化に失敗しました: ' + data.message, 'error');
+            }
+        })
+        .catch(() => {
+            taskStatus.className = 'alert alert-danger';
+            taskStatus.innerHTML = '<i class="bi bi-exclamation-triangle"></i> 通信エラーが発生しました';
+        })
+        .finally(() => {
+            button.disabled = false;
+            button.innerHTML = '<i class="bi bi-exclamation-triangle"></i> データベース初期化';
+        });
+}
+
+function scrapePage(year, month, page) {
+    const button = document.querySelector(`.scrape-btn[data-year="${year}"][data-month="${month}"][data-page="${page}"]`);
+    if (button) { button.disabled = true; button.innerHTML = '<span class="spinner-border spinner-border-sm"></span> 処理中...'; }
+    const taskStatus = document.getElementById('task-status');
+    taskStatus.className = 'alert alert-info';
+    taskStatus.innerHTML = `<span class="spinner-border spinner-border-sm"></span> ${year}年${month}月 ページ${page} スクレイピング中...`;
+
+    fetch('/my_univ_news/api/scrape-page', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ year, month, page })
+    })
+    .then(r => r.json())
+    .then(data => {
+        if (data.status === 'success') {
+            showToast(data.message, 'success');
+            taskStatus.className = 'alert alert-success';
+            let msg = `<i class="bi bi-check-circle"></i> ${year}年${month}月 ページ${page}: ${data.message}`;
+            if (data.data) msg += `<br><small>新規: ${data.data.inserted}件, 更新: ${data.data.updated}件</small>`;
+            taskStatus.innerHTML = msg;
+            if (newsHasSearched) loadNewsData();
+            loadScrapeIndex();
+        } else {
+            showToast('スクレイピングに失敗しました: ' + data.message, 'error');
+            taskStatus.className = 'alert alert-danger';
+            taskStatus.innerHTML = `<i class="bi bi-exclamation-triangle"></i> ${data.message}`;
+            loadScrapeIndex();
+        }
+    })
+    .catch(() => {
+        showToast('スクレイピング中にエラーが発生しました', 'error');
+        taskStatus.className = 'alert alert-danger';
+        taskStatus.innerHTML = '<i class="bi bi-exclamation-triangle"></i> 通信エラー';
+    })
+    .finally(() => {
+        if (button) { button.disabled = false; button.innerHTML = '<i class="bi bi-cloud-download"></i> スクレイプ'; }
+    });
+}
+
+function scrapeAllPages() {
+    const button = document.getElementById('scrape-all-btn');
+    const taskStatus = document.getElementById('task-status');
+    button.disabled = true;
+    button.innerHTML = '<span class="spinner-border spinner-border-sm"></span> スクレイピング中...';
+    taskStatus.className = 'alert alert-info';
+    taskStatus.innerHTML = '<span class="spinner-border spinner-border-sm"></span> 準備中...';
+
+    const evtSource = new EventSource('/my_univ_news/api/scrape-all/progress');
+    evtSource.onmessage = function(e) {
+        const data = JSON.parse(e.data);
+        if (data.type === 'start') {
+            taskStatus.innerHTML = `<span class="spinner-border spinner-border-sm"></span> スクレイプ開始（全${data.total}ページ）`;
+        } else if (data.type === 'progress') {
+            taskStatus.innerHTML = `<span class="spinner-border spinner-border-sm"></span> ${data.year}年${data.month}月 ページ${data.page}（${data.current}/${data.total}）`;
+        } else if (data.type === 'done') {
+            loadScrapeIndex();
+        } else if (data.type === 'complete') {
+            evtSource.close();
+            taskStatus.className = 'alert alert-success';
+            taskStatus.innerHTML = `<i class="bi bi-check-circle"></i> 完了: ${data.total}ページ（新規: ${data.inserted}件, 更新: ${data.updated}件）`;
+            showToast('スクレイピング完了', 'success');
+            if (newsHasSearched) loadNewsData();
+            loadScrapeIndex();
+            button.disabled = false;
+            button.innerHTML = '<i class="bi bi-cloud-download"></i> 全ての保留ページをスクレイプ';
+        } else if (data.type === 'error') {
+            evtSource.close();
+            taskStatus.className = 'alert alert-danger';
+            taskStatus.innerHTML = `<i class="bi bi-exclamation-triangle"></i> エラー: ${data.message}`;
+            button.disabled = false;
+            button.innerHTML = '<i class="bi bi-cloud-download"></i> 全ての保留ページをスクレイプ';
+        }
+    };
+    evtSource.onerror = function() {
+        evtSource.close();
+        taskStatus.className = 'alert alert-danger';
+        taskStatus.innerHTML = '<i class="bi bi-exclamation-triangle"></i> 接続が切断されました';
+        button.disabled = false;
+        button.innerHTML = '<i class="bi bi-cloud-download"></i> 全ての保留ページをスクレイプ';
+    };
+}
+
+function openEditIndexModal(year, month, page, url, status) {
+    document.getElementById('edit-index-year').value   = year;
+    document.getElementById('edit-index-month').value  = month;
+    document.getElementById('edit-index-page').value   = page;
+    document.getElementById('edit-index-url').value    = url;
+    document.getElementById('edit-index-status').value = status;
+    new bootstrap.Modal(document.getElementById('edit-index-modal')).show();
+}
+
+function saveIndexEntry() {
+    const year   = document.getElementById('edit-index-year').value;
+    const month  = document.getElementById('edit-index-month').value;
+    const page   = document.getElementById('edit-index-page').value;
+    const url    = document.getElementById('edit-index-url').value;
+    const status = document.getElementById('edit-index-status').value;
+    fetch('/my_univ_news/api/scrape-index', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ year, month, page, url, status })
+    })
+    .then(r => r.json())
+    .then(data => {
+        if (data.status === 'success') {
+            showToast(data.message, 'success');
+            bootstrap.Modal.getInstance(document.getElementById('edit-index-modal')).hide();
+            loadScrapeIndex();
+        } else {
+            showToast('インデックスの更新に失敗しました: ' + data.message, 'error');
+        }
+    });
+}
+
+function showConfirmModal(message, callback) {
+    const modal = new bootstrap.Modal(document.getElementById('confirm-modal'));
+    document.getElementById('confirm-modal-message').textContent = message;
+    const okBtn = document.getElementById('confirm-modal-ok');
+    const newBtn = okBtn.cloneNode(true);
+    okBtn.parentNode.replaceChild(newBtn, okBtn);
+    newBtn.addEventListener('click', function() { modal.hide(); callback(); });
+    modal.show();
+}
+
+function addIndexEntry() {
+    const year  = document.getElementById('add-index-year').value;
+    const month = document.getElementById('add-index-month').value;
+    const page  = document.getElementById('add-index-page').value;
+    const url   = document.getElementById('add-index-url').value;
+    const note  = document.getElementById('add-index-note').value;
+    if (!year || !month || !page || !url) {
+        showToast('すべての必須フィールドを入力してください', 'error'); return;
+    }
+    fetch('/my_univ_news/api/scrape-index', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ year: parseInt(year), month: parseInt(month),
+                               page: parseInt(page), url, status: 'pending', note })
+    })
+    .then(r => r.json())
+    .then(data => {
+        if (data.status === 'success') {
+            showToast(data.message, 'success');
+            document.getElementById('add-index-form').reset();
+            loadScrapeIndex();
+        } else {
+            showToast('インデックスの追加に失敗しました: ' + data.message, 'error');
+        }
+    });
+}
+
+function searchIndexEntries() {
+    const year   = document.getElementById('delete-index-year').value;
+    const month  = document.getElementById('delete-index-month').value;
+    const status = document.getElementById('delete-index-status').value;
+    fetch(`/my_univ_news/api/scrape-index/search?year=${year}&month=${month}&status=${status}`)
+        .then(r => r.json())
+        .then(data => {
+            if (data.status !== 'success') { showToast('検索に失敗しました', 'error'); return; }
+            const tbody = document.getElementById('delete-index-table-body');
+            tbody.innerHTML = '';
+            if (data.data.entries.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="6" class="text-center">条件に一致するエントリがありません</td></tr>';
+                document.getElementById('delete-index-submit').disabled = true;
+                return;
+            }
+            data.data.entries.forEach(entry => {
+                const row = document.createElement('tr');
+                row.innerHTML = `
+                    <td><input type="checkbox" class="entry-select"
+                        data-year="${entry.year}" data-month="${entry.month}" data-page="${entry.page}"></td>
+                    <td>${entry.year}</td><td>${entry.month}</td><td>${entry.page}</td>
+                    <td><span class="badge status-badge-${entry.status}">${getStatusLabel(entry.status)}</span></td>
+                    <td><a href="${entry.url}" target="_blank">${entry.url}</a></td>`;
+                tbody.appendChild(row);
+            });
+            document.querySelectorAll('.entry-select').forEach(cb =>
+                cb.addEventListener('change', updateDeleteButtonState));
+            updateDeleteButtonState();
+        });
+}
+
+function toggleAllEntrySelection(checked) {
+    document.querySelectorAll('.entry-select').forEach(cb => cb.checked = checked);
+    updateDeleteButtonState();
+}
+function updateDeleteButtonState() {
+    const any = Array.from(document.querySelectorAll('.entry-select')).some(cb => cb.checked);
+    document.getElementById('delete-index-submit').disabled = !any;
+}
+function deleteSelectedEntries() {
+    const entries = [];
+    document.querySelectorAll('.entry-select:checked').forEach(cb => {
+        entries.push({ year: parseInt(cb.dataset.year), month: parseInt(cb.dataset.month),
+                       page: parseInt(cb.dataset.page) });
+    });
+    if (!entries.length) { showToast('削除するエントリを選択してください', 'warning'); return; }
+    showConfirmModal(`選択した ${entries.length} 件のエントリを削除しますか？`, function() {
+        fetch('/my_univ_news/api/scrape-index/delete', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ entries })
+        })
+        .then(r => r.json())
+        .then(data => {
+            if (data.status === 'success') {
+                showToast(data.message, 'success');
+                searchIndexEntries();
+                loadScrapeIndex();
+            } else {
+                showToast('削除に失敗しました: ' + data.message, 'error');
+            }
+        });
+    });
+}
+
+// HTML出力関係
+function showNewsHtml() {
+    document.getElementById('news-html-content').value = generateNewsTableHtml();
+    new bootstrap.Modal(document.getElementById('news-html-modal')).show();
+}
+function downloadNewsHtml() {
+    downloadHtmlFile(generateNewsTableHtml(), generateNewsHtmlFilename());
+}
+function downloadNewsHtmlFromModal() {
+    downloadHtmlFile(document.getElementById('news-html-content').value, generateNewsHtmlFilename());
+}
+function copyNewsHtml() {
+    const ta = document.getElementById('news-html-content');
+    ta.select(); ta.setSelectionRange(0, 99999);
+    navigator.clipboard.writeText(ta.value)
+        .then(() => showToast('HTMLをクリップボードにコピーしました', 'success'))
+        .catch(() => { try { document.execCommand('copy'); showToast('コピーしました', 'success'); }
+                       catch(e) { showToast('コピーに失敗しました', 'error'); } });
+}
+function generateNewsTableHtml() {
+    const table = document.getElementById('news-table');
+    const categoryFilter = document.getElementById('category-filter').value;
+    const importantFilter = document.getElementById('important-filter').checked;
+    const newsCount = document.getElementById('news-count').textContent;
+    let filterInfo = categoryFilter
+        ? document.getElementById('category-filter').selectedOptions[0].textContent : '';
+    if (importantFilter) filterInfo += (filterInfo ? ', ' : '') + '重要のみ';
+    if (!filterInfo) filterInfo = 'すべて';
+    const now = new Date().toLocaleString('ja-JP');
+    return `<!DOCTYPE html>
+<html lang="ja"><head><meta charset="UTF-8">
+<title>福知山公立大学 ニュース一覧 - ${now}</title>
+<style>
+body{font-family:'Segoe UI',sans-serif;margin:20px;background:#f8f9fa}
+.container{max-width:1200px;margin:0 auto;background:#fff;padding:20px;border-radius:8px;box-shadow:0 2px 4px rgba(0,0,0,.1)}
+h1{color:#007bff;border-bottom:2px solid #007bff;padding-bottom:10px}
+.meta{color:#6c757d;font-size:.9em}.filter-info{background:#e9ecef;padding:8px 12px;border-radius:4px;margin-bottom:15px;font-size:.9em}
+.count{text-align:right;font-weight:bold;color:#495057;margin-bottom:10px}
+table{width:100%;border-collapse:collapse}th,td{border:1px solid #dee2e6;padding:12px 8px;text-align:left;vertical-align:top}
+th{background:#007bff;color:#fff}tr:nth-child(even){background:#f8f9fa}tr:hover{background:#e9ecef}
+.important-row{background:#fff3cd!important}.a{color:#007bff;text-decoration:none}
+.category-tag{display:inline-block;padding:.25em .6em;margin:.125em;font-size:.75em;font-weight:700;border-radius:.25rem}
+.category-important{color:#721c24;background:#f8d7da}.category-notice{color:#055160;background:#cff4fc}
+.category-report{color:#664d03;background:#fff3cd}.category-bid{color:#842029;background:#f8d7da}
+.category-recruit{color:#0f5132;background:#d1e7dd}.category-admission{color:#3d2653;background:#e2d9f3}
+.category-unknown{color:#495057;background:#e9ecef}
+</style></head><body><div class="container">
+<h1>福知山公立大学 ニュース一覧</h1>
+<p class="meta">出力日時: ${now}</p>
+<div class="filter-info"><strong>表示条件:</strong> ${filterInfo}</div>
+<div class="count">${newsCount} 件表示中</div>
+${table.outerHTML}
+<p style="margin-top:20px;border-top:1px solid #dee2e6;padding-top:10px;color:#6c757d;font-size:.8em;text-align:center">
+福知山公立大学 ニュース管理ダッシュボードより出力</p>
+</div></body></html>`;
+}
+function downloadHtmlFile(content, filename) {
+    const blob = new Blob([content], { type: 'text/html; charset=utf-8' });
+    const url  = window.URL.createObjectURL(blob);
+    const a    = document.createElement('a');
+    a.href = url; a.download = filename;
+    document.body.appendChild(a); a.click();
+    document.body.removeChild(a);
+    window.URL.revokeObjectURL(url);
+    showToast(`${filename} をダウンロードしました`, 'success');
+}
+function generateNewsHtmlFilename() {
+    const now = new Date();
+    const pad = n => String(n).padStart(2, '0');
+    const ts = `${now.getFullYear()}${pad(now.getMonth()+1)}${pad(now.getDate())}_`
+             + `${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
+    const cat = document.getElementById('category-filter').value;
+    const imp = document.getElementById('important-filter').checked;
+    return `fukuchiyama_news_${ts}${cat?'_'+cat:''}${imp?'_important':''}.html`;
+}
+
+function initRangeSelectors() {
+    const now = new Date();
+    const cy = now.getFullYear(), cm = now.getMonth() + 1;
+    ['range-start-year', 'range-end-year'].forEach(id => {
+        const sel = document.getElementById(id); if (!sel) return;
+        sel.innerHTML = '';
+        for (let y = cy; y >= 2016; y--) {
+            const opt = document.createElement('option');
+            opt.value = y; opt.textContent = y + '年'; sel.appendChild(opt);
+        }
+    });
+    const sy = cm === 1 ? cy - 1 : cy, sm = cm === 1 ? 12 : cm - 1;
+    const rsy = document.getElementById('range-start-year');   if (rsy) rsy.value = sy;
+    const rsm = document.getElementById('range-start-month');  if (rsm) rsm.value = sm;
+    const rey = document.getElementById('range-end-year');     if (rey) rey.value = cy;
+    const rem = document.getElementById('range-end-month');    if (rem) rem.value = cm;
+}
+
+function generateScrapeIndexByPeriod() {
+    const sy = parseInt(document.getElementById('range-start-year').value);
+    const sm = parseInt(document.getElementById('range-start-month').value);
+    const ey = parseInt(document.getElementById('range-end-year').value);
+    const em = parseInt(document.getElementById('range-end-month').value);
+    if (sy > ey || (sy === ey && sm > em)) { showToast('開始年月が終了年月より後です', 'error'); return; }
+    const btn = document.getElementById('do-generate-index-btn');
+    const taskStatus = document.getElementById('task-status');
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> 生成中...';
+    taskStatus.className = 'alert alert-info';
+    taskStatus.innerHTML = `<span class="spinner-border spinner-border-sm"></span> ${sy}年${sm}月〜${ey}年${em}月 のインデックスを生成中...`;
+    fetch('/my_univ_news/api/generate-index', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ start_year: sy, start_month: sm, end_year: ey, end_month: em })
+    })
+    .then(r => r.json())
+    .then(data => {
+        if (data.status === 'success') {
+            const added = data.result?.data?.added ?? 0;
+            taskStatus.className = 'alert alert-success';
+            taskStatus.innerHTML = `<i class="bi bi-check-circle"></i> インデックス生成完了（新規追加: ${added}件）`;
+            showToast(data.message, 'success');
+            loadScrapeIndex();
+        } else {
+            taskStatus.className = 'alert alert-danger';
+            taskStatus.innerHTML = `<i class="bi bi-exclamation-triangle"></i> エラー: ${data.message}`;
+            showToast('インデックス生成に失敗しました', 'error');
+        }
+    })
+    .catch(() => { taskStatus.className = 'alert alert-danger'; taskStatus.innerHTML = '<i class="bi bi-exclamation-triangle"></i> 通信エラー'; })
+    .finally(() => { btn.disabled = false; btn.innerHTML = '<i class="bi bi-cloud-download"></i> この期間でインデックス生成'; });
+}
+
+function initMigrateRangeSelectors() {
+    const now = new Date();
+    const cy = now.getFullYear(), cm = now.getMonth() + 1;
+    ['migrate-start-year', 'migrate-end-year'].forEach(id => {
+        const sel = document.getElementById(id); if (!sel) return;
+        sel.innerHTML = '';
+        for (let y = cy; y >= 2016; y--) {
+            const opt = document.createElement('option');
+            opt.value = y; opt.textContent = y + '年'; sel.appendChild(opt);
+        }
+    });
+    const sy = cm === 1 ? cy - 1 : cy, sm = cm === 1 ? 12 : cm - 1;
+    const msy = document.getElementById('migrate-start-year');   if (msy) msy.value = sy;
+    const msm = document.getElementById('migrate-start-month');  if (msm) msm.value = sm;
+    const mey = document.getElementById('migrate-end-year');     if (mey) mey.value = cy;
+    const mem = document.getElementById('migrate-end-month');    if (mem) mem.value = cm;
+}
+
+function doMigrateLocal() {
+    const sy = parseInt(document.getElementById('migrate-start-year').value);
+    const sm = parseInt(document.getElementById('migrate-start-month').value);
+    const ey = parseInt(document.getElementById('migrate-end-year').value);
+    const em = parseInt(document.getElementById('migrate-end-month').value);
+    if (sy > ey || (sy === ey && sm > em)) { showToast('開始年月が終了年月より後です', 'error'); return; }
+    if (!confirm(`${sy}年${sm}月〜${ey}年${em}月の記事をローカルに取得します。よろしいですか？`)) return;
+    const btn = document.getElementById('do-migrate-local-btn');
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> マイグレート中...';
+    showProgressModal('ローカルマイグレーション');
+    progressLog = [];
+    addProgressLog('マイグレーション開始...', 'info');
+    const url = `/my_univ_news/api/migrate-to-local/progress?start_year=${sy}&start_month=${sm}&end_year=${ey}&end_month=${em}`;
+    const evtSource = new EventSource(url);
+    evtSource.onmessage = function(e) {
+        const data = JSON.parse(e.data);
+        if (data.type === 'start') { addProgressLog(`対象: ${data.total} 件`, 'info'); }
+        else if (data.type === 'progress') { updateProgressBar(data.percent); addProgressLog(data.message, data.level || 'info'); }
+        else if (data.type === 'complete') {
+            updateProgressBar(100);
+            addProgressLog(`完了: 成功 ${data.success} 件 / スキップ ${data.skipped} 件 / エラー ${data.error} 件`, 'success');
+            evtSource.close(); btn.disabled = false;
+            btn.innerHTML = '<i class="bi bi-cloud-arrow-down"></i> この期間でマイグレート';
+            showToast('マイグレーション完了', 'success');
+        } else if (data.type === 'error') {
+            addProgressLog('エラー: ' + data.message, 'error');
+            evtSource.close(); btn.disabled = false;
+            btn.innerHTML = '<i class="bi bi-cloud-arrow-down"></i> この期間でマイグレート';
+        }
+    };
+    evtSource.onerror = function() {
+        addProgressLog('接続が切断されました', 'error');
+        evtSource.close(); btn.disabled = false;
+        btn.innerHTML = '<i class="bi bi-cloud-arrow-down"></i> この期間でマイグレート';
+    };
+}
+
+// ============================================================
+// T_12_01_大学お知らせページ へのエクスポート
+// ============================================================
+function exportToT1201() {
+    const btn = document.getElementById('export-t1201-btn');
+    const taskStatus = document.getElementById('task-status');
+
+    if (!confirm('ローカル保存済み記事を T_12_01_大学お知らせページ へエクスポートします。\n重複はスキップされます。よろしいですか？')) return;
+
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> エクスポート中...';
+
+    // スクレイピング管理タブが非表示の場合も taskStatus が存在すれば更新
+    if (taskStatus) {
+        taskStatus.className = 'alert alert-info';
+        taskStatus.innerHTML = '<span class="spinner-border spinner-border-sm"></span> T_12_01 エクスポート準備中...';
+    }
+
+    const evtSource = new EventSource('/my_univ_news/api/export-to-t1201/progress');
+
+    evtSource.onmessage = function(e) {
+        const data = JSON.parse(e.data);
+
+        if (data.type === 'start') {
+            if (taskStatus) taskStatus.innerHTML =
+                `<span class="spinner-border spinner-border-sm"></span> エクスポート開始（対象: ${data.total} 件）`;
+
+        } else if (data.type === 'progress') {
+            if (taskStatus) taskStatus.innerHTML =
+                `<span class="spinner-border spinner-border-sm"></span>`
+                + ` [${data.current}/${data.total}] ${data.message}`;
+
+        } else if (data.type === 'complete') {
+            evtSource.close();
+            btn.disabled = false;
+            btn.innerHTML = '<i class="bi bi-database-up"></i> T_12_01へエクスポート';
+            if (taskStatus) {
+                taskStatus.className = 'alert alert-success';
+                taskStatus.innerHTML =
+                    `<i class="bi bi-check-circle"></i> T_12_01 エクスポート完了`
+                    + ` ／ 挿入: ${data.inserted} 件`
+                    + ` ／ スキップ（重複）: ${data.skipped} 件`
+                    + ` ／ エラー: ${data.error} 件`;
+            }
+            showToast(
+                `T_12_01 エクスポート完了（挿入: ${data.inserted}, スキップ: ${data.skipped}）`,
+                data.error > 0 ? 'warning' : 'success'
+            );
+
+        } else if (data.type === 'error') {
+            evtSource.close();
+            btn.disabled = false;
+            btn.innerHTML = '<i class="bi bi-database-up"></i> T_12_01へエクスポート';
+            if (taskStatus) {
+                taskStatus.className = 'alert alert-danger';
+                taskStatus.innerHTML = `<i class="bi bi-exclamation-triangle"></i> エラー: ${data.message}`;
+            }
+            showToast('T_12_01 エクスポートに失敗しました: ' + data.message, 'error');
+        }
+    };
+
+    evtSource.onerror = function() {
+        evtSource.close();
+        btn.disabled = false;
+        btn.innerHTML = '<i class="bi bi-database-up"></i> T_12_01へエクスポート';
+        if (taskStatus) {
+            taskStatus.className = 'alert alert-danger';
+            taskStatus.innerHTML = '<i class="bi bi-exclamation-triangle"></i> 接続が切断されました';
+        }
+    };
+}
+</script>
+{% endblock %}

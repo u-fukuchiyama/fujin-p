@@ -1,0 +1,483 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}福知山公立大学 ニュース一覧{% endblock %}</title>
+
+    <!-- Bootstrap CSS -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+
+    <!-- Bootstrap Icons -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" rel="stylesheet">
+
+    <!-- Custom CSS -->
+    <style>
+        body {
+            font-family: 'Hiragino Sans', 'Meiryo', sans-serif;
+            line-height: 1.6;
+            padding-top: 20px;
+            background-color: #f8f9fa;
+        }
+
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+
+        .card {
+            margin-bottom: 20px;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.1);
+        }
+
+        .page-header {
+            color: #2c3e50;
+            border-bottom: 2px solid #3498db;
+            padding-bottom: 10px;
+            margin-bottom: 20px;
+        }
+
+        .category-tag {
+            display: inline-block;
+            padding: 2px 6px;
+            margin: 2px;
+            border-radius: 3px;
+            font-size: 0.8em;
+        }
+
+        .category-important {
+            background-color: #ffcccc;
+        }
+
+        .category-notice {
+            background-color: #e6f7ff;
+        }
+
+        .category-report {
+            background-color: #e6ffe6;
+        }
+
+        .category-bid {
+            background-color: #fff2e6;
+        }
+
+        .category-recruit {
+            background-color: #f0e6ff;
+        }
+
+        .category-admission {
+            background-color: #ffe6f9;
+        }
+
+        .important-row {
+            background-color: #fff0f0 !important;
+        }
+
+        .status-badge-pending {
+            background-color: #ffc107;
+        }
+
+        .status-badge-in_progress {
+            background-color: #17a2b8;
+        }
+
+        .status-badge-scraped {
+            background-color: #28a745;
+        }
+
+        .status-badge-error {
+            background-color: #dc3545;
+        }
+
+        .status-badge-not_found {
+            background-color: #6c757d;
+        }
+
+        .status-badge-manual {
+            background-color: #6f42c1;
+        }
+
+        .table-responsive {
+            max-height: 600px;
+            overflow-y: auto;
+        }
+
+        .spinner-border {
+            width: 1rem;
+            height: 1rem;
+            margin-right: 0.5rem;
+        }
+
+        /* Toast styling */
+        .toast-container {
+            position: fixed;
+            top: 20px;
+            right: 20px;
+            z-index: 1055;
+        }
+
+        /* Tab content styles */
+        .tab-content {
+            padding: 20px 0;
+        }
+        .btn-return{
+          display:inline-flex;
+          align-items:center;
+          gap:6px;
+          background:#ef4444;
+          color:#fff;
+          font-weight:800;
+          text-decoration:none;
+          padding:6px 14px;
+          border-radius:20px;
+          box-shadow:0 1px 4px rgba(0,0,0,.2);
+          white-space:nowrap;
+        }
+        .btn-return:hover{
+          background:#dc2626;
+          color:#fff;
+        }
+    </style>
+
+    {% block extra_head %}{% endblock %}
+</head>
+<body>
+    <div class="container">
+        {% block content %}{% endblock %}
+    </div>
+
+    <!-- Toast container for notifications -->
+    <div class="toast-container"></div>
+
+    <!-- インデックスエントリ追加・削除モーダル -->
+    <div class="modal fade" id="manage-index-modal" tabindex="-1" aria-labelledby="manage-index-modal-label" aria-hidden="true">
+        <div class="modal-dialog modal-lg">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="manage-index-modal-label">インデックス管理</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <ul class="nav nav-tabs" id="indexManageTabs" role="tablist">
+                        <li class="nav-item" role="presentation">
+                            <button class="nav-link active" id="add-index-tab" data-bs-toggle="tab" data-bs-target="#add-index-content" type="button" role="tab" aria-controls="add-index-content" aria-selected="true">
+                                エントリ追加
+                            </button>
+                        </li>
+                        <li class="nav-item" role="presentation">
+                            <button class="nav-link" id="delete-index-tab" data-bs-toggle="tab" data-bs-target="#delete-index-content" type="button" role="tab" aria-controls="delete-index-content" aria-selected="false">
+                                エントリ削除
+                            </button>
+                        </li>
+                    </ul>
+
+                    <div class="tab-content mt-3" id="indexManageTabContent">
+                        <!-- エントリ追加タブ -->
+                        <div class="tab-pane fade show active" id="add-index-content" role="tabpanel" aria-labelledby="add-index-tab">
+                            <form id="add-index-form">
+                                <div class="row mb-3">
+                                    <div class="col-md-4">
+                                        <label for="add-index-year" class="form-label">年</label>
+                                        <input type="number" class="form-control" id="add-index-year" min="2016" max="2030" required>
+                                    </div>
+                                    <div class="col-md-4">
+                                        <label for="add-index-month" class="form-label">月</label>
+                                        <select class="form-select" id="add-index-month" required>
+                                            <option value="" disabled selected>選択してください</option>
+                                            <option value="1">1月</option>
+                                            <option value="2">2月</option>
+                                            <option value="3">3月</option>
+                                            <option value="4">4月</option>
+                                            <option value="5">5月</option>
+                                            <option value="6">6月</option>
+                                            <option value="7">7月</option>
+                                            <option value="8">8月</option>
+                                            <option value="9">9月</option>
+                                            <option value="10">10月</option>
+                                            <option value="11">11月</option>
+                                            <option value="12">12月</option>
+                                        </select>
+                                    </div>
+                                    <div class="col-md-4">
+                                        <label for="add-index-page" class="form-label">ページ番号</label>
+                                        <input type="number" class="form-control" id="add-index-page" min="1" max="100" required>
+                                    </div>
+                                </div>
+
+                                <div class="mb-3">
+                                    <label for="add-index-url" class="form-label">URL</label>
+                                    <input type="url" class="form-control" id="add-index-url" placeholder="https://www.fukuchiyama.ac.jp/news/date/YYYY/MM/page/N/" required>
+                                    <div class="form-text">例: https://www.fukuchiyama.ac.jp/news/date/2025/04/page/6/</div>
+                                </div>
+
+                                <div class="mb-3">
+                                    <label for="add-index-note" class="form-label">メモ</label>
+                                    <textarea class="form-control" id="add-index-note" rows="2" placeholder="特殊なページに関するメモ"></textarea>
+                                </div>
+
+                                <div class="d-grid">
+                                    <button type="button" class="btn btn-success" id="add-index-submit">インデックスに追加</button>
+                                </div>
+                            </form>
+                        </div>
+
+                        <!-- エントリ削除タブ -->
+                        <div class="tab-pane fade" id="delete-index-content" role="tabpanel" aria-labelledby="delete-index-tab">
+                            <div class="mb-3">
+                                <label class="form-label">削除するエントリを検索</label>
+                                <div class="row">
+                                    <div class="col-md-4">
+                                        <select class="form-select" id="delete-index-year">
+                                            <option value="">年を選択</option>
+                                        </select>
+                                    </div>
+                                    <div class="col-md-4">
+                                        <select class="form-select" id="delete-index-month">
+                                            <option value="">月を選択</option>
+                                            <option value="1">1月</option>
+                                            <option value="2">2月</option>
+                                            <option value="3">3月</option>
+                                            <option value="4">4月</option>
+                                            <option value="5">5月</option>
+                                            <option value="6">6月</option>
+                                            <option value="7">7月</option>
+                                            <option value="8">8月</option>
+                                            <option value="9">9月</option>
+                                            <option value="10">10月</option>
+                                            <option value="11">11月</option>
+                                            <option value="12">12月</option>
+                                        </select>
+                                    </div>
+                                    <div class="col-md-4">
+                                        <select class="form-select" id="delete-index-status">
+                                            <option value="">状態を選択</option>
+                                            <option value="pending">保留中</option>
+                                            <option value="in_progress">進行中</option>
+                                            <option value="scraped">完了</option>
+                                            <option value="error">エラー</option>
+                                            <option value="not_found">見つからない</option>
+                                            <option value="manual">手動</option>
+                                        </select>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="table-responsive">
+                                <table class="table table-sm table-hover" id="delete-index-table">
+                                    <thead>
+                                        <tr>
+                                            <th><input type="checkbox" id="delete-select-all"></th>
+                                            <th>年</th>
+                                            <th>月</th>
+                                            <th>ページ</th>
+                                            <th>状態</th>
+                                            <th>URL</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="delete-index-table-body">
+                                        <tr>
+                                            <td colspan="6" class="text-center">インデックスを検索してください</td>
+                                        </tr>
+                                    </tbody>
+                                </table>
+                            </div>
+
+                            <div class="mt-3 d-flex justify-content-between">
+                                <button type="button" class="btn btn-primary" id="delete-index-search">
+                                    <i class="bi bi-search"></i> 検索
+                                </button>
+                                <button type="button" class="btn btn-danger" id="delete-index-submit" disabled>
+                                    <i class="bi bi-trash"></i> 選択したエントリを削除
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">閉じる</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Bootstrap JS Bundle with Popper -->
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+
+    <!-- jQuery -->
+    <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
+
+    <!-- Common JavaScript -->
+    <script>
+        // Helper function to show a toast notification
+        function showToast(message, type = 'success') {
+            const toastContainer = document.querySelector('.toast-container');
+            const toastId = 'toast-' + Date.now();
+            const bgClass = type === 'success'
+                ? 'bg-success'
+                : type === 'error'
+                ? 'bg-danger'
+                : type === 'warning'
+                ? 'bg-warning'
+                : 'bg-info';
+
+            const toastHtml = `
+                <div id="${toastId}" class="toast align-items-center ${bgClass} text-white border-0" role="alert" aria-live="assertive" aria-atomic="true">
+                    <div class="d-flex">
+                        <div class="toast-body">
+                            ${message}
+                        </div>
+                        <button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast" aria-label="Close"></button>
+                    </div>
+                </div>
+            `;
+
+            toastContainer.insertAdjacentHTML('beforeend', toastHtml);
+
+            const toastElement = document.getElementById(toastId);
+            const toast = new bootstrap.Toast(toastElement, { autohide: true, delay: 5000 });
+            toast.show();
+
+            // Remove toast from DOM after it's hidden
+            toastElement.addEventListener('hidden.bs.toast', () => {
+                toastElement.remove();
+            });
+        }
+
+        // Format date for display
+        function formatDate(dateStr) {
+            try {
+                const date = new Date(dateStr);
+                return date.toLocaleString('ja-JP', {
+                    year: 'numeric',
+                    month: '2-digit',
+                    day: '2-digit',
+                    hour: '2-digit',
+                    minute: '2-digit',
+                    second: '2-digit'
+                });
+            } catch (e) {
+                return dateStr;
+            }
+        }
+
+        // プログレス表示機能
+        let progressLog = [];
+        const MAX_LOG_ENTRIES = 100;
+
+        // プログレスログを表示するモーダルを初期化
+        function initProgressDisplay() {
+            // プログレスログ表示用のモーダルをHTMLに追加
+            const modalHtml = `
+            <div class="modal fade" id="progress-modal" tabindex="-1" aria-labelledby="progress-modal-label" aria-hidden="true">
+                <div class="modal-dialog modal-lg">
+                    <div class="modal-content">
+                        <div class="modal-header">
+                            <h5 class="modal-title" id="progress-modal-label">処理進行状況</h5>
+                            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                        </div>
+                        <div class="modal-body">
+                            <div id="progress-bar-container" class="mb-3">
+                                <div class="progress">
+                                    <div id="progress-bar" class="progress-bar progress-bar-striped progress-bar-animated"
+                                         role="progressbar" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100" style="width: 0%">0%</div>
+                                </div>
+                            </div>
+                            <div id="progress-log" style="height: 300px; overflow-y: auto; border: 1px solid #dee2e6; padding: 10px; font-family: monospace; font-size: 0.9em;"></div>
+                        </div>
+                        <div class="modal-footer">
+                            <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">閉じる</button>
+                        </div>
+                    </div>
+                </div>
+            </div>`;
+
+            // モーダルをボディに追加
+            document.body.insertAdjacentHTML('beforeend', modalHtml);
+        }
+
+        // プログレスログにメッセージを追加
+        // プログレスログにメッセージを追加
+        function addProgressLog(message, type = 'info') {
+            console.log(`プログレスログ [${type}]: ${message}`); // デバッグ用
+
+            // メッセージをログに追加
+            const timestamp = new Date().toLocaleTimeString('ja-JP');
+            const logEntry = {
+                timestamp,
+                message,
+                type // 'info', 'success', 'warning', 'error'
+            };
+
+            progressLog.push(logEntry);
+
+            // 最大数を超えたら古いものを削除
+            if (progressLog.length > MAX_LOG_ENTRIES) {
+                progressLog.shift();
+            }
+
+            // ログ表示を更新（非同期で）
+            setTimeout(updateProgressLogDisplay, 0);
+
+            return logEntry;
+        }
+
+        // プログレスログの表示を更新
+        function updateProgressLogDisplay() {
+            const logContainer = document.getElementById('progress-log');
+            if (!logContainer) {
+                console.error("progress-log要素が見つかりません");
+                return;
+            }
+
+            // ログを表示
+            let html = '';
+            progressLog.forEach(entry => {
+                const typeClass = entry.type === 'success' ? 'text-success' :
+                                entry.type === 'warning' ? 'text-warning' :
+                                entry.type === 'error' ? 'text-danger' : 'text-info';
+
+                html += `<div class="${typeClass}"><small>${entry.timestamp}</small> ${entry.message}</div>`;
+            });
+
+            logContainer.innerHTML = html;
+
+            // 自動スクロール
+            logContainer.scrollTop = logContainer.scrollHeight;
+        }
+
+
+        // プログレスバーの更新
+        function updateProgressBar(percent) {
+            const progressBar = document.getElementById('progress-bar');
+            if (!progressBar) return;
+
+            const value = Math.min(Math.max(percent, 0), 100);
+            progressBar.style.width = `${value}%`;
+            progressBar.setAttribute('aria-valuenow', value);
+            progressBar.textContent = `${Math.round(value)}%`;
+        }
+
+        // プログレスモーダルを表示
+        function showProgressModal(title = '処理進行状況') {
+            // モーダルタイトルを設定
+            const modalLabel = document.getElementById('progress-modal-label');
+            if (modalLabel) {
+                modalLabel.textContent = title;
+            }
+
+            // プログレスバーをリセット
+            updateProgressBar(0);
+
+            // モーダルを表示
+            const modal = new bootstrap.Modal(document.getElementById('progress-modal'));
+            modal.show();
+        }
+
+        // インデックス生成関数 - プログレス表示機能付き
+        // generateScrapeIndex() はダッシュボード側で定義（期間指定版）
+
+    </script>
+
+    {% block scripts %}{% endblock %}
+</body>
+</html>

@@ -1,0 +1,96 @@
+{% extends "my_univ_news_base.html" %}
+
+{% block title %}{{ title }} | 福知山公立大学 ローカルアーカイブ{% endblock %}
+
+{% block content %}
+<div class="row mb-3">
+    <div class="col-12">
+        <nav aria-label="breadcrumb">
+            <ol class="breadcrumb">
+                <li class="breadcrumb-item"><a href="/my_univ_news/local_dashboard">ローカルダッシュボード</a></li>
+                <li class="breadcrumb-item active" aria-current="page">記事詳細</li>
+            </ol>
+        </nav>
+    </div>
+</div>
+
+<div class="row justify-content-center">
+    <div class="col-lg-9">
+        <div class="card shadow-sm">
+            <div class="card-header bg-primary text-white">
+                <h5 class="mb-0">
+                    <i class="bi bi-newspaper"></i> ローカルアーカイブ記事
+                </h5>
+            </div>
+            <div class="card-body">
+
+                <!-- 記事ヘッダー -->
+                <div class="mb-4 pb-3 border-bottom">
+                    <h2 class="h4 fw-bold">{{ title }}</h2>
+                    <div class="text-muted mt-2">
+                        <i class="bi bi-calendar3"></i> {{ date }}
+                        <span class="ms-3">
+                            <i class="bi bi-link-45deg"></i>
+                            <a href="{{ original_url }}" target="_blank" class="text-muted small">
+                                元記事を開く（外部サイト）
+                            </a>
+                        </span>
+                    </div>
+                </div>
+
+                <!-- 記事本文 -->
+                <div class="article-body">
+                    {{ entry_html | safe }}
+                </div>
+
+            </div>
+            <div class="card-footer text-muted small d-flex justify-content-between align-items-center">
+                <span>
+                    <i class="bi bi-archive"></i> 福知山公立大学 ニュースローカルアーカイブ
+                </span>
+                <a href="/my_univ_news/local_dashboard" class="btn btn-sm btn-outline-secondary">
+                    <i class="bi bi-arrow-left"></i> 一覧に戻る
+                </a>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<style>
+    .article-body {
+        line-height: 1.8;
+        font-size: 1.0rem;
+    }
+    .article-body img {
+        max-width: 100%;
+        height: auto;
+        display: block;
+        margin: 1rem auto;
+    }
+    .article-body p {
+        margin-bottom: 1rem;
+    }
+    .article-body a {
+        color: #0d6efd;
+        text-decoration: none;
+    }
+    .article-body a:hover {
+        text-decoration: underline;
+    }
+    .article-body table {
+        width: 100%;
+        border-collapse: collapse;
+        margin-bottom: 1rem;
+    }
+    .article-body th,
+    .article-body td {
+        border: 1px solid #dee2e6;
+        padding: 0.5rem;
+    }
+    .article-body th {
+        background-color: #f8f9fa;
+    }
+</style>
+{% endblock %}
