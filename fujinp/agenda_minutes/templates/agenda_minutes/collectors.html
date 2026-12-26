@@ -1,0 +1,130 @@
+{#
+  This file is part of FUJIN-P.
+  SPDX-FileCopyrightText: 2026 Toyoaki Nishida
+  SPDX-License-Identifier: AGPL-3.0-or-later
+  Source: https://github.com/u-fukuchiyama/fujin-p
+#}
+{# コレクターたち（admin）：登録・実行・持ち込み．キターレ_管理運営のブリコルールたちと同じ仕組み #}
+{% extends 'agenda_minutes/_base.html' %}
+{% block title %}コレクターたち - ぎじー{% endblock %}
+{% block head %}
+<style>
+.bc { border: 1px solid #e5e7eb; border-radius: 8px; padding: 10px 14px; margin-bottom: 12px; }
+.bc .h { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.bc .h b { font-size: .98rem; color: #3b2f66; }
+.bc .meta { font-size: .8rem; color: #6b7280; margin-top: 4px; line-height: 1.6; }
+.bc .acts { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-top: 8px; }
+.bc.off { opacity: .6; }
+.bc pre { background: #f8fafc; border: 1px solid #eef0f3; border-radius: 4px; padding: 4px 8px; font-size: .78rem; white-space: pre-wrap; }
+.flow { background: #f8fafc; border: 1px solid #e5e7eb; border-radius: 8px; padding: 10px 16px; margin-bottom: 14px; font-size: .84rem; line-height: 1.7; }
+.flow ol { padding-left: 1.4em; }
+.chans { max-height: 14rem; overflow: auto; border: 1px solid #e5e7eb; border-radius: 6px; padding: 6px 10px; background: #fff; }
+.chans label { display: flex; gap: 6px; align-items: center; font-size: .84rem; margin: 2px 0; }
+.chans input { width: auto; }
+</style>
+{% endblock %}
+{% block body %}
+{% macro fields(b) %}
+<div class="grid" style="grid-template-columns:2fr 110px 110px">
+  <div><label>名前</label><input type="text" name="name" value="{{ b.name if b else '' }}" required></div>
+  <div><label>優先順位数</label><input type="number" step="0.01" name="priority" value="{{ b.priority if b else '100.00' }}"></div>
+  <div><label>状態</label><select name="is_active"><option value="1" {{ 'selected' if not b or b.is_active }}>動かす</option><option value="0" {{ 'selected' if b and not b.is_active }}>止める</option></select></div>
+</div>
+<div style="margin-top:8px"><label>説明</label><input type="text" name="description" value="{{ b.description if b else '' }}"></div>
+<div style="margin-top:8px"><label>読むソース</label><input type="text" name="source_desc" value="{{ b.source_desc if b else '' }}" placeholder="例：議事録等ポータルサイトの PDF（Claude が読んで起こしたもの）"></div>
+<div style="margin-top:8px"><label>本質の比較で無視する行（正規表現を1行に1つ．例：^記録時刻 ／ ^- 取得日：）</label>
+  <textarea name="ignore_patterns" style="min-height:4.5rem;font-family:ui-monospace,Menlo,Consolas,monospace">{{ b.ignore_patterns if b else '' }}</textarea></div>
+{% endmacro %}
+
+<div class="bar">
+  <h2>コレクターたち</h2>
+  {% if missing_builtins %}
+  <form class="inline" method="post" action="{{ url_for('agenda_minutes.collectors_seed') }}">
+    <button class="btn light" type="submit">組み込みのコレクターを登録（{{ missing_builtins|length }}）</button></form>{% endif %}
+</div>
+<p class="lead">コレクターは，いろいろなソースから議事次第・議事録のソーステキストを読み，由来をつけた「ピン」にしてピンナップに積む係です．何度実行しても，本質が同じピンは確認時刻を進めるだけで，変わったものだけを新しい版にし，新しいものだけを足します．「全部を見た」実行で出てこなかったピンは「見当たらない」にします（消しません）．</p>
+
+<div class="flow">
+  <b>Claude との段取り</b>
+  <ol>
+    <li><b>集める</b>：委員会の Slack チャンネルに FujinBot を入れ，すらくみで保存してから，下の「すらくみのチャンネルをつなぐ」でコレクターにして実行します．ふぁいんだの議事録は組み込みのコレクターで読みます．Drive や旧ポータルの PDF など，アプリで読めないソースは，Claude が読んで <code>agenda_minutes_pins</code> 形式の JSON に起こし，持ち込みのコレクターに取り込みます．</li>
+    <li><b>書き出す</b>：<a href="{{ url_for('agenda_minutes.pinup', st='unlinked') }}">ピンナップ</a>で「まだ根拠になっていないもの」に絞って書き出します（委員会の一覧も付きます）．</li>
+    <li><b>振り分ける</b>：その JSON を Claude に渡し，ピンを総当たりで委員会と開催日に振り分けて，議事録台帳の JSON（<code>agenda_minutes_bands</code>．各回に本文と根拠のピンを書く）を作ってもらいます．</li>
+    <li><b>取り込む</b>：<a href="{{ url_for('agenda_minutes.band_settings') }}">委員会の設定・入出力</a>で取り込みます．冪等なので，2→4 を何度繰り返しても重複しません．あとは台帳で人が直します．</li>
+  </ol>
+</div>
+
+{% for b in items %}
+<div class="bc {{ 'off' if not b.is_active }}">
+  {% if edit_id == b.id %}
+  <form method="post" action="{{ url_for('agenda_minutes.collector_save') }}">
+    <input type="hidden" name="id" value="{{ b.id }}">{{ fields(b) }}
+    <div class="acts"><button class="btn sm" type="submit">保存</button>
+      <a class="btn sm back" href="{{ url_for('agenda_minutes.collectors') }}">やめる</a></div>
+  </form>
+  {% else %}
+  <div class="h">
+    <div><b>{{ b.name }}</b>　<span class="badge">{{ b.kind_label }}</span>{% if not b.is_active %} <span class="badge warn">止めている</span>{% endif %}
+      <span class="muted">　順 {{ b.priority }}　キー {{ b.ckey }}</span></div>
+    <div class="muted">ピン 現役 {{ b.n_active }}{% if b.n_missing %}・見当たらない {{ b.n_missing }}{% endif %}・根拠になっている {{ b.n_used }}</div>
+  </div>
+  <div class="meta">{{ b.description }}{% if b.source_desc %}<br>読むソース：{{ b.source_desc }}{% endif %}
+    <br>最後の実行：{% if b.last %}{{ b.last.at }}（{{ '実行' if b.last.mode == 'run' else '持ち込み' }}）{{ b.last.summary }}{% else %}まだありません{% endif %}</div>
+  {% if b.ignore_patterns %}<div class="meta">無視する行：</div><pre>{{ b.ignore_patterns }}</pre>{% endif %}
+  <div class="acts">
+    <a class="btn sm light" href="{{ url_for('agenda_minutes.pinup', c=b.id) }}">ピンを見る</a>
+    <a class="btn sm light" href="{{ url_for('agenda_minutes.collector_runs', cid=b.id) }}">実行記録</a>
+    {% if b.runnable and b.is_active %}
+    <form class="inline" method="post" action="{{ url_for('agenda_minutes.collector_run', cid=b.id) }}"
+          onsubmit="this.querySelector('button').disabled=true;this.querySelector('button').textContent='実行しています…'">
+      <button class="btn sm" type="submit">▶ 実行</button></form>{% endif %}
+    <form class="inline" method="post" action="{{ url_for('agenda_minutes.collector_import', cid=b.id) }}" enctype="multipart/form-data"
+          style="display:inline-flex;gap:4px;align-items:center" onsubmit="return confirm('この JSON のピンを「{{ b.name }}」として取り込みます．よろしいですか？');">
+      <input type="file" name="file" accept=".json,application/json" required style="width:auto;font-size:.76rem" aria-label="持ち込む JSON">
+      <button class="btn sm light" type="submit">持ち込む</button></form>
+    <a class="btn sm light" href="{{ url_for('agenda_minutes.collectors', edit=b.id) }}">直す</a>
+    <form class="inline" method="post" action="{{ url_for('agenda_minutes.collector_delete', cid=b.id) }}"
+          onsubmit="return confirm({{ ('コレクター「' ~ b.name ~ '」を，そのピン・版・実行記録・根拠の結びつけとともに削除します．元に戻せません．よろしいですか？')|tojson|forceescape }});">
+      <button class="btn sm danger" type="submit">削除</button></form>
+  </div>
+  {% endif %}
+</div>
+{% else %}
+<p class="muted" style="margin-bottom:12px">コレクターはまだいません．</p>
+{% endfor %}
+
+<h3>すらくみのチャンネルをつなぐ（FujinBot を入れた委員会の Slack）</h3>
+<div class="bc">
+  {% if not slack_ok %}
+    <p class="muted">このサイトのすらくみにはピンの読み出し口がありません（すらくみ v2.4 以降が要ります）．</p>
+  {% else %}
+    <p class="meta" style="margin:0 0 6px">FujinBot を委員会のチャンネルに招き，すらくみでそのチャンネルを保存してから，ここでつなぎます．1スレッドが1ピンになります．{% if slack_url %}<a href="{{ slack_url }}" target="_blank" rel="noopener">すらくみを開く</a>{% endif %}</p>
+    {% if slack_channels %}
+    <form method="post" action="{{ url_for('agenda_minutes.collector_slack_add') }}">
+      <div class="chans">{% for ch in slack_channels %}<label><input type="checkbox" name="channel_id" value="{{ ch.channel_id }}"> #{{ ch.name }}<span class="muted">（{{ ch.channel_id }}）</span></label>{% endfor %}</div>
+      <div class="acts"><input type="number" step="0.01" name="priority" value="100.00" style="width:110px" aria-label="優先順位数">
+        <button class="btn sm" type="submit">＋ 選んだチャンネルをつなぐ</button></div>
+    </form>
+    {% else %}<p class="muted">すらくみに保存してあって，まだつないでいないチャンネルはありません．</p>{% endif %}
+  {% endif %}
+</div>
+
+{% if col_apps %}
+<h3>コレクターのアプリを登録する</h3>
+<div class="bc">
+  <p class="meta" style="margin:0 0 6px">pinapi.py に COLLECTOR（または BRICOLEUR）と pins() を持つアプリです．キターレ_管理運営のブリコルールアプリもそのまま使えます．</p>
+  <form method="post" action="{{ url_for('agenda_minutes.collector_app_add') }}" class="acts" style="margin:0">
+    <select name="app_name" style="width:auto" aria-label="アプリ">{% for a in col_apps %}<option value="{{ a.app_name }}">{{ a.name }}（{{ a.app_name }}）</option>{% endfor %}</select>
+    <input type="number" step="0.01" name="priority" value="100.00" style="width:110px" aria-label="優先順位数">
+    <button class="btn sm" type="submit">＋ 登録</button>
+  </form>
+</div>
+{% endif %}
+
+<h3>＋ 持ち込みのコレクターを足す（Claude などが外で作った JSON を取り込む係）</h3>
+<form method="post" action="{{ url_for('agenda_minutes.collector_save') }}" class="bc">
+  {{ fields(none) }}
+  <div class="acts"><button class="btn sm" type="submit">＋ 足す</button></div>
+</form>
+<p class="muted">持ち込みの形式：<code>{"export_type": "agenda_minutes_pins", "complete": false, "note": "メモ", "pins": [{"key": "安定したキー", "title": "題名", "body_md": "ソーステキスト", "source_ref": "由来（URL など）", "source_at": "YYYY-MM-DD HH:MM", "pin_at": "YYYY-MM-DD"}]}</code>．complete を true にすると，出てこなかったピンを「見当たらない」にします．</p>
+{% endblock %}

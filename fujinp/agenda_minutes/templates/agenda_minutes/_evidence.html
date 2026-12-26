@@ -1,0 +1,10 @@
+{#
+  This file is part of FUJIN-P.
+  SPDX-FileCopyrightText: 2026 Toyoaki Nishida
+  SPDX-License-Identifier: AGPL-3.0-or-later
+  Source: https://github.com/u-fukuchiyama/fujin-p
+#}
+{# 回の根拠のピン（admin にだけ渡される．m.evidence が無ければ何も出さない） #}
+{% if m.evidence is defined %}
+<div class="ev">根拠：{% for e in m.evidence %}<a class="pinchip {{ 'missing' if e.status == 'missing' }}" href="{{ url_for('agenda_minutes.pin', pid=e.pin_id) }}" title="{{ e.cname }}{{ '（見当たらない）' if e.status == 'missing' }}">#{{ e.pin_id }} {{ e.short }}</a>{% else %}<span class="muted">まだ結びつけていません</span>{% endfor %}</div>
+{% endif %}

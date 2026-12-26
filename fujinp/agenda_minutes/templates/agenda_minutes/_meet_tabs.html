@@ -1,0 +1,17 @@
+{#
+  This file is part of FUJIN-P.
+  SPDX-FileCopyrightText: 2026 Toyoaki Nishida
+  SPDX-License-Identifier: AGPL-3.0-or-later
+  Source: https://github.com/u-fukuchiyama/fujin-p
+#}
+{# 議事録台帳の中のタブ：構造フロー（委員会ごとの通し読み）と台帳（1回1行の表）．背後の表は同じ agenda_minutes_minutes #}
+<div class="meet-subtabs">
+  <a href="{{ url_for('agenda_minutes.meetings') }}" class="{{ 'on' if sub == 'flow' }}">🧭 構造フロー</a>
+  <a href="{{ url_for('agenda_minutes.meetings_ledger') }}" class="{{ 'on' if sub == 'ledger' }}">📋 台帳</a>
+  {% if agmin_admin %}<a class="btn light sm" style="margin:0 0 4px auto;align-self:center" href="{{ url_for('agenda_minutes.band_settings') }}">委員会の設定・入出力</a>{% endif %}
+</div>
+<style>
+.meet-subtabs { display: flex; gap: 2px; border-bottom: 2px solid #e5e7eb; margin: -4px 0 12px; }
+.meet-subtabs > a:not(.btn) { padding: 6px 14px; text-decoration: none; color: #6b7280; font-size: .9rem; border-radius: 6px 6px 0 0; margin-bottom: -2px; border-bottom: 2px solid transparent; }
+.meet-subtabs > a.on { color: #3b2f66; font-weight: 700; border-bottom-color: #3b2f66; background: #f5f3ff; }
+</style>

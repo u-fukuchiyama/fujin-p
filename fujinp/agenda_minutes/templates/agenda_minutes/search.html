@@ -1,0 +1,51 @@
+{#
+  This file is part of FUJIN-P.
+  SPDX-FileCopyrightText: 2026 Toyoaki Nishida
+  SPDX-License-Identifier: AGPL-3.0-or-later
+  Source: https://github.com/u-fukuchiyama/fujin-p
+#}
+{# 検索：ふぁいんだと同じ固定文字列の AND-OR／OR-AND．見られる委員会の議事録の本文と備考を探す #}
+{% extends 'agenda_minutes/_base.html' %}
+{% block title %}検索 - ぎじー{% endblock %}
+{% block head %}
+<style>
+.sf { display: grid; grid-template-columns: 1fr 320px; gap: 14px; margin-bottom: 14px; }
+.sf textarea { min-height: 7rem; }
+.sf .opt label { display: flex; gap: 6px; align-items: center; font-size: .84rem; margin-bottom: 4px; }
+.sf .opt input[type=radio] { width: auto; }
+.hit { border: 1px solid #e5e7eb; border-radius: 6px; padding: 8px 12px; margin-bottom: 8px; }
+.hit .snip { font-size: .86rem; color: #374151; margin-top: 4px; white-space: pre-wrap; word-break: break-all; }
+@media (max-width: 800px) { .sf { grid-template-columns: 1fr; } }
+</style>
+{% endblock %}
+{% block body %}
+<h2>検索</h2>
+<form method="get" class="sf">
+  <div><textarea name="q" placeholder="1行が1つのまとまり．行の中は空白で区切る．例：&#10;中期計画 年度計画&#10;評価" aria-label="探す語">{{ q }}</textarea></div>
+  <div class="opt">
+    <label><input type="radio" name="mode" value="and_or" {{ 'checked' if mode == 'and_or' }}> AND-OR：行の中はどれか，行どうしは全部</label>
+    <label><input type="radio" name="mode" value="or_and" {{ 'checked' if mode == 'or_and' }}> OR-AND：行の中は全部，行どうしはどれか</label>
+    <div style="display:flex;gap:6px;margin-top:6px">
+      <select name="b" aria-label="委員会"><option value="">全委員会</option>
+        {% for x in bands %}<option value="{{ x.id }}" {{ 'selected' if band_f == x.id }}>{{ x.name }}</option>{% endfor %}</select>
+      <select name="fy" aria-label="年度" style="width:9rem"><option value="">全年度</option>
+        {% for y in fys %}<option value="{{ y }}" {{ 'selected' if fy_f == y }}>{{ y }}年度</option>{% endfor %}</select>
+    </div>
+    <button class="btn" type="submit" style="margin-top:8px">探す</button>
+  </div>
+</form>
+{% if groups %}
+  <p class="muted" style="margin-bottom:8px">
+    {% for gr in groups %}（{{ gr|join(' または ' if mode == 'and_or' else ' かつ ') }}）{% if not loop.last %}{{ ' かつ ' if mode == 'and_or' else ' または ' }}{% endif %}{% endfor %}
+    — {{ '{:,}'.format(total) }} 回{% if total > limit %}（新しい順に先頭 {{ limit }} 回を表示）{% endif %}．検索の対象は議事録台帳の本文と備考です（ピンナップは含みません）．</p>
+  {% for r in results %}
+    <div class="hit">
+      <a href="{{ url_for('agenda_minutes.meetings', b=r.band_id, m=r.id) }}"><b>{{ r.band_name }}</b>　{{ r.fy }}年度　{{ r.held_label }}</a>
+      {% if r.note %}<span class="muted">　{{ r.note|agmin_mark(terms) }}</span>{% endif %}
+      <div class="snip">{{ r.snippet|agmin_mark(terms) }}</div>
+    </div>
+  {% else %}
+    <p class="muted">当てはまる議事録はありません．</p>
+  {% endfor %}
+{% endif %}
+{% endblock %}

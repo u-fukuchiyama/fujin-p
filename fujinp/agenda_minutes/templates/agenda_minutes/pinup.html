@@ -1,0 +1,80 @@
+{#
+  This file is part of FUJIN-P.
+  SPDX-FileCopyrightText: 2026 Toyoaki Nishida
+  SPDX-License-Identifier: AGPL-3.0-or-later
+  Source: https://github.com/u-fukuchiyama/fujin-p
+#}
+{# ピンナップ（admin）：議事次第・議事録のソーステキストと由来の台帳．議事録台帳の根拠資料 #}
+{% extends 'agenda_minutes/_base.html' %}
+{% block title %}ピンナップ - ぎじー{% endblock %}
+{% block head %}
+<style>
+.pinmeta summary { cursor: pointer; color: #6b7280; font-size: .78rem; list-style: none; display: inline-block; }
+.pinmeta summary::-webkit-details-marker { display: none; }
+.pinmeta[open] summary { color: #3b2f66; }
+.pinmeta form { margin-top: 6px; display: flex; flex-direction: column; gap: 4px; min-width: 220px; }
+.pinmeta textarea { min-height: 4.5rem; font-size: .82rem; }
+.pinmeta label { font-size: .74rem; color: #6b7280; }
+.pnote { font-size: .84rem; line-height: 1.5; }
+.pnote p { margin: 0 0 .3em; }
+.pnote ul { margin: 0 0 .3em 1.2em; }
+td.pdate { white-space: nowrap; font-variant-numeric: tabular-nums; }
+th .sorts { display: inline-flex; gap: 1px; margin-left: 4px; vertical-align: middle; }
+th .sorts a { text-decoration: none; color: #b8b2cc; font-size: .72rem; padding: 0 3px; border-radius: 3px; line-height: 1.3; }
+th .sorts a:hover { background: #eef0f6; color: #3b2f66; }
+th .sorts a.on { color: #fff; background: #3b2f66; }
+.pf { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }
+.pf select, .pf input { width: auto; }
+</style>
+{% endblock %}
+{% block body %}
+<div class="bar">
+  <h2>ピンナップ</h2>
+  {% if n_nodate %}
+  <form method="post" action="{{ url_for('agenda_minutes.pinup_guess_dates') }}" class="inline">
+    <input type="hidden" name="back" value="{{ back }}">
+    <button class="btn light" type="submit" title="題名・本文に書かれた日付を拾います">日付のない {{ n_nodate }} 件の日付を推定する</button></form>
+  {% endif %}
+</div>
+<form method="get" class="pf">
+  <select name="c" aria-label="コレクター"><option value="">すべてのコレクター</option>
+    {% for x in cols %}<option value="{{ x.id }}" {{ 'selected' if cid == x.id }}>{{ x.name }}</option>{% endfor %}</select>
+  <select name="st" aria-label="状態"><option value="">すべての状態</option>
+    {% for k, v in statuses.items() %}<option value="{{ k }}" {{ 'selected' if st == k }}>{{ v }}</option>{% endfor %}
+    {% for k, v in filters.items() %}<option value="{{ k }}" {{ 'selected' if st == k }}>{{ v }}</option>{% endfor %}</select>
+  <select name="fy" aria-label="年度（ピンの日付）"><option value="">全年度</option>
+    {% for y in fys %}<option value="{{ y }}" {{ 'selected' if fy == y }}>{{ y }}年度</option>{% endfor %}</select>
+  <input type="hidden" name="sort" value="{{ sort }}"><input type="hidden" name="dir" value="{{ 'desc' if desc else 'asc' }}">
+  <input type="search" name="q" value="{{ word }}" placeholder="語句で絞る" aria-label="語句で絞る" style="width:180px">
+  <button class="btn light" type="submit">絞る</button>
+  <a class="btn" href="{{ url_for('agenda_minutes.pinup_export', c=cid or None, st=st or None, fy=fy or None, q=word or None) }}" title="いまの絞り込みのまま，Claude に渡す JSON を書き出します">⬇ この絞り込みで書き出す</a>
+  <span class="muted" style="margin-left:auto">{{ total }} 件{% if total > items|length %}（先頭 {{ items|length }} 件を表示）{% endif %}</span>
+</form>
+<p class="lead">コレクターたちが積んだピンの台帳です．ピンはコレクターとキーの組で1つに決まり，本質が変わったときだけ版が上がります．日付はピンを代表する日付で，コレクターが付けないピンは題名・本文の日付から推定します（≈）．人が直した日付（✋）は以後上書きしません．「根拠」は，そのピンを根拠にしている議事録の回の数です．版の数字を押すと，中身・前の版・根拠にしている回が見られ，そこから回に結びつけられます．</p>
+<table class="t">
+{% macro sorter(key) %}<span class="sorts">{% for d, mark, lbl in [('asc', '▲', '昇順'), ('desc', '▼', '降順')] %}<a class="{{ 'on' if sort == key and (('desc' if desc else 'asc') == d) }}" href="{{ url_for('agenda_minutes.pinup', c=cid or None, st=st or None, fy=fy or None, q=word or None, sort=key, dir=d) }}" title="{{ lbl }}に並べる" aria-label="{{ lbl }}に並べる">{{ mark }}</a>{% endfor %}</span>{% endmacro %}
+  <thead><tr><th style="width:9%">日付{{ sorter('date') }}</th><th>ピン{{ sorter('title') }}</th><th style="width:12%">コレクター{{ sorter('col') }}</th><th style="width:17%">出所</th><th class="num" style="width:4%">版</th><th class="num" style="width:5%">根拠</th><th style="width:18%">備考</th></tr></thead>
+  <tbody>
+  {% for p in items %}
+    <tr id="pin{{ p.id }}"><td class="pdate">{{ p.pin_date or '—' }}{% if p.pin_at_manual == 1 %} <span title="人が直した日付">✋</span>{% elif p.pin_at_manual == 2 %} <span title="題名・本文から推定した日付" class="muted">≈</span>{% endif %}</td>
+      <td><span class="muted">#{{ p.id }}</span> {{ p.title }}{% if p.status == 'missing' %} <span class="badge warn">{{ p.status_label }}</span>{% endif %}</td>
+      <td class="muted">{{ p.cname }}</td>
+      <td class="url">{% if p.source_ref and (p.source_ref.startswith('http://') or p.source_ref.startswith('https://') or p.source_ref.startswith('/')) %}<a href="{{ p.source_ref }}" target="_blank" rel="noopener">{{ p.source_ref }}</a>{% else %}{{ p.source_ref or '—' }}{% endif %}</td>
+      <td class="num"><a href="{{ url_for('agenda_minutes.pin', pid=p.id) }}" title="ピンの中身・前の版・根拠にしている回を見る">{{ p.rev }}</a></td>
+      <td class="num">{% if p.n_ev %}<a href="{{ url_for('agenda_minutes.pin', pid=p.id) }}#uses">{{ p.n_ev }}</a>{% else %}<span class="muted">0</span>{% endif %}</td>
+      <td>{% if p.note_html %}<div class="pnote md">{{ p.note_html|safe }}</div>{% endif %}
+        <details class="pinmeta"><summary>✎ {{ '直す' if p.note_md else '書く' }}</summary>
+          <form method="post" action="{{ url_for('agenda_minutes.pin_meta', pid=p.id) }}">
+            <input type="hidden" name="back" value="{{ back }}">
+            <label>日付（空にするとコレクターの日付に戻します）</label>
+            <input type="date" name="pin_at" value="{{ p.pin_date if p.pin_at_manual == 1 else '' }}">
+            <label>備考（MD）</label>
+            <textarea name="note_md" placeholder="例：委員会名が怪しい／合同開催／確認版で最終版は別にある">{{ p.note_md }}</textarea>
+            <button class="btn sm" type="submit">保存</button>
+          </form></details></td></tr>
+  {% else %}
+    <tr><td colspan="7" class="muted">ピンはまだありません．{% if not cols %}まず<a href="{{ url_for('agenda_minutes.collectors') }}">コレクターたち</a>でコレクターを登録してください．{% endif %}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endblock %}

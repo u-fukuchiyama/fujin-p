@@ -1,0 +1,98 @@
+{#
+  This file is part of FUJIN-P.
+  SPDX-FileCopyrightText: 2026 Toyoaki Nishida
+  SPDX-License-Identifier: AGPL-3.0-or-later
+  Source: https://github.com/u-fukuchiyama/fujin-p
+#}
+{# 委員会（帯）の設定（admin）：登録・改名・並び・備考・削除，委員会ごとの権限，議事録台帳の JSON 入出力 #}
+{% extends 'agenda_minutes/_base.html' %}
+{% block title %}委員会の設定 - ぎじー{% endblock %}
+{% block head %}
+<style>
+.band { border: 1px solid #e5e7eb; border-radius: 8px; padding: 10px 12px; margin-bottom: 12px; }
+.band .row { display: grid; grid-template-columns: 110px 1fr 1fr 70px auto; gap: 8px; align-items: center; }
+.acc { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 6px; }
+.acc .chip { display: inline-flex; align-items: center; gap: 4px; border: 1px solid #d1d5db; border-radius: 999px;
+             padding: 2px 4px 2px 10px; font-size: .8rem; background: #fff; }
+.acc .chip.edit { border-color: #3b2f66; background: #eef0f6; }
+.acc .chip button { border: none; background: none; cursor: pointer; color: #9ca3af; font-size: .9rem; padding: 0 4px; }
+.addacc { display: grid; grid-template-columns: 140px 1fr 110px auto; gap: 6px; align-items: center; }
+</style>
+{% endblock %}
+{% block body %}
+<div class="bar">
+  <h2>委員会の設定・入出力</h2>
+  <a class="btn back" href="{{ url_for('agenda_minutes.meetings') }}">議事録台帳へ戻る</a>
+</div>
+<p class="lead">委員会1つが議事録の「帯」1本です．回は開催日時の順に帯に連なります．委員会が年度によって置かれたり置かれなかったりしても，帯は1本のままで，置かれなかった年度には回が無いだけです．設置・改名・統合などの経緯は備考に書きます．並び順は優先順位数（小さい順）です．委員会ごとに，閲覧できる（読むだけ）・編集できる（回を足す・直す・消す）ユーザグループまたはカテゴリを決めます．admin はすべての委員会を見て直せます．</p>
+
+<datalist id="dl-groups">{% for n in groups %}<option value="{{ n }}">{% endfor %}</datalist>
+<datalist id="dl-cats">{% for n in cats %}<option value="{{ n }}">{% endfor %}</datalist>
+
+{% for b in bands %}
+<div class="band" id="band-{{ b.id }}">
+  <form method="post" action="{{ url_for('agenda_minutes.band_save') }}" class="row">
+    <input type="hidden" name="id" value="{{ b.id }}">
+    <input type="number" step="0.01" name="priority" value="{{ b.priority }}" aria-label="優先順位数">
+    <input type="text" name="name" value="{{ b.name }}" required aria-label="委員会の名称">
+    <input type="text" name="note" value="{{ b.note }}" maxlength="500" placeholder="備考（設置年度・改名など）" aria-label="備考">
+    <span class="muted num">{{ b.n }} 回</span>
+    <span style="white-space:nowrap">
+      <button class="btn sm light" type="submit">保存</button>
+      <a class="btn sm light" href="{{ url_for('agenda_minutes.meetings', b=b.id, fy_from='', fy_to='') }}">開く</a>
+      <a class="btn sm light" href="{{ url_for('agenda_minutes.band_export', b=b.id) }}">書き出す</a>
+      <button class="btn sm danger" type="submit" formaction="{{ url_for('agenda_minutes.band_delete', bid=b.id) }}" formnovalidate
+              onclick="return confirm({{ ('委員会「' ~ b.name ~ '」を削除します．議事録 ' ~ b.n ~ ' 回もいっしょに消え，元に戻せません（根拠のピンはピンナップに残ります）．よろしいですか？')|tojson|forceescape }});">削除</button>
+    </span>
+  </form>
+  <div class="acc">
+    {% for a in b.access %}
+      <form class="inline" method="post" action="{{ url_for('agenda_minutes.band_access_delete', aid=a.id) }}">
+        <span class="chip {{ 'edit' if a.can_edit }}">{{ '編集' if a.can_edit else '閲覧' }}・{{ kinds[a.principal_kind] }}「{{ a.principal_name }}」
+          <button type="submit" title="外す" aria-label="{{ a.principal_name }} を外す">×</button></span></form>
+    {% else %}
+      <span class="muted">まだ誰にも見せていません（admin だけが見られます）．</span>
+    {% endfor %}
+  </div>
+  <form method="post" action="{{ url_for('agenda_minutes.band_access_add', bid=b.id) }}" class="addacc">
+    <select name="principal_kind" aria-label="種類" onchange="this.form.principal_name.setAttribute('list', this.value=='category' ? 'dl-cats' : 'dl-groups')">
+      {% for k, v in kinds.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select>
+    <input type="text" name="principal_name" list="dl-groups" placeholder="ユーザグループ名／カテゴリ名" required aria-label="名前">
+    <select name="can_edit" aria-label="権限"><option value="0">閲覧</option><option value="1">編集</option></select>
+    <button class="btn sm" type="submit">＋ 権限</button>
+  </form>
+</div>
+{% else %}
+<p class="muted" style="margin-bottom:12px">委員会はまだありません．</p>
+{% endfor %}
+
+<h3>＋ 委員会を足す</h3>
+<form method="post" action="{{ url_for('agenda_minutes.band_save') }}" class="band" style="margin-top:0">
+  <div class="row">
+    <input type="number" step="0.01" name="priority" value="100.00" aria-label="新しい委員会の優先順位数">
+    <input type="text" name="name" placeholder="委員会の名称（例：教務委員会）" required aria-label="新しい委員会の名称">
+    <input type="text" name="note" maxlength="500" placeholder="備考（設置年度・改名など）" aria-label="新しい委員会の備考">
+    <span></span>
+    <button class="btn sm" type="submit">＋ 足す</button>
+  </div>
+</form>
+
+<h3>JSON の書き出しと取り込み</h3>
+<div class="band">
+  <p class="muted" style="margin-bottom:8px">書き出しは全部の委員会（各委員会の「書き出す」はその委員会だけ）を1つの JSON にします．各回には根拠のピンが付きます．取り込みでは，委員会は名称で照合して無ければ作り，回は（委員会，開催日時）で照合して，あれば書かれている項目だけを上書き，無ければ足します．根拠のピン（pins）は足すだけで，書いていない結びつけは消しません．何も消さないので，何度読み込んでも結果は同じです．誤りが1つでもあれば何も書き込みません．形式は export_type が agenda_minutes_bands のものです（キターレ_管理運営の会議台帳の書き出しも読めます）．</p>
+  <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+    <a class="btn light" href="{{ url_for('agenda_minutes.band_export') }}">⬇ 全部を書き出す</a>
+    <form method="post" action="{{ url_for('agenda_minutes.band_import') }}" enctype="multipart/form-data" style="display:flex;gap:6px;align-items:center"
+          onsubmit="return confirm('JSON の内容を議事録台帳に取り込みます．よろしいですか？');">
+      <input type="file" name="file" accept=".json,application/json" required aria-label="取り込むファイル">
+      <button class="btn" type="submit">⬆ 取り込む</button>
+    </form>
+  </div>
+<pre style="background:#f8fafc;border:1px solid #eef0f3;border-radius:4px;padding:8px 10px;font-size:.76rem;margin-top:10px;white-space:pre-wrap">{
+ "export_type": "agenda_minutes_bands", "format_version": 1,
+ "bands": [{"name": "教務委員会", "priority": 10, "note": "2016年度設置",
+   "minutes": [{"held_at": "2019-05-15 10:00", "source_url": "https://…", "note": "臨時",
+     "body_md": "## 議題\n…",
+     "pins": [{"id": 120}, {"collector": "slack:C0123", "key": "1557900000.000100"}]}]}]}</pre>
+</div>
+{% endblock %}

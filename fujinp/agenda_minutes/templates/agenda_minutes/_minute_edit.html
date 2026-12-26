@@ -1,0 +1,33 @@
+{#
+  This file is part of FUJIN-P.
+  SPDX-FileCopyrightText: 2026 Toyoaki Nishida
+  SPDX-License-Identifier: AGPL-3.0-or-later
+  Source: https://github.com/u-fukuchiyama/fujin-p
+#}
+{# 議事録1回分の編集（m が無ければ新しい回）．本文は MD のソースを直す．admin には根拠のピン ID の欄を出す #}
+<form class="minute-edit" data-id="{{ m.id if m else 'new' }}">
+  {% if m %}<input type="hidden" name="id" value="{{ m.id }}"><input type="hidden" name="updated_at" value="{{ m.updated_at }}">{% endif %}
+  <input type="hidden" name="band_id" value="{{ band.id }}">
+  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+    <b>{{ band.name }}：{{ '議事録を直す' if m else '新しい回' }}</b>{% if m %}<span class="muted">ID {{ m.id }}</span>{% endif %}
+  </div>
+  <div class="grid" style="grid-template-columns:minmax(200px,260px) 1fr">
+    <div><label>開催日時（オンライン審議は結論を出した日）</label><input type="datetime-local" name="held_at" step="1" value="{{ m.held_input if m else '' }}" required></div>
+    <div><label>原本の URL（任意）</label><input type="text" name="source_url" value="{{ m.source_url if m else '' }}" placeholder="https://…"></div>
+  </div>
+  <div style="margin-top:8px"><label>備考（任意．審議の期間・方法，臨時・合同の別など）</label>
+    <input type="text" name="note" value="{{ m.note if m else '' }}" maxlength="500"></div>
+  {% if agmin_admin %}
+  <div style="margin-top:8px"><label>根拠のピン ID（空白かカンマで区切る．書いた並びに置き換えます）</label>
+    <input type="text" name="pin_ids" value="{{ m.pin_ids if m and m.pin_ids is defined else '' }}" placeholder="例：120 121 305"></div>
+  {% endif %}
+  <div style="margin-top:8px"><label>本文（Markdown）</label>
+    <textarea name="body_md">{{ m.body_md if m else '' }}</textarea></div>
+  <div style="display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap">
+    <button class="btn sm" type="submit">保存</button>
+    <button class="btn sm back" type="button" data-cancel="{{ m.id if m else 'new' }}">取消</button>
+    <span class="muted">Ctrl+Enter で保存，Esc で取消</span>
+    <span class="err"></span>
+    {% if m %}<button class="btn sm danger" type="button" data-remove="{{ m.id }}" style="margin-left:auto">この回を消す</button>{% endif %}
+  </div>
+</form>

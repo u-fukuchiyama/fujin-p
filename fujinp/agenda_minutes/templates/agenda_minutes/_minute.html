@@ -1,0 +1,25 @@
+{#
+  This file is part of FUJIN-P.
+  SPDX-FileCopyrightText: 2026 Toyoaki Nishida
+  SPDX-License-Identifier: AGPL-3.0-or-later
+  Source: https://github.com/u-fukuchiyama/fujin-p
+#}
+{# 議事録1回分．本文は MD をレンダリングして見せる（markdown_converter で無害化済み） #}
+<div class="mhead">
+  <div class="t">
+    <div><b>{{ m.held_label }}</b>　<span class="muted">{% if m.band_name %}{{ m.band_name }}　{% endif %}{{ m.fy }}年度　ID {{ m.id }}</span></div>
+    {% if editable %}<button type="button" class="btn sm light" data-edit="{{ m.id }}">直す</button>{% endif %}
+  </div>
+  {% if m.note %}<div class="muted" style="margin-top:4px">{{ m.note }}</div>{% endif %}
+  {% if m.source_url %}
+  <div class="url" style="margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">原本：<a href="{{ m.source_url }}" target="_blank" rel="noopener">{{ m.source_url }}</a></div>
+  {% endif %}
+  {% set ledger_url = url_for('agenda_minutes.ledger_item', mid=m.id, _external=True) %}
+  <div class="url" style="margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">台帳：<a href="{{ ledger_url }}">{{ ledger_url }}</a></div>
+  {% include 'agenda_minutes/_evidence.html' %}
+</div>
+{% if m.body_md %}
+<div class="mbody md">{{ m.body_html|safe }}</div>
+{% else %}
+<p class="muted" style="padding:2px 4px">本文はまだありません．{% if m.source_url %}原本をご覧ください．{% endif %}</p>
+{% endif %}

@@ -1,0 +1,137 @@
+{#
+  This file is part of FUJIN-P.
+  SPDX-FileCopyrightText: 2026 Toyoaki Nishida
+  SPDX-License-Identifier: AGPL-3.0-or-later
+  Source: https://github.com/u-fukuchiyama/fujin-p
+#}
+{# 議事録台帳の台帳：構造フローと同じ表（agenda_minutes_minutes）を1回1行の表で見せて直す．
+   台帳で直し，構造フローで通し読みする．admin には根拠のピンを出し，直すときにピン ID を書ける #}
+{% extends 'agenda_minutes/_base.html' %}
+{% block title %}議事録台帳（台帳） - ぎじー{% endblock %}
+{% block head %}
+<style>
+.ml-filter { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
+.ml-filter select, .ml-filter input { width: auto; }
+table.ml { width: 100%; border-collapse: collapse; font-size: .88rem; }
+table.ml th { text-align: left; font-size: .78rem; color: #6b7280; font-weight: 600; border-bottom: 2px solid #e5e7eb; padding: 6px; }
+table.ml td { border-bottom: 1px solid #f0f0f0; padding: 7px 6px; vertical-align: top; }
+table.ml .dt { white-space: nowrap; font-variant-numeric: tabular-nums; }
+table.ml .band { white-space: nowrap; }
+table.ml .note { font-size: .82rem; color: #4b5563; }
+table.ml .head { font-size: .8rem; color: #4b5563; }
+table.ml .chars { font-size: .72rem; color: #9ca3af; white-space: nowrap; }
+table.ml .nob { font-size: .72rem; color: #b91c1c; }
+table.ml .src a { font-size: .76rem; color: #6b7280; word-break: break-all; }
+table.ml input, table.ml select, table.ml textarea { width: 100%; box-sizing: border-box; font-size: .85rem; padding: 4px 6px; }
+table.ml textarea.body { min-height: 18rem; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .84rem; }
+table.ml tr.editing td { background: #faf8ff; }
+table.ml tr.add td { background: #fafbfc; }
+table.ml tr:target td { background: #fffbeb; }
+table.ml .fyrow td { background: #f8fafc; font-size: .78rem; font-weight: 700; color: #3b2f66; padding: 4px 6px; }
+</style>
+{% endblock %}
+{% block body %}
+<h2>議事録台帳</h2>
+{% set sub = 'ledger' %}{% include 'agenda_minutes/_meet_tabs.html' %}
+{% set ed = bands_edit %}
+<p class="lead">議事録台帳の各回を1行ずつ並べた表です．構造フローと同じ記録で，ここで直したものは構造フローの通し読みにそのまま出ます．
+  開催日時は会議の日（オンライン審議は結論を出した日）で，審議の期間や方法，臨時・合同の別は備考に書きます．{% if agmin_admin %}根拠のピンは，直すときにピン ID を書いて結びつけます．{% endif %}</p>
+
+<form class="ml-filter" method="get">
+  <select name="b" onchange="this.form.submit()" aria-label="委員会で絞る">
+    <option value="">委員会：すべて</option>
+    {% for b in bands %}<option value="{{ b.id }}" {{ 'selected' if band_f == b.id }}>{{ b.name }}（{{ b.n }}）</option>{% endfor %}
+  </select>
+  <select name="fy" onchange="this.form.submit()" aria-label="年度で絞る">
+    <option value="">年度：すべて</option>
+    {% for y in fys %}<option value="{{ y }}" {{ 'selected' if fy_f == y }}>{{ y }}年度</option>{% endfor %}
+  </select>
+  <input type="search" name="q" value="{{ word }}" placeholder="備考・URL・本文の語句で絞る" style="width:260px" aria-label="語句で絞る">
+  <button class="btn light" type="submit">絞る</button>
+  {% if band_f or fy_f or word %}<a class="btn light" href="{{ url_for('agenda_minutes.meetings_ledger') }}">すべて</a>{% endif %}
+  <span class="muted" style="margin-left:auto">{{ total }} 回{% if total > rows|length %}（新しい順に {{ rows|length }} 回を表示．委員会か年度で絞ってください）{% endif %}</span>
+</form>
+
+<table class="ml">
+  <thead><tr>
+    <th style="width:140px">開催日時</th><th style="width:15%">委員会</th><th style="width:20%">備考</th>
+    <th>本文</th><th style="width:16%">原本</th><th style="width:170px"></th>
+  </tr></thead>
+  <tbody>
+  {% if ed %}
+    <tr class="add" id="add">
+      <td><input type="datetime-local" name="held_at" step="1" form="f-new" required aria-label="新しい回の開催日時"></td>
+      <td><select name="band_id" form="f-new" aria-label="新しい回の委員会">
+            {% for b in bands_edit %}<option value="{{ b.id }}" {{ 'selected' if band_f == b.id }}>{{ b.name }}</option>{% endfor %}
+          </select></td>
+      <td><input type="text" name="note" form="f-new" maxlength="500" placeholder="備考（任意）" aria-label="新しい回の備考"></td>
+      <td><span class="muted">本文は足したあと「直す」で書けます</span></td>
+      <td><input type="text" name="source_url" form="f-new" placeholder="https://…（任意）" aria-label="新しい回の原本URL"></td>
+      <td><form id="f-new" method="post" action="{{ url_for('agenda_minutes.ledger_save') }}"><input type="hidden" name="back" value="{{ back }}"></form>
+        <button class="btn sm" type="submit" form="f-new">＋ 足す</button></td>
+    </tr>
+  {% endif %}
+  {% set ns = namespace(y=none) %}
+  {% for r in rows %}
+    {% if loop.first or r.fy != ns.y %}{% set ns.y = r.fy %}<tr class="fyrow"><td colspan="6">{{ r.fy }}年度</td></tr>{% endif %}
+    {% if ed and r.can_edit and edit_id == r.id %}
+    <tr id="r-{{ r.id }}" class="editing">
+      <td><input type="datetime-local" name="held_at" step="1" value="{{ r.held_input }}" form="f-edit" required aria-label="開催日時"></td>
+      <td><select name="band_id" form="f-edit" aria-label="委員会">
+            {% for b in bands_edit %}<option value="{{ b.id }}" {{ 'selected' if r.band_id == b.id }}>{{ b.name }}</option>{% endfor %}
+          </select></td>
+      <td><input type="text" name="note" value="{{ r.note }}" form="f-edit" maxlength="500" placeholder="備考" aria-label="備考"></td>
+      <td class="chars">ID {{ r.id }}　本文 {{ r.chars }} 字</td>
+      <td><input type="text" name="source_url" value="{{ r.source_url }}" form="f-edit" placeholder="https://…" aria-label="原本URL"></td>
+      <td style="white-space:nowrap">
+        <form id="f-edit" method="post" action="{{ url_for('agenda_minutes.ledger_save') }}">
+          <input type="hidden" name="id" value="{{ r.id }}"><input type="hidden" name="updated_at" value="{{ r.updated_at }}">
+          <input type="hidden" name="back" value="{{ back }}"></form>
+        <button class="btn sm" type="submit" form="f-edit">保存</button>
+        <a class="btn sm back" href="{{ back|replace('edit=' ~ r.id, '') }}#r-{{ r.id }}">取消</a></td>
+    </tr>
+    <tr class="editing">
+      <td colspan="6"><label>本文（Markdown）</label>
+        <textarea class="body" name="body_md" form="f-edit" aria-label="本文（Markdown）">{{ r.body_md }}</textarea>
+        {% if agmin_admin %}<label style="margin-top:6px">根拠のピン ID（空白かカンマで区切る．書いた並びに置き換えます）</label>
+        <input type="text" name="pin_ids" value="{{ r.pin_ids }}" form="f-edit" placeholder="例：120 121 305" aria-label="根拠のピン ID">{% endif %}
+        <span class="muted">Ctrl+Enter で保存．委員会を変えると，その回は選んだ委員会へ移ります．</span></td>
+    </tr>
+    {% else %}
+    <tr id="r-{{ r.id }}">
+      <td class="dt">{{ r.held_label }}</td>
+      <td class="band">{{ r.band_name }}</td>
+      <td class="note">{{ r.note }}</td>
+      <td>{% if r.chars %}<div class="head">{{ r.head }}</div><span class="chars">{{ r.chars }} 字</span>{% else %}<span class="nob">本文なし</span>{% endif %}
+        {% with m = r %}{% include 'agenda_minutes/_evidence.html' %}{% endwith %}</td>
+      <td class="src">{% if r.source_url %}<a href="{{ r.source_url }}" {% if r.source_url.startswith('http') %}target="_blank" rel="noopener"{% endif %}>{{ r.source_url }}</a>{% endif %}</td>
+      <td style="white-space:nowrap">
+        <a class="btn sm light" href="{{ url_for('agenda_minutes.meetings', b=r.band_id, m=r.id) }}" title="構造フローでこの回を読む">🧭</a>
+        {% if ed and r.can_edit %}
+        <a class="btn sm light" href="{{ url_for('agenda_minutes.meetings_ledger', edit=r.id, b=band_f, fy=fy_f, q=word or None) }}#r-{{ r.id }}">直す</a>
+        <form class="inline" method="post" action="{{ url_for('agenda_minutes.ledger_delete', mid=r.id) }}" onsubmit="return confirm('この回を消します．元に戻せません．');">
+          <input type="hidden" name="back" value="{{ back }}"><button class="btn sm danger" type="submit">削除</button></form>{% endif %}</td>
+    </tr>
+    {% endif %}
+  {% else %}
+    <tr><td colspan="6" class="muted">{{ '当てはまる回はありません．' if (band_f or fy_f or word) else ('まだ回がありません．' if bands else '見られる委員会がありません．') }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+<script>
+(function () {
+  const ta = document.querySelector('textarea.body');
+  if (ta) ta.addEventListener('keydown', e => {
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); document.getElementById('f-edit').requestSubmit(); }
+  });
+  const f = document.getElementById('f-edit');
+  if (f) {
+    const els = [...document.querySelectorAll('[form="f-edit"]')].filter(el => el.name);
+    const dirty = () => els.some(el => el.value !== (el.tagName === 'SELECT' ? [...el.options].find(o => o.defaultSelected)?.value : el.defaultValue));
+    let sending = false;
+    f.addEventListener('submit', () => { sending = true; });
+    window.addEventListener('beforeunload', e => { if (!sending && dirty()) { e.preventDefault(); e.returnValue = ''; } });
+  }
+})();
+</script>
+{% endblock %}

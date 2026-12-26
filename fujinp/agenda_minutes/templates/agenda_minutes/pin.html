@@ -1,0 +1,80 @@
+{#
+  This file is part of FUJIN-P.
+  SPDX-FileCopyrightText: 2026 Toyoaki Nishida
+  SPDX-License-Identifier: AGPL-3.0-or-later
+  Source: https://github.com/u-fukuchiyama/fujin-p
+#}
+{# ピン1件（admin）：中身・由来・前の版と，このピンを根拠にしている議事録の回．ここから回に結びつけられる #}
+{% extends 'agenda_minutes/_base.html' %}
+{% block title %}{{ p.title }} - ピンナップ - ぎじー{% endblock %}
+{% block body %}
+<div class="bar">
+  <h2><span class="muted">#{{ p.id }}</span> {{ p.title }}</h2>
+  <a class="btn back" href="{{ url_for('agenda_minutes.pinup', c=p.collector_id) }}">ピンナップへ</a>
+</div>
+<table class="t" style="max-width:860px;margin-bottom:14px">
+  <tbody>
+    <tr><th style="width:150px">コレクター</th><td>{{ p.cname }} <span class="url">（{{ p.ckey }}）</span></td></tr>
+    <tr><th>キー</th><td class="url">{{ p.pin_key }}</td></tr>
+    <tr><th>出所</th><td>{% if p.source_ref and (p.source_ref.startswith('http://') or p.source_ref.startswith('https://') or p.source_ref.startswith('/')) %}<a href="{{ p.source_ref }}" target="_blank" rel="noopener">{{ p.source_ref }}</a>{% else %}{{ p.source_ref or '—' }}{% endif %}</td></tr>
+    {% if p.source_at_s %}<tr><th>出所の時点</th><td>{{ p.source_at_s }}</td></tr>{% endif %}
+    <tr><th>日付</th><td>{{ p.pin_date or '—' }}{% if p.pin_at_manual == 1 %}（人が直した日付）{% elif p.pin_at_manual == 2 %}（題名・本文から推定した日付）{% endif %}</td></tr>
+    <tr><th>状態</th><td>{{ p.status_label }}　版 {{ p.rev }}</td></tr>
+    <tr><th>最初に積んだ</th><td>{{ p.created_at_s }}</td></tr>
+    <tr><th>本質が変わった</th><td>{{ p.changed_at_s }}</td></tr>
+    <tr><th>最後に確かめた</th><td>{{ p.confirmed_at_s }}</td></tr>
+  </tbody>
+</table>
+
+<h3 id="uses">このピンを根拠にしている回</h3>
+<div style="max-width:860px;margin-bottom:14px">
+  {% for u in uses %}
+  <div style="display:flex;gap:8px;align-items:center;margin-bottom:4px">
+    <a href="{{ url_for('agenda_minutes.meetings', b=u.band_id, m=u.id) }}">{{ u.bname }}　{{ u.held_label }}</a><span class="muted">回 ID {{ u.id }}</span>
+    <form class="inline" method="post" action="{{ url_for('agenda_minutes.pin_unlink', pid=p.id, mid=u.id) }}" onsubmit="return confirm('この回との結びつけを外します．よろしいですか？');">
+      <button class="btn sm light" type="submit">外す</button></form>
+  </div>
+  {% else %}
+  <p class="muted">まだどの回の根拠にもなっていません．</p>
+  {% endfor %}
+  <form method="post" action="{{ url_for('agenda_minutes.pin_link', pid=p.id) }}" style="margin-top:8px;border:1px solid #e5e7eb;border-radius:6px;padding:8px 12px">
+    <label>回に結びつける：回の ID を書くか，委員会と開催日時を選びます（その日時の回が無ければ本文なしで作ります）</label>
+    <div class="grid" style="grid-template-columns:110px 1fr 220px auto;align-items:end">
+      <div><input type="number" name="minute_id" placeholder="回 ID" aria-label="回 ID"></div>
+      <div><select name="band_id" aria-label="委員会"><option value="">（委員会を選ぶ）</option>
+        {% for b in bands %}<option value="{{ b.id }}">{{ b.name }}</option>{% endfor %}</select></div>
+      <div><input type="datetime-local" name="held_at" step="1" value="{{ guess ~ 'T00:00' if guess else '' }}" aria-label="開催日時"></div>
+      <div><button class="btn sm" type="submit">結びつける</button></div>
+    </div>
+  </form>
+</div>
+
+<h3>備考</h3>
+<div style="max-width:860px;margin-bottom:14px">
+  {% if p.note_html %}<div class="md" style="border:1px solid #fde68a;background:#fffbeb;border-radius:6px;padding:8px 14px">{{ p.note_html|safe }}</div>
+  <div class="muted" style="font-size:.78rem;margin-top:2px">{{ p.note_by_name }}　{{ p.note_at_s }}</div>{% endif %}
+  <form method="post" action="{{ url_for('agenda_minutes.pin_meta', pid=p.id) }}" style="margin-top:8px">
+    <div class="grid" style="grid-template-columns:180px 1fr">
+      <div><label>日付（空にするとコレクターの日付に戻します）</label>
+        <input type="date" name="pin_at" value="{{ p.pin_date if p.pin_at_manual == 1 else '' }}"></div>
+      <div><label>備考（MD．委員会名の揺れ・合同開催・確認版と最終版の別など）</label>
+        <textarea name="note_md" style="min-height:5rem">{{ p.note_md or '' }}</textarea></div>
+    </div>
+    <button class="btn sm" type="submit" style="margin-top:6px">保存</button>
+  </form>
+</div>
+
+<h3>本文（ソーステキスト）</h3>
+<div class="md" style="border:1px solid #e5e7eb;border-radius:6px;padding:12px 16px">{% if p.body_md %}{{ p.body_html|safe }}{% else %}<span class="muted">本文はありません．</span>{% endif %}</div>
+
+{% if revs %}
+<h3>前の版</h3>
+{% for r in revs %}
+<details style="border:1px solid #eef0f3;border-radius:6px;padding:6px 12px;margin-bottom:6px">
+  <summary class="muted">版 {{ r.rev }}（{{ r.recorded }} に積んだもの）：{{ r.title }}</summary>
+  {% if r.source_ref != p.source_ref %}<div class="muted">出所：{{ r.source_ref }}</div>{% endif %}
+  <div class="md" style="margin-top:6px">{{ r.body_html|safe if r.body_md else '' }}</div>
+</details>
+{% endfor %}
+{% endif %}
+{% endblock %}
