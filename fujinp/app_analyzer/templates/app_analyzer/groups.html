@@ -1,0 +1,190 @@
+{#
+  This file is part of FUJIN-P.
+  SPDX-FileCopyrightText: 2026 Toyoaki Nishida
+  SPDX-License-Identifier: AGPL-3.0-or-later
+  Source: https://github.com/u-fukuchiyama/fujin-p
+#}
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>グループの逆引き</title>
+<style>
+:root { --ink: #1f2937; --sub: #5b6574; --line: #d5dae1; --act: #1d4ed8; --bad: #b91c1c; --warn: #92400e; }
+* { box-sizing: border-box; }
+body { margin: 0; font-family: 'Hiragino Kaku Gothic ProN', 'Noto Sans JP', sans-serif; font-size: 14px; color: var(--ink); background: #eceff3; line-height: 1.55; }
+button, input { font: inherit; color: inherit; }
+button, .btn { border: 1px solid var(--line); background: #fff; border-radius: 6px; padding: 5px 11px; cursor: pointer; white-space: nowrap; color: var(--ink); text-decoration: none; }
+button:hover:not(:disabled), .btn:hover { border-color: var(--act); } button:disabled { opacity: .45; cursor: default; }
+.main { background: var(--act); border-color: var(--act); color: #fff; font-weight: 600; }
+:focus-visible { outline: 2px solid var(--act); outline-offset: 1px; } [hidden] { display: none !important; }
+header { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; padding: 9px 16px; background: var(--ink); color: #fff; }
+header h1 { font-size: 16px; margin: 0; } header .sp { flex: 1; }
+header a.home { background: #ef4444; border: 0; color: #fff; font-weight: 700; border-radius: 20px; padding: 6px 14px; text-decoration: none; }
+.wrap { max-width: 1500px; margin: 14px auto; padding: 0 16px; }
+.card { background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 12px 16px; margin-bottom: 12px; }
+.card p { margin: 4px 0; } .note { color: var(--sub); font-size: 13px; }
+progress { width: 100%; height: 14px; }
+.tabs { display: flex; flex-wrap: wrap; gap: 4px; } .tabs button { border-radius: 6px 6px 0 0; background: #e2e7ee; border-bottom: 0; }
+.tabs button[aria-selected=true] { background: #fff; font-weight: 700; color: var(--act); }
+.pane { background: #fff; border: 1px solid var(--line); border-radius: 0 8px 8px 8px; }
+.bar { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+.bar input[type=search] { flex: 1; min-width: 200px; max-width: 420px; border: 1px solid var(--line); border-radius: 6px; padding: 6px 9px; }
+.scroll { overflow-x: auto; } table { width: 100%; border-collapse: collapse; }
+th { text-align: left; background: #f1f4f8; font-size: 13px; white-space: nowrap; } th, td { padding: 6px 12px; border-bottom: 1px solid #e8ebf0; vertical-align: top; }
+tr.row { cursor: pointer; } tr.row:hover td { background: #f6f8fb; } tr.open td { background: #eef3fe; }
+td.no { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; color: var(--sub); white-space: nowrap; } td.nm { min-width: 210px; font-weight: 600; }
+.chip { display: inline-block; border-radius: 5px; background: #e0e7ff; padding: 1px 8px; margin: 1px 5px 3px 0; font-size: 13px; }
+.chip small { color: #4c5a86; margin-left: 5px; } .chip.maybe { background: #fff; border: 1px dashed #a3abb7; color: var(--sub); }
+.none { color: #a3abb7; } .bad { color: var(--bad); font-weight: 600; } .warn { color: var(--warn); font-weight: 600; }
+.det td { background: #fafbfd; padding: 8px 12px 14px 40px; } .det h4 { margin: 8px 0 2px; font-size: 14px; } .det ul { margin: 0; padding-left: 20px; font-size: 13px; }
+code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; overflow-wrap: anywhere; }
+.sec { padding: 4px 16px 14px; } .sec h3 { font-size: 15px; margin: 14px 0 4px; } .sec ul { margin: 4px 0; padding-left: 22px; }
+#toast { position: fixed; left: 50%; bottom: 26px; transform: translateX(-50%); background: var(--ink); color: #fff; padding: 9px 18px; border-radius: 8px; max-width: 90vw; }
+</style>
+</head>
+<body>
+<header>
+  <h1>👥 グループの逆引き</h1>
+  <a class="btn" href="{{ url_for('app_analyzer.index') }}">🔬 アプアナ</a>
+  <span class="sp"></span>
+  <a class="home" href="{{ url_for('app_analyzer.return_to_fujin') }}">🏠 FUJIN-Pダッシュボードに戻る</a>
+</header>
+<div class="wrap">
+  <div class="card">
+    <p><label class="btn main" id="pick" tabindex="0">全アプリパッケージを読み込む<input type="file" id="file" accept=".json,application/json" hidden></label>
+      <button id="csv" disabled>逆引き表を CSV で保存</button> <span id="src" class="note"></span></p>
+    <p class="note">アプシャの「全アプリのエクスポート」の JSON を選ぶと，どのアプリがどのグループを参照しているかを調べます．コードとランチャは JSON から，保存された設定はいまのサイトの DB から拾います．どちらも読むだけで，何も書き換えません．</p>
+    <div id="prog" hidden><progress id="pb" value="0" max="1"></progress><div id="pt" class="note"></div></div>
+    <p id="err" class="bad" hidden></p>
+  </div>
+  <div id="body" hidden>
+    <div class="tabs" role="tablist"><button role="tab" data-t="g">グループから</button><button role="tab" data-t="a">アプリから</button><button role="tab" data-t="x">いまのグループと合わない名前 <span id="nx"></span></button><button role="tab" data-t="o">調べきれない箇所 <span id="no"></span></button></div>
+    <div class="pane">
+      <div class="bar" id="bar"><input type="search" id="q" placeholder="グループ名・番号・アプリ名でしぼる" aria-label="しぼる">
+        <label id="lz"><input type="checkbox" id="zero"> 参照が見つからないグループだけ</label>
+        <label><input type="checkbox" id="maybe" checked> 「可能性」も見せる</label><span id="cnt" class="note"></span></div>
+      <div class="scroll" id="out"></div>
+    </div>
+  </div>
+</div>
+<div id="toast" role="status" hidden></div>
+<script>
+const BASE = {{ url_for('app_analyzer.index')|tojson }}, $ = id => document.getElementById(id);
+const el = (tag, at = {}, ...kids) => { const e = document.createElement(tag); for (const [k, v] of Object.entries(at)) { if (k === 'on') for (const [n, f] of Object.entries(v)) e.addEventListener(n, f); else if (v != null && v !== false) e.setAttribute(k, v === true ? '' : v); } e.append(...kids.flat(9).filter(x => x != null && x !== false)); return e; };
+const KIND = { launcher: ['カード', 'ランチャのカード'], code: ['コード', 'コードに名前で書かれている'], config: ['config', 'config.py の定数'], prefix: ['先頭一致', 'この文字列で始まるグループをまとめて扱う'], db: ['設定', 'DB に保存された設定'], literal: ['文字', '同じ文字列がある（グループの意味とは限らない）'] };
+let G = [], RES = null, tab = 'g', open = new Set(), byG = new Map(), odd = [], vary = [];
+let tt; const toast = t => { $('toast').textContent = t; $('toast').hidden = false; clearTimeout(tt); tt = setTimeout(() => $('toast').hidden = true, 3500); };
+const fold = s => String(s).normalize('NFKC').toLowerCase().trim();
+async function api(p, body) {
+  const r = await fetch(BASE + p, body ? { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : { credentials: 'same-origin' });
+  let j; try { j = await r.json(); } catch (e) { throw new Error('サーバの応答を読めません（' + r.status + '）'); }
+  if (!j.success) throw new Error(j.error || '失敗しました'); return j;
+}
+const label = a => a.display || a.app;
+
+/* 参照を，いまのグループに結びつける（名前は完全一致を優先し，なければ表記のゆれを許す） */
+function link() {
+  const id = new Map(G.map(g => [g.id, g])), ex = new Map(G.map(g => [g.name, g])), fo = new Map(); G.forEach(g => { if (!fo.has(fold(g.name))) fo.set(fold(g.name), g); });
+  byG = new Map(G.map(g => [g.id, new Map()])); odd = []; vary = [];
+  const tie = (g, a, r) => { const m = byG.get(g.id); if (!m.has(a.app)) m.set(a.app, { a, refs: [] }); m.get(a.app).refs.push(r); };
+  RES.apps.forEach(a => a.refs.forEach(r => {
+    if (r.kind === 'prefix') { G.filter(g => g.name.startsWith(r.name)).forEach(g => tie(g, a, { ...r, where: `「${r.name}」　${r.where}` })); return; }
+    const g = r.gid != null ? id.get(r.gid) : ex.get(r.name) || fo.get(fold(r.name));
+    if (!g) { if (r.kind !== 'literal' && !String(r.name).startsWith('__')) odd.push([a, r]); return; }
+    if (r.gid == null && r.name !== g.name && r.sure) vary.push([a, r, g]);
+    tie(g, a, r);
+  }));
+}
+const isSure = x => x.refs.some(r => r.sure);
+function chips(xs, text) {
+  const mb = $('maybe').checked, s = xs.filter(isSure), p = mb ? xs.filter(x => !isSure(x)) : [];
+  const one = (x, c) => { const ks = [...new Set(x.refs.filter(r => c || r.sure).map(r => KIND[r.kind][0]))]; return el('span', { class: 'chip' + (c ? ' maybe' : '') }, text(x), el('small', {}, ks.join('・'))); };
+  return [s.map(x => one(x)), p.map(x => one(x, true))];
+}
+const where = r => el('li', { class: r.sure ? '' : 'none' }, KIND[r.kind][1] + '：', el('code', {}, r.where), r.count ? `　${r.count} 件` : '', r.sure ? '' : '（可能性）');
+const refsOf = x => $('maybe').checked ? x.refs : x.refs.filter(r => r.sure);
+function rows(list, key, cells, det) {
+  return list.flatMap(x => { const k = tab + key(x), on = open.has(k); const tr = el('tr', { class: 'row' + (on ? ' open' : ''), tabindex: 0, 'aria-expanded': String(on), on: { click: () => { on ? open.delete(k) : open.add(k); draw(); }, keydown: e => { if (e.key === 'Enter') e.currentTarget.click(); } } }, cells(x)); return on ? [tr, el('tr', { class: 'det' }, el('td', { colspan: 4 }, det(x)))] : [tr]; });
+}
+function draw() {
+  document.querySelectorAll('[data-t]').forEach(b => b.setAttribute('aria-selected', b.dataset.t === tab));
+  $('bar').hidden = tab === 'x' || tab === 'o'; $('lz').hidden = tab !== 'g';
+  const q = fold($('q').value), hit = (...t) => !q || t.some(s => fold(s).includes(q)), out = [];
+  if (tab === 'g') {
+    let l = G.map(g => ({ g, xs: [...byG.get(g.id).values()] })), all = l.length;
+    if ($('zero').checked) l = l.filter(x => !x.xs.some(isSure));
+    l = l.filter(x => hit(x.g.name, x.g.no, ...x.xs.filter(y => $('maybe').checked || isSure(y)).flatMap(y => [label(y.a), y.a.app])));
+    $('cnt').textContent = `${l.length}／${all} グループ`;
+    out.push(el('table', {}, el('thead', {}, el('tr', {}, ['番号', 'グループ', '参照しているアプリ'].map(t => el('th', {}, t)))), el('tbody', {}, rows(l, x => x.g.id,
+      x => { const c = chips(x.xs, y => label(y.a)); return [el('td', { class: 'no' }, x.g.no), el('td', { class: 'nm' }, x.g.name), el('td', {}, c.flat().length ? c : el('span', { class: 'none' }, '見つかりません'))]; },
+      x => { const y = x.xs.filter(z => refsOf(z).length); return y.length ? y.map(z => [el('h4', {}, label(z.a), ' ', el('code', {}, z.a.app)), el('ul', {}, refsOf(z).map(where))]) : 'コード，ランチャ，調べた設定のどこにも参照が見つかりません．消す前に「調べきれない箇所」も確かめてください．'; }))));
+  } else if (tab === 'a') {
+    const l = RES.apps.map(a => ({ a, gs: G.map(g => { const m = byG.get(g.id).get(a.app); return m && { g, refs: m.refs }; }).filter(Boolean) })).filter(x => hit(label(x.a), x.a.app, ...x.gs.map(y => y.g.name)));
+    $('cnt').textContent = `${l.length}／${RES.apps.length} アプリ`;
+    out.push(el('table', {}, el('thead', {}, el('tr', {}, ['アプリ', '参照しているグループ'].map(t => el('th', {}, t)))), el('tbody', {}, rows(l, x => x.a.app,
+      x => { const c = chips(x.gs, y => y.g.name); return [el('td', { class: 'nm' }, label(x.a), el('br'), el('code', { class: 'none' }, x.a.app)), el('td', {}, c.flat().length ? c : el('span', { class: 'none' }, '見つかりません'))]; },
+      x => { const y = x.gs.filter(z => refsOf(z).length); return y.length ? y.map(z => [el('h4', {}, z.g.name), el('ul', {}, refsOf(z).map(where))]) : '参照は見つかりません．'; }))));
+  } else if (tab === 'x') {
+    const grp = (list, f) => { const m = new Map(); list.forEach(x => { const k = f(x); if (!m.has(k)) m.set(k, []); m.get(k).push(x); }); return [...m]; };
+    const li = ([k, xs]) => el('li', {}, el('b', {}, k), el('ul', {}, xs.map(([a, r]) => el('li', {}, label(a) + '　' + KIND[r.kind][0] + '：', el('code', {}, r.where), r.count ? `　${r.count} 件` : ''))));
+    const part = (t, n, a) => [el('h3', {}, t), el('p', { class: 'note' }, n), a.length ? el('ul', {}, a.map(li)) : el('p', {}, 'ありません．')];
+    out.push(el('div', { class: 'sec' },
+      part('いまは無いグループを指しているもの', '改名や削除で取り残されたか，はじめから作られていない名前です．その参照は，だれにも当てはまりません．', grp(odd.filter(x => x[1].sure), ([, r]) => r.gid != null ? 'ID ' + r.gid : r.name)),
+      part('無い名前かもしれないもの', 'グループを指すのか，はっきりしないものです．担当名など，グループでない値も混じります．', grp(odd.filter(x => !x[1].sure), ([, r]) => r.gid != null ? 'ID ' + r.gid : r.name)),
+      part('表記がゆれているもの', '全角と半角，大文字と小文字などの違いがあります．場所によっては別の名前とみなされます．', grp(vary, ([, r, g]) => `${r.name}　→　いまの名前：${g.name}`))));
+  } else {
+    const o = RES.apps.filter(a => (a.open || []).length), e = RES.apps.filter(a => (a.errors || []).length);
+    out.push(el('div', { class: 'sec' }, el('p', { class: 'note' }, '「参照が見つからない」と出たグループでも，次の箇所で使われている可能性は残ります．'),
+      el('h3', {}, 'グループ名を実行のときに決めている箇所'), o.length ? el('ul', {}, o.map(a => el('li', {}, el('b', {}, label(a)), el('ul', {}, a.open.map(x => el('li', {}, el('code', {}, x.where), '　渡している式：', el('code', {}, x.expr))))))) : el('p', {}, 'ありません．'),
+      el('h3', {}, '読めなかったもの'), e.length ? el('ul', {}, e.map(a => el('li', {}, el('b', {}, label(a)), el('ul', {}, a.errors.map(x => el('li', {}, x)))))) : el('p', {}, 'ありません．'),
+      el('h3', {}, 'はじめから調べていないもの'), el('ul', {}, el('li', {}, '名前に group を含まない列に保存されたグループ（権限の相手を表す subject などの列は調べています）'), el('li', {}, 'パッケージに入らないファイル（サイトの外の定期実行など）'), el('li', {}, '画面の説明文やコメントに書かれたグループ名'))));
+  }
+  $('out').replaceChildren(...out);
+}
+async function load() {
+  const j = await api('api/groups/refs'); G = j.groups; RES = j.result; $('body').hidden = !RES; $('csv').disabled = !RES; if (!RES) return;
+  $('src').textContent = `いまの結果：${RES.source || ''}　${RES.generated_at || ''} 書き出し，${j.created_at} に調査，${RES.apps.length} アプリ` + (RES.db === false ? '（別のサイトのパッケージなので，DB の設定は調べていません）' : '');
+  link(); $('nx').textContent = odd.length + vary.length || ''; $('no').textContent = RES.apps.reduce((n, a) => n + (a.open || []).length + (a.errors || []).length, 0) || ''; draw();
+}
+async function run(file) {
+  $('err').hidden = true; $('prog').hidden = false; $('pb').value = 0; $('pt').textContent = 'ファイルを読んでいます…'; $('file').disabled = true;
+  try {
+    let d; try { d = JSON.parse((await file.text()).replace(/^\ufeff/, '')); } catch (e) { throw new Error('JSON として読めません：' + e.message); }
+    const b = d.bootstrap || {}, ps = [];
+    if (d.export_type === 'fujinp_apps_overview') {
+      ps.push(...(d.apps || []), b.admin, b.app_share, b.platform);
+      if (b.kernel) ps.push({ ...b.kernel, app_name: '_kernel', display_name: 'カーネル' });
+    } else throw new Error('全アプリパッケージ（fujinp_apps_overview）ではありません．アプシャの「全アプリのエクスポート」で書き出した JSON を選んでください');
+    const seen = new Set(), list = ps.filter(p => p && p.app_name && !seen.has(p.app_name) && seen.add(p.app_name)), apps = []; let db = true;
+    for (const [i, p] of list.entries()) {
+      const name = p.app_name === '_platform' ? '共通テーブル' : p.display_name || p.app_name;
+      $('pt').textContent = `${i + 1}／${list.length}　${name} を調べています`; $('pb').value = i / list.length;
+      const files = (p.files || []).filter(f => typeof f.content === 'string' && f.encoding !== 'base64' && /\.(py|html|js|json)$/.test(f.path) && f.content.length < 2e6).map(f => ({ path: f.path, content: f.content }));
+      const skip = (p.files || []).filter(f => typeof f.content === 'string' && /\.(py|html|js)$/.test(f.path) && f.content.length >= 2e6).map(f => f.path + '：大きすぎるので調べていません');
+      try {
+        const r = await api('api/groups/scan', { app_name: p.app_name, site_url: d.site_url || p.site_url || '', launchers: (p.registry || {}).launchers || [], tables: (p.tables || []).map(t => ({ table_name: t.table_name, db_target: t.db_target })), files });
+        if (!r.db) db = false; apps.push({ app: p.app_name, display: name, refs: r.refs, open: r.open, errors: [...skip, ...r.errors] });
+      } catch (e) { apps.push({ app: p.app_name, display: name, refs: [], open: [], errors: [...skip, '調べられませんでした：' + e.message] }); }
+    }
+    (d.export_errors || []).forEach(x => apps.push({ app: x.app_name, display: x.app_name, refs: [], open: [], errors: ['パッケージの書き出しに失敗しているアプリです：' + (x.error || '')] }));
+    apps.sort((a, b) => label(a).localeCompare(label(b), 'ja'));
+    $('pt').textContent = '保存しています…'; await api('api/groups/refs', { source: d.site_url || d.site_name || '', generated_at: d.generated_at || '', db, apps });
+    open.clear(); tab = 'g'; await load(); toast('調べ終わりました');
+  } catch (e) { $('err').textContent = e.message; $('err').hidden = false; }
+  finally { $('prog').hidden = true; $('file').disabled = false; }
+}
+$('file').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) run(f); });
+$('pick').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('file').click(); } });
+document.querySelectorAll('[data-t]').forEach(b => b.addEventListener('click', () => { tab = b.dataset.t; draw(); }));
+['q', 'zero', 'maybe'].forEach(i => $(i).addEventListener('input', draw));
+$('csv').addEventListener('click', () => {
+  const c = v => { v = String(v ?? ''); if (/^[=+\-@\t\r]/.test(v)) v = "'" + v; return '"' + v.replace(/"/g, '""') + '"'; }, L = [['番号', 'グループ', 'アプリ', 'アプリ名（英字）', '種類', '確かさ', '場所', '件数']];
+  G.forEach(g => { const xs = [...byG.get(g.id).values()]; if (!xs.length) L.push([g.no, g.name, '', '', '', '参照が見つからない', '', '']); xs.forEach(x => x.refs.forEach(r => L.push([g.no, g.name, label(x.a), x.a.app, KIND[r.kind][0], r.sure ? '確実' : '可能性', r.where, r.count || '']))); });
+  const a = el('a', { href: URL.createObjectURL(new Blob(['\ufeff' + L.map(r => r.map(c).join(',')).join('\r\n')], { type: 'text/csv' })), download: 'group_refs.csv' }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+});
+load().catch(e => { $('err').textContent = e.message; $('err').hidden = false; });
+</script>
+</body>
+</html>

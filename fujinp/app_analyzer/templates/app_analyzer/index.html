@@ -1,0 +1,494 @@
+{#
+  This file is part of FUJIN-P.
+  SPDX-FileCopyrightText: 2026 Toyoaki Nishida
+  SPDX-License-Identifier: AGPL-3.0-or-later
+  Source: https://github.com/u-fukuchiyama/fujin-p
+#}
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>アプアナ</title>
+<style>
+:root { --ink: #1f2937; --sub: #5b6574; --line: #d5dae1; --bg: #eceff3; --act: #1d4ed8; --sel: #e6edfd; --bad: #b91c1c; --warn: #92400e; }
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { font-family: 'Hiragino Kaku Gothic ProN', 'Noto Sans JP', sans-serif; font-size: 13px; color: var(--ink); background: var(--bg);
+       display: grid; grid-template: auto minmax(0, 1fr) / 280px minmax(0, 1fr); }
+button, input, select, textarea { font: inherit; color: inherit; }
+button, .btn { border: 1px solid var(--line); background: #fff; border-radius: 6px; padding: 5px 10px; cursor: pointer; white-space: nowrap; }
+button:hover:not(:disabled), .btn:hover { border-color: var(--act); }
+button:disabled { opacity: .45; cursor: default; }
+button.main, .btn.main { background: var(--act); border-color: var(--act); color: #fff; font-weight: 600; }
+:focus-visible { outline: 2px solid var(--act); outline-offset: 1px; }
+[hidden] { display: none !important; }
+header { grid-column: 1 / -1; display: flex; align-items: center; gap: 12px; padding: 8px 16px; background: var(--ink); color: #fff; }
+header h1 { font-size: 16px; margin: 0; white-space: nowrap; }
+header select { flex: 0 1 420px; min-width: 0; border: 0; border-radius: 6px; padding: 6px; background: #fff; color: var(--ink); }
+header .sp { flex: 1; }
+header a { background: #ef4444; color: #fff; text-decoration: none; font-weight: 700; border-radius: 20px; padding: 6px 14px; white-space: nowrap; }
+header .btn, header button { color: var(--ink); }
+
+aside { background: #fff; border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
+aside section { padding: 10px 14px; border-bottom: 1px solid var(--line); }
+aside h2 { font-size: 13px; margin: 0 0 6px; display: flex; align-items: center; gap: 8px; }
+aside h2 span { flex: 1; } aside h2 button { padding: 2px 8px; font-weight: 400; font-size: 12px; }
+.roles { max-height: 42%; overflow: auto; }
+.roles label { display: flex; gap: 7px; padding: 3px 6px; margin: 0 -6px; border-radius: 4px; line-height: 1.45; cursor: pointer; }
+.roles label:hover { background: #f1f4f8; } .roles label:has(:checked) { background: var(--sel); font-weight: 600; }
+.note { color: var(--sub); font-size: 12px; line-height: 1.6; margin: 4px 0 0; }
+.tree { flex: 1; min-height: 100px; overflow: auto; }
+.tree button { display: block; width: 100%; text-align: left; border: 0; border-radius: 4px; padding: 4px 6px; white-space: normal; line-height: 1.4; }
+.tree button:hover { background: #f1f4f8; } .tree button.on { background: var(--sel); font-weight: 600; }
+.tree button.no { color: #a3abb7; }
+.kind { color: var(--sub); font-size: 11px; font-weight: 400; margin-left: 5px; }
+
+main { min-width: 0; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); }
+main.live { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.work { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.tabs { display: flex; gap: 4px; padding: 8px 12px 0; background: #fff; border-bottom: 1px solid var(--line); align-items: flex-end; flex-wrap: wrap; }
+.tabs [role=tab] { border-radius: 6px 6px 0 0; border-bottom: 0; background: #f1f4f8; }
+.tabs [role=tab][aria-selected=true] { background: var(--act); border-color: var(--act); color: #fff; font-weight: 600; }
+.tabs .sp { flex: 1; } .tabs #btnLive { margin-bottom: 6px; }
+.pane { flex: 1; min-height: 0; overflow: auto; background: #fff; }
+#paneFig { display: flex; flex-direction: column; overflow: hidden; }
+.tools { display: flex; gap: 6px; padding: 7px 12px; align-items: center; flex-wrap: wrap; border-bottom: 1px solid #e8ebf0; }
+.tools b { flex: 1; min-width: 160px; font-size: 14px; }
+#canvas { flex: 1; min-height: 0; overflow: auto; padding: 12px; }
+#canvas svg { max-width: none !important; display: block; }
+#canvas g.node { cursor: pointer; } #canvas g.dim, #canvas path.dim, #canvas g.edgeLabel.dim { opacity: .22; }
+#canvas g.sel > * { stroke-width: 4px !important; stroke: #1d4ed8 !important; } #canvas g.sel .label * { stroke: none !important; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 12px; padding: 5px 12px; font-size: 12px; color: var(--sub); border-top: 1px solid #e8ebf0; }
+.legend i { display: inline-block; width: 22px; height: 11px; border: 2px solid; border-radius: 6px; vertical-align: -1px; margin-right: 4px; }
+.detail { flex: none; max-height: 36%; overflow: auto; background: #f8f9fb; border-top: 2px solid var(--line); padding: 9px 14px; }
+.detail h3 { margin: 0 0 6px; font-size: 14px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.detail dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 12px; margin: 0; line-height: 1.6; }
+.detail dt { color: var(--sub); } .detail dd { margin: 0; overflow-wrap: anywhere; }
+.src { color: var(--sub); font-size: 12px; } code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; }
+.bad { color: var(--bad); font-weight: 700; } .warn { color: var(--warn); font-weight: 700; } .good { color: #166534; font-weight: 700; } .no { color: #a3abb7; }
+
+table { border-collapse: separate; border-spacing: 0; width: 100%; }
+th { position: sticky; top: 0; z-index: 1; background: #f1f4f8; font-weight: 600; text-align: left; vertical-align: bottom; }
+th, td { padding: 5px 8px; border-bottom: 1px solid #e8ebf0; line-height: 1.45; }
+th.r, td.r { text-align: center; min-width: 52px; border-left: 1px solid #e8ebf0; } th.r { font-size: 12px; } th.r.on, td.r.on { background: var(--sel); }
+tr.scr td { background: #f8f9fb; font-weight: 600; } tbody tr { cursor: pointer; } tbody tr:hover td { background: #f1f4f8; } tr.cur td { background: var(--sel); }
+td.first { min-width: 170px; } td.cond { min-width: 130px; } td.dest { min-width: 150px; }
+.prose { padding: 14px 18px; line-height: 1.75; max-width: 860px; } .prose h2 { font-size: 15px; margin: 18px 0 6px; } .prose h2:first-child { margin-top: 0; }
+.item { border-left: 4px solid var(--line); padding: 4px 12px; margin: 10px 0; } .item.check { border-color: #d97706; }
+.item p { margin: 2px 0; } .item button { padding: 1px 8px; font-size: 12px; margin: 3px 4px 0 0; }
+.prose ul { margin: 4px 0; padding-left: 20px; }
+#request { width: 100%; height: 420px; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; border: 1px solid var(--line); border-radius: 6px; padding: 10px; }
+
+.real { min-width: 0; min-height: 0; display: flex; flex-direction: column; border-left: 3px solid #7c2d12; background: #fff; }
+.real .tools { background: #fff7ed; } .real .tools input { width: 74px; border: 1px solid var(--line); border-radius: 6px; padding: 4px 6px; }
+.real .tools code { flex: 1; min-width: 120px; overflow-wrap: anywhere; }
+.real p { margin: 0; padding: 5px 12px; font-size: 12px; color: #7c2d12; background: #fff7ed; line-height: 1.5; }
+.real iframe { flex: 1; width: 100%; border: 0; min-height: 0; }
+#toast { position: fixed; left: 50%; bottom: 26px; transform: translateX(-50%); background: var(--ink); color: #fff; padding: 9px 18px; border-radius: 8px; z-index: 9; max-width: 90vw; }
+#errs { background: #fef2f2; border-bottom: 1px solid #fecaca; padding: 10px 16px; max-height: 40%; overflow: auto; line-height: 1.6; flex: none; }
+#errs ul { margin: 4px 0; padding-left: 20px; }
+body.drop::after { content: 'ここに落とすと読み込みます'; position: fixed; inset: 0; background: rgba(29,78,216,.82); color: #fff; font-size: 22px; display: grid; place-content: center; z-index: 20; }
+@media (max-width: 900px) {
+  html, body { height: auto; } body { display: block; } header { flex-wrap: wrap; } header select { flex: 1 1 200px; }
+  .roles, .tree { max-height: 200px; } .work, .real { height: 90vh; } main.live { grid-template-columns: minmax(0, 1fr); } .real { border-left: 0; border-top: 3px solid #7c2d12; }
+}
+</style>
+</head>
+<body>
+<header>
+  <h1>🔬 アプアナ</h1>
+  <select id="maps" aria-label="見取り図を選ぶ"></select>
+  <label class="btn main" tabindex="0" id="pickBtn">見取り図を読み込む<input type="file" id="file" accept=".json,application/json" hidden></label>
+  <button id="btnDel" disabled>削除</button>
+  <span class="sp"></span>
+  <a class="btn" style="color:var(--ink);background:#fff;border-radius:6px;font-weight:400" href="{{ url_for('app_analyzer.groups_page') }}">👥 グループの逆引き</a>
+  <a href="{{ url_for('app_analyzer.return_to_fujin') }}">🏠 FUJIN-Pダッシュボードに戻る</a>
+</header>
+
+<aside>
+  <section class="roles">
+    <h2><span>立場を選んで見る</span><button id="btnClear">すべて外す</button></h2>
+    <div id="roles"></div>
+    <p class="note">選んだ立場では使えないものが薄くなります．兼ねている人は複数選んでください．</p>
+  </section>
+  <section class="tree"><h2>画面</h2><div id="tree"></div></section>
+</aside>
+
+<main id="main">
+  <div class="work">
+    <div class="tabs" role="tablist">
+      <button role="tab" data-tab="Fig">図</button>
+      <button role="tab" data-tab="Tab">権限の一覧</button>
+      <button role="tab" data-tab="Find">気づいた点 <span id="nFind"></span></button>
+      <button role="tab" data-tab="Req">JSONの作り方</button>
+      <span class="sp"></span>
+      <button id="btnLive" aria-pressed="false" disabled>実際の画面を横に並べる</button>
+    </div>
+    <div id="errs" hidden></div>
+    <div class="pane" id="paneFig">
+      <div class="tools">
+        <b id="figTitle"></b>
+        <button id="btnAll">全体図</button>
+        <button data-zoom="0.8" aria-label="縮小">－</button><button data-zoom="1.25" aria-label="拡大">＋</button><button id="btnFit">幅に合わせる</button>
+        <button id="btnCopy">マーメイドの文をコピー</button>
+      </div>
+      <div id="canvas"></div>
+      <div class="legend">
+        <span><i style="border-color:#64748b;border-radius:0"></i>画面</span>
+        <span><i style="border-color:#2563eb"></i>移る・開く</span><span><i style="border-color:#94a3b8"></i>読む</span>
+        <span><i style="border-color:#dc2626"></i>データが変わる</span><span><i style="border-color:#d97706"></i>通知・送信</span><span><i style="border-color:#16a34a"></i>ダウンロード</span>
+        <span>線の文字：使える立場【条件】</span>
+      </div>
+    </div>
+    <div class="pane" id="paneTab" hidden></div>
+    <div class="pane" id="paneFind" hidden><div class="prose" id="find"></div></div>
+    <div class="pane" id="paneReq" hidden>
+      <div class="prose">
+        <h2>見取り図の作り方</h2>
+        <ol>
+          <li>アプシャで，調べたいアプリのパッケージを書き出します．</li>
+          <li>Claude にそのパッケージを添付し，下の依頼文を貼り付けて送ります．</li>
+          <li>返ってきた JSON ファイルを，上の「見取り図を読み込む」で読み込みます（この画面に落としても読み込めます）．</li>
+        </ol>
+        <p><button class="main" id="btnReq">依頼文をコピー</button></p>
+        <textarea id="request" readonly aria-label="Claudeへの依頼文">{{ request_text }}</textarea>
+      </div>
+    </div>
+    <div class="detail" id="detail" hidden></div>
+  </div>
+  <div class="real" id="real" hidden>
+    <div class="tools"><code id="realPath"></code><span id="params"></span><button id="btnGo" class="main">選んだ画面を開く</button><button id="btnNew">別のタブで</button></div>
+    <p>本物のサイトを，いまのあなた（admin）の権限で開いています．保存や送信は本当に行われます．画面を移ると，左の図も付いてきます．</p>
+    <iframe id="frame" title="実際の画面"></iframe>
+  </div>
+</main>
+<div id="toast" role="status" hidden></div>
+
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10.9.0/dist/mermaid.min.js"></script>
+<script>
+const BASE = {{ url_for('app_analyzer.index')|tojson }};
+const $ = id => document.getElementById(id);
+const el = (tag, attrs = {}, ...kids) => {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === 'on') for (const [ev, f] of Object.entries(v)) e.addEventListener(ev, f);
+    else if (v === true) e.setAttribute(k, ''); else if (v !== false && v != null) e.setAttribute(k, v);
+  }
+  e.append(...kids.flat().filter(x => x != null && x !== false)); return e;
+};
+const KIND = { page: '画面', tab: 'タブ', modal: '窓', panel: '区画' };
+const EFFECT = { navigate: '移る・開く', read: '読む', write: 'データが変わる', download: 'ダウンロード', notify: '通知・送信' };
+const CONTROL = { button: 'ボタン', link: 'リンク', tab: 'タブ', form: 'フォーム', auto: '自動' };
+const STATE = { ok: ['●', '使える', 'good'], denied: ['▲', 'ボタンは出るが，処理で断られる', 'bad'],
+                hidden: ['△', 'ボタンは出ないが，処理は通る', 'warn'], no: ['–', '使えない', 'no'] };
+const ALL = '*';
+let M = null, LIVE = null, mapId = null, S = {}, A = {}, R = {}, chosen = new Set(), cur = ALL, sel = null, tab = 'Fig', zoom = 1, src = '', drawNo = 0, paramVals = {};
+
+let toastT; function toast(t) { $('toast').textContent = t; $('toast').hidden = false; clearTimeout(toastT); toastT = setTimeout(() => $('toast').hidden = true, 3500); }
+async function api(path, opt = {}) {
+  let j; const r = await fetch(BASE + path, { credentials: 'same-origin', ...opt });
+  try { j = await r.json(); } catch (e) { throw new Error('サーバの応答を読めません（' + r.status + '）'); }
+  if (!j.success) { const e = new Error(j.error || '失敗しました'); e.list = j.errors; throw e; }
+  return j;
+}
+async function copy(text) {
+  try { await navigator.clipboard.writeText(text); }
+  catch (e) { const t = el('textarea', { style: 'position:fixed;opacity:0' }); t.value = text; document.body.append(t); t.select(); document.execCommand('copy'); t.remove(); }
+  toast('コピーしました');
+}
+
+/* ---------- 権限の計算 ---------- */
+function holds(ids) {                       // 選んだ立場が自動的に持つ立場も含める
+  const h = new Set(M.roles.filter(r => r.kind === 'login' || r.kind === 'public').map(r => r.id));
+  const add = id => { if (!R[id] || (h.has(id) && !ids.has(id))) return; if (add.seen.has(id)) return; add.seen.add(id); h.add(id); (R[id].includes || []).forEach(add); };
+  add.seen = new Set(); ids.forEach(add); return h;
+}
+const pass = (r, h) => !r || ((r.any || []).some(x => h.has(x)) && !(r.except || []).some(x => h.has(x)));
+function screenOk(id, h) { for (let s = S[id], n = 0; s && n < 50; s = S[s.parent], n++) if (!pass(s.allowed, h) || !pass(s.shown, h)) return false; return true; }
+function state(a, h) {
+  const show = screenOk(a.screen, h) && pass(a.shown, h), go = pass(a.allowed, h);
+  return show ? (go ? 'ok' : 'denied') : (a.allowed && go && ['write', 'notify', 'download'].includes(a.effect) ? 'hidden' : 'no');
+}
+const rname = id => R[id] ? R[id].label || id : id;
+function ruleText(r) {
+  if (!r) return '';
+  return (r.any || []).map(rname).join('・') + ((r.except || []).length ? '（' + r.except.map(rname).join('・') + 'を除く）' : '');
+}
+const same = (a, b) => ['any', 'except'].every(k => [...(a[k] || [])].sort().join('\n') === [...(b[k] || [])].sort().join('\n'));
+function permText(a) {
+  const w = (a.shown && a.shown.when) || (a.allowed && a.allowed.when), tail = w ? '【' + w + '】' : '';
+  if (a.shown && a.allowed && !same(a.shown, a.allowed)) return '表示 ' + ruleText(a.shown) + '／処理 ' + ruleText(a.allowed) + tail;
+  return (ruleText(a.shown || a.allowed) || '画面を見る人') + tail;
+}
+const kids = id => M.screens.filter(s => s.parent === id);
+const path = id => { const p = []; for (let s = S[id], n = 0; s && n < 50; s = S[s.parent], n++) p.unshift(s.title || s.id); return p.join(' › '); };
+
+/* ---------- 図 ---------- */
+const mm = t => String(t).replace(/#/g, '#35;').replace(/"/g, '#quot;').replace(/</g, '#lt;').replace(/>/g, '#gt;').replace(/`/g, '#96;').replace(/\\/g, '#92;').replace(/\s+/g, ' ');
+const cut = (t, n) => { t = [...String(t)]; return t.length > n ? t.slice(0, n - 1).join('') + '…' : t.join(''); };
+function wrap(t, n) { const c = [...t], o = []; while (c.length) o.push(mm(c.splice(0, n).join(''))); return o.join('<br/>'); }
+function build() {
+  const out = ['flowchart LR'], node = {}, links = []; let no = 0, eno = 0;
+  const h = chosen.size ? holds(chosen) : null;
+  const scr = (id, main) => {
+    const k = 's:' + id; if (node[k]) return node[k].n;
+    const s = S[id], n = 'S' + no++, t = `"${wrap(cut(s.title || id, 40), 16)}<br/><small>${KIND[s.kind]}</small>"`;
+    out.push(`${n}${s.kind === 'modal' ? `(${t})` : s.kind === 'page' ? `[${t}]` : `[/${t}/]`}:::${main ? 'here' : 'screen'}`);
+    node[k] = { n, id, type: 's', dim: h && !screenOk(id, h) }; return n;
+  };
+  const outside = name => { const k = 'o:' + name; if (!node[k]) { const n = 'O' + no++; out.push(`${n}[["${wrap(cut(name, 40), 16)}<br/><small>アプリの外</small>"]]:::out`); node[k] = { n, type: 'o' }; } return node[k].n; };
+  const line = (a, b, text, dot, dim) => { out.push(`${a} ${dot ? '-.->' : '-->'}${text ? `|"${wrap(cut(text, 80), 20)}"|` : ''} ${b}`); links.push(dim); eno++; };
+
+  if (cur === ALL) {
+    M.screens.forEach(s => scr(s.id));
+    const g = new Map();
+    M.actions.forEach(a => { const t = a.to ? 's:' + a.to : a.to_outside ? 'o:' + a.to_outside : null; if (!t || a.to === a.screen) return; const k = a.screen + '\n' + t; if (!g.has(k)) g.set(k, []); g.get(k).push(a); });
+    const reached = new Set();
+    g.forEach((as, k) => {
+      const [f, t] = k.split('\n'), id = t.slice(2); reached.add(id + '<' + f);
+      const text = as.slice(0, 3).map(a => cut(a.label, 16) + '〔' + cut(permText(a), 34) + '〕').join('　') + (as.length > 3 ? '　ほか' + (as.length - 3) : '');
+      line(scr(f), t[0] === 's' ? scr(id) : outside(id), text, false, h && as.every(a => state(a, h) !== 'ok'));
+    });
+    M.screens.forEach(s => { if (s.parent && !reached.has(s.id + '<' + s.parent)) line(scr(s.parent), scr(s.id), s.kind === 'panel' ? '含む' : '', true, h && !screenOk(s.id, h)); });
+  } else {
+    const open = [], walk = id => { open.push(id); kids(id).filter(k => k.kind === 'panel' || k.kind === 'tab').forEach(k => walk(k.id)); }; walk(cur);
+    const root = scr(cur, true), inc = new Map();
+    M.actions.forEach(a => { if (a.to === cur && !open.includes(a.screen)) { if (!inc.has(a.screen)) inc.set(a.screen, []); inc.get(a.screen).push(a); } });
+    inc.forEach((as, f) => line(scr(f), root, as.slice(0, 2).map(a => cut(a.label, 16)).join('・') + (as.length > 2 ? 'ほか' : ''), true, h && as.every(a => state(a, h) !== 'ok')));
+    if (S[cur].parent && !inc.has(S[cur].parent)) line(scr(S[cur].parent), root, '', true);
+    open.slice(1).forEach(id => { const s = S[id], r = s.shown || s.allowed; line(scr(s.parent), scr(id), r ? ruleText(r) + (r.when ? '【' + r.when + '】' : '') : '', false, h && !screenOk(id, h)); });
+    M.actions.filter(a => open.includes(a.screen)).forEach(a => {
+      const n = 'A' + no++; out.push(`${n}(["${wrap(cut(a.label || a.id, 36), 18)}${a.control === 'auto' ? '<br/><small>自動</small>' : ''}"]):::${a.effect}`);
+      const dim = h && state(a, h) !== 'ok'; node['a:' + a.id] = { n, id: a.id, type: 'a', dim };
+      line(scr(a.screen), n, permText(a), false, dim);
+      if (a.to) line(n, scr(a.to), '', false, dim); else if (a.to_outside) line(n, outside(a.to_outside), '', false, dim);
+    });
+  }
+  out.push('classDef screen fill:#f1f5f9,stroke:#64748b,color:#1f2937', 'classDef here fill:#1f2937,stroke:#1f2937,color:#ffffff', 'classDef out fill:#ffffff,stroke:#94a3b8,color:#5b6574,stroke-dasharray:4 3',
+    'classDef navigate fill:#eff6ff,stroke:#2563eb,color:#1f2937', 'classDef read fill:#ffffff,stroke:#94a3b8,color:#1f2937', 'classDef write fill:#fef2f2,stroke:#dc2626,color:#1f2937',
+    'classDef notify fill:#fffbeb,stroke:#d97706,color:#1f2937', 'classDef download fill:#f0fdf4,stroke:#16a34a,color:#1f2937');
+  return { text: out.join('\n'), node, links };
+}
+async function draw(keep) {
+  if (!M) return;
+  const no = ++drawNo, b = build(); src = b.text;
+  $('figTitle').textContent = cur === ALL ? '全体図：画面のつながり' : path(cur);
+  const c = $('canvas'), pos = keep ? [c.scrollLeft, c.scrollTop] : [0, 0];
+  if (!window.mermaid) { c.replaceChildren(el('p', {}, 'マーメイドを読み込めないので，図を描けません．「権限の一覧」は使えます．')); return; }
+  let r;
+  try { r = await mermaid.render('fig' + no, b.text); }
+  catch (e) { if (no === drawNo) c.replaceChildren(el('p', { class: 'bad' }, '図を描けませんでした：' + e.message)); document.getElementById('dfig' + no)?.remove(); return; }
+  if (no !== drawNo) return;
+  c.innerHTML = r.svg;                       // 文字はすべて mm() で無害化してからマーメイドに渡している
+  const svg = c.querySelector('svg'), vb = svg.viewBox.baseVal; svg.dataset.w = vb.width; svg.dataset.h = vb.height; size();
+  const by = {}; Object.values(b.node).forEach(x => by[x.n] = x);
+  svg.querySelectorAll('g.node').forEach(g => {
+    const x = by[(g.id.match(/^flowchart-([SAO]\d+)-/) || [])[1]]; if (!x) return;
+    if (x.dim) g.classList.add('dim');
+    if (x.type === 'o') return;
+    if (x.type === 'a') g.dataset.action = x.id; else g.dataset.screen = x.id;
+    g.setAttribute('tabindex', 0); g.setAttribute('role', 'button');
+    const f = () => x.type === 'a' ? pick('a', x.id) : go(x.id);
+    g.addEventListener('click', f); g.addEventListener('keydown', e => { if (e.key === 'Enter') f(); });
+  });
+  const ps = svg.querySelectorAll('.edgePaths > path'), ls = svg.querySelectorAll('.edgeLabels > g.edgeLabel');
+  b.links.forEach((d, i) => { if (d) { ps[i]?.classList.add('dim'); ls[i]?.classList.add('dim'); } });
+  mark(); c.scrollLeft = pos[0]; c.scrollTop = pos[1];
+}
+function size() { const s = $('canvas').querySelector('svg'); if (s) { s.style.width = s.dataset.w * zoom + 'px'; s.style.height = s.dataset.h * zoom + 'px'; } }
+function mark() { document.querySelectorAll('#canvas g.node').forEach(g => g.classList.toggle('sel', !!sel && sel[0] === 'a' && g.dataset.action === sel[1])); document.querySelectorAll('#paneTab tr[data-k]').forEach(t => t.classList.toggle('cur', !!sel && t.dataset.k === sel.join(':'))); }
+
+/* ---------- 選択と詳細 ---------- */
+function go(id, keepSel) { cur = id; if (!keepSel) sel = id === ALL ? null : ['s', id]; tree(); detail(); realBar(); draw(); }
+function pick(t, id, show) {
+  sel = [t, id]; const scr = t === 'a' ? A[id].screen : id;
+  let base = scr; while (S[base] && S[base].parent && ['panel', 'tab'].includes(S[base].kind)) base = S[base].parent;
+  if (show && cur !== scr && cur !== base) { cur = base; tree(); draw(); }
+  detail(); realBar(); mark();
+}
+function ruleDd(r, none) {
+  if (!r) return el('dd', {}, none);
+  return el('dd', {}, ruleText(r), r.when ? '【' + r.when + '】' : '', r.source ? el('span', { class: 'src' }, '　' + r.source) : '');
+}
+function detail() {
+  const d = $('detail'); d.hidden = !sel || !M; if (d.hidden) return;
+  const x = sel[0] === 'a' ? A[sel[1]] : S[sel[1]], act = sel[0] === 'a', rows = [];
+  const add = (t, ...v) => rows.push(el('dt', {}, t), ...(v[0] instanceof HTMLElement && v[0].tagName === 'DD' ? v : [el('dd', {}, ...v)]));
+  const h3 = el('h3', {}, act ? x.label || x.id : x.title || x.id, el('span', { class: 'kind' }, act ? CONTROL[x.control] + '・' + EFFECT[x.effect] : KIND[x.kind]));
+  if (chosen.size) { const h = holds(chosen); const st = act ? STATE[state(x, h)] : STATE[screenOk(x.id, h) ? 'ok' : 'no']; h3.append(el('span', { class: st[2] }, st[0] + ' ' + (act ? st[1] : st[0] === '●' ? '見える' : '見えない'))); }
+  if (act) {
+    const s = S[x.screen]; h3.append(el('button', { on: { click: () => go(x.screen, true) } }, '置き場所：' + (s.title || s.id)));
+    if (x.to) h3.append(el('button', { on: { click: () => go(x.to) } }, '移り先：' + (S[x.to].title || x.to)));
+    if (x.selector && !$('real').hidden) h3.append(el('button', { on: { click: flash } }, '実際の画面で示す'));
+    add('ボタンを出す', ruleDd(x.shown, '画面を見る人すべて'));
+    add('処理を通す', ruleDd(x.allowed, (x.calls || []).length ? '記載なし' : 'サーバを呼ばない（画面の中だけの動き）'));
+    if ((x.calls || []).length) add('呼ぶ先', ...x.calls.flatMap((c, i) => [i ? '，' : '', el('code', {}, c.method + ' ' + c.path)]));
+    if (x.to_outside) add('移り先', x.to_outside + '（アプリの外）');
+  } else {
+    if (x.path) add('URL', el('code', {}, x.path));
+    add('見られる人', ruleDd(x.allowed || x.shown, x.parent ? '「' + (S[x.parent].title || x.parent) + '」を見る人すべて' : '記載なし'));
+    if (x.allowed && x.shown) add('画面側の条件', ruleDd(x.shown));
+    if (x.shows) add('見えるもの', x.shows);
+  }
+  if (x.note) add('メモ', x.note);
+  const fs = (M.findings || []).filter(f => (f.refs || []).includes(x.id));
+  if (fs.length) add('気づいた点', el('dd', {}, fs.map(f => el('div', { class: f.level === 'check' ? 'warn' : '' }, f.title))));
+  d.replaceChildren(h3, el('dl', {}, rows)); d.scrollTop = 0;
+}
+
+/* ---------- 左の欄 ---------- */
+function roles() {
+  $('roles').replaceChildren(...M.roles.filter(r => r.kind !== 'login' && r.kind !== 'public').map(r =>
+    el('label', { title: [r.definition, (r.groups || []).length ? 'グループ：' + r.groups.join('，') : '', r.source].filter(Boolean).join('\n') },
+      el('input', { type: 'checkbox', value: r.id, checked: chosen.has(r.id), on: { change: e => { e.target.checked ? chosen.add(r.id) : chosen.delete(r.id); refresh(); } } }), r.label || r.id)));
+}
+function tree() {
+  const h = chosen.size ? holds(chosen) : null, out = [], done = new Set();
+  const row = (id, title, kind, dep) => el('button', { class: [cur === id ? 'on' : '', h && id !== ALL && !screenOk(id, h) ? 'no' : ''].join(' '), style: `padding-left:${6 + dep * 14}px`, on: { click: () => { if (tab !== 'Fig') show('Fig'); go(id); } } }, title, kind ? el('span', { class: 'kind' }, kind) : '');
+  if (M) { out.push(row(ALL, '全体図', '', 0)); const walk = (s, d) => { if (done.has(s.id)) return; done.add(s.id); out.push(row(s.id, s.title || s.id, s.kind === 'page' ? '' : KIND[s.kind], d)); kids(s.id).forEach(k => walk(k, d + 1)); }; M.screens.filter(s => !s.parent).forEach(s => walk(s, 0)); }
+  $('tree').replaceChildren(...out);
+}
+function refresh() { tree(); table(); detail(); draw(true); }
+
+/* ---------- 一覧 ---------- */
+function table() {
+  const rs = M.roles.filter(r => r.kind !== 'public'), hs = rs.map(r => holds(new Set([r.id])));
+  const cell = (st, i) => el('td', { class: `r ${st[2]} ${chosen.has(rs[i].id) ? 'on' : ''}`, title: rs[i].label + '：' + st[1] }, st[0]);
+  const body = [], done = new Set();
+  const put = s => {
+    if (done.has(s.id)) return; done.add(s.id);
+    const r = s.shown || s.allowed;
+    body.push(el('tr', { class: 'scr', 'data-k': 's:' + s.id, on: { click: () => pick('s', s.id) } }, el('td', { class: 'first' }, s.title || s.id, el('span', { class: 'kind' }, KIND[s.kind])), hs.map((h, i) => cell(screenOk(s.id, h) ? ['●', '見える', 'good'] : ['–', '見えない', 'no'], i)),
+      el('td', { class: 'cond' }, (r && r.when) || ''), el('td', { class: 'dest' }, s.path ? el('code', {}, s.path) : '')));
+    M.actions.filter(a => a.screen === s.id).forEach(a => {
+      const w = [...new Set([a.shown && a.shown.when, a.allowed && a.allowed.when].filter(Boolean))].join('／');
+      body.push(el('tr', { 'data-k': 'a:' + a.id, on: { click: () => pick('a', a.id) } }, el('td', { class: 'first', style: 'padding-left:22px' }, a.label || a.id, el('span', { class: 'kind' }, a.control === 'auto' ? '自動・' + EFFECT[a.effect] : EFFECT[a.effect])),
+        hs.map((h, i) => cell(STATE[state(a, h)], i)), el('td', { class: 'cond' }, w), el('td', { class: 'dest' }, a.to ? '→ ' + (S[a.to].title || a.to) : a.to_outside ? '→ ' + a.to_outside : '')));
+    });
+    kids(s.id).forEach(put);
+  };
+  M.screens.filter(s => !s.parent).forEach(put);
+  $('paneTab').replaceChildren(el('p', { class: 'note', style: 'padding:8px 12px 6px;margin:0' }, '● 使える　▲ ボタンは出るが，処理で断られる　△ ボタンは出ないが，処理は通る（変更・送信・ダウンロードだけを調べます）　– 使えない．各列は，その立場だけを持つ人の場合です．状態や期限などの条件は「条件」の列にあります．'),
+    el('table', {}, el('thead', {}, el('tr', {}, el('th', {}, '画面とボタン'), rs.map(r => el('th', { class: 'r' + (chosen.has(r.id) ? ' on' : ''), title: r.definition || '' }, r.label || r.id)), el('th', {}, '条件'), el('th', {}, '移り先・URL'))), el('tbody', {}, body)));
+  mark();
+}
+
+/* ---------- 気づいた点 ---------- */
+function gaps() {
+  const o = [], rs = M.roles.filter(r => r.kind === 'category' || r.kind === 'group');   // 案件ごとの立場などは，それだけを持つ人がいないので比べない
+  M.actions.forEach(a => { const g = { denied: [], hidden: [] }; rs.forEach(r => { const s = state(a, holds(new Set([r.id]))); if (g[s]) g[s].push(r.label || r.id); }); if (g.denied.length || g.hidden.length) o.push([a, g]); });
+  return o;
+}
+function finds() {
+  const out = [], g = gaps(), f = M.findings || [], L = LIVE || {}, jump = id => {
+    if (A[id] || S[id]) return el('button', { on: { click: () => { show('Fig'); pick(A[id] ? 'a' : 's', id, true); if (S[id]) go(id); } } }, A[id] ? A[id].label || id : S[id].title || id);
+    if (R[id]) return el('button', { title: 'この立場を選んで，権限の一覧を開きます', on: { click: () => { chosen = new Set([id]); roles(); refresh(); show('Tab'); } } }, '立場：' + rname(id));
+    return el('span', { class: 'src' }, id + '　');
+  };
+  const h2 = t => out.push(el('h2', {}, t)), list = (t, a) => out.push(el('div', { class: 'item check' }, el('p', { class: 'warn' }, t), el('ul', {}, a.map(x => el('li', {}, el('code', {}, x))))));
+  h2('いまのサイトとの突き合わせ');
+  if (!L.installed) out.push(el('p', {}, 'このサイトに，このアプリは入っていません．突き合わせはしていません．'));
+  else {
+    if (L.changed.length) list('見取り図を作ったあとに，コードが変わったようです．作り直しをお勧めします．', L.changed.map(c => c.path + '（' + c.what + '）'));
+    if (L.missing.length) list('サイトにあるのに，見取り図に出てこない経路があります．', L.missing);
+    if (L.unknown.length) list('見取り図にあるのに，サイトにない経路があります．', L.unknown);
+    if (!L.changed.length && !L.missing.length && !L.unknown.length) out.push(el('p', {}, `アプリの経路 ${L.routes} 件が，見取り図にすべて出てきます．` + (L.files ? `コードのファイル ${L.files} 本は，見取り図を作ったときとサイズが同じです．` : 'ファイルの記載がないので，コードが変わったかは分かりません．')));
+  }
+  h2('画面と処理の食い違い（区分・グループごとにアプアナが計算）');
+  if (!g.length) out.push(el('p', {}, '区分とグループごとに比べたかぎり，食い違いはありません．'));
+  g.forEach(([a, x]) => out.push(el('div', { class: 'item ' + (x.denied.length ? 'check' : '') }, x.denied.length ? el('p', {}, el('b', { class: 'bad' }, '▲ 押せるが断られる：'), x.denied.join('，')) : null, x.hidden.length ? el('p', {}, el('b', { class: 'warn' }, '△ ボタンは出ないが処理は通る：'), x.hidden.join('，')) : null, jump(a.id))));
+  h2('コードを読んで気づいた点（Claude の記載）');
+  if (!f.length) out.push(el('p', {}, '記載はありません．'));
+  [...f].sort((a, b) => (a.level === 'info') - (b.level === 'info')).forEach(x => out.push(el('div', { class: 'item ' + x.level }, el('p', {}, el('b', {}, x.title)), el('p', {}, x.detail || ''), x.source ? el('p', { class: 'src' }, x.source) : null, (x.refs || []).map(jump))));
+  $('find').replaceChildren(...out);
+  const n = f.filter(x => x.level === 'check').length + g.length + (L.installed ? !!L.changed.length + !!L.missing.length + !!L.unknown.length : 0); $('nFind').textContent = n || '';
+}
+
+/* ---------- 実際の画面 ---------- */
+function pageOf(id) { let s = S[id]; for (let n = 0; s && s.kind !== 'page' && n < 50; n++) s = S[s.parent]; return s; }
+const shownScreen = () => sel ? (sel[0] === 'a' ? A[sel[1]].screen : sel[1]) : cur;
+function realBar() {
+  if ($('real').hidden || !M) return;
+  const s = pageOf(shownScreen()), box = $('params'); $('btnGo').disabled = $('btnNew').disabled = !s; box.replaceChildren();
+  $('realPath').textContent = s ? s.path : '左で画面を選んでください'; if (!s) return;
+  (s.path.match(/<[^>]*>/g) || []).forEach(m => { const k = m.slice(1, -1).split(':').pop(); box.append(' ', el('input', { placeholder: k, 'aria-label': k, value: paramVals[k] || '', on: { input: e => paramVals[k] = e.target.value.trim(), keydown: e => { if (e.key === 'Enter') openReal(false); } } })); });
+}
+function realUrl() {
+  const s = pageOf(shownScreen()); if (!s) return null; let miss = null;
+  const u = s.path.replace(/<([^>]*)>/g, (m, k) => { k = k.split(':').pop(); if (!paramVals[k]) miss = miss || k; return encodeURIComponent(paramVals[k] || ''); });
+  if (miss) { toast(miss + ' の値を入れてください（一覧の画面から実物をたどると自動で入ります）'); return null; }
+  const x = new URL(u, location.origin); return x.origin === location.origin ? x.href : null;
+}
+function openReal(tabNew) { const u = realUrl(); if (!u) return; if (tabNew) window.open(u, '_blank', 'noopener'); else $('frame').src = u; }
+function matchPage(p) {
+  p = p.replace(/\/$/, '') || '/'; let best = null;
+  M.screens.filter(s => s.kind === 'page').forEach(s => {
+    const ks = [], re = new RegExp('^' + (s.path.split('?')[0].replace(/\/$/, '') || '/').split(/(<[^>]*>)/).map(t => t[0] === '<' ? (ks.push(t.slice(1, -1).split(':').pop()), '([^/]+)') : t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('') + '$'), m = p.match(re);
+    if (m && (!best || ks.length < best.ks.length)) best = { s, ks, v: m.slice(1) };
+  });
+  return best;
+}
+$('frame').addEventListener('load', () => {
+  let d, p; try { d = $('frame').contentDocument; p = $('frame').contentWindow.location.pathname; } catch (e) { return; }
+  if (!M || !d || $('frame').contentWindow.location.href === 'about:blank') return;
+  const b = matchPage(p);
+  if (b) { b.ks.forEach((k, i) => { try { paramVals[k] = decodeURIComponent(b.v[i]); } catch (e) {} }); const now = pageOf(shownScreen()); if (!now || now.id !== b.s.id || cur === ALL) go(b.s.id); else realBar(); }
+  else toast('この画面は見取り図にありません：' + p);
+  d.addEventListener('click', e => {         // 実物で押したボタンを，図の側でも選ぶ
+    if (!b || !e.target.closest) return;
+    const a = M.actions.find(a => { if (!a.selector || pageOf(a.screen)?.id !== b.s.id) return false; try { return !!e.target.closest(a.selector); } catch (x) { return false; } });
+    if (a) pick('a', a.id, true);
+  }, true);
+});
+function flash() {
+  let e; try { e = [...$('frame').contentDocument.querySelectorAll(A[sel[1]].selector)].find(x => x.getClientRects().length); } catch (x) {}
+  if (!e) { toast('いま開いている実際の画面には，このボタンが出ていません'); return; }
+  e.scrollIntoView({ block: 'center' }); const o = e.style.outline, f = e.style.outlineOffset; e.style.outline = '4px solid #f59e0b'; e.style.outlineOffset = '3px'; setTimeout(() => { e.style.outline = o; e.style.outlineOffset = f; }, 2500);
+}
+
+/* ---------- 読み込み ---------- */
+function show(t) { tab = t; ['Fig', 'Tab', 'Find', 'Req'].forEach(k => $('pane' + k).hidden = k !== t); document.querySelectorAll('[data-tab]').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === t)); $('detail').hidden = !M || !sel || t === 'Req' || t === 'Find'; }
+async function maps(id) {
+  const j = await api('api/maps'), seen = {};
+  $('maps').replaceChildren(...(j.maps.length ? j.maps.map(m => { const old = seen[m.app_name]; seen[m.app_name] = 1; return el('option', { value: m.id }, (old ? '　以前の版：' : '') + m.display_name + '　' + m.created_at + (m.created_by_name ? '　' + m.created_by_name : '')); }) : [el('option', { value: '' }, 'まだ見取り図がありません')]));
+  const want = j.maps.find(m => String(m.id) === String(id)) || j.maps[0];
+  if (want) { $('maps').value = want.id; await load(want.id); }
+  else { M = null; mapId = null; sel = null; $('btnDel').disabled = $('btnLive').disabled = true; $('real').hidden = true; $('main').classList.remove('live'); $('roles').replaceChildren(); $('nFind').textContent = ''; $('find').replaceChildren(); $('paneTab').replaceChildren(); $('canvas').replaceChildren(); $('figTitle').textContent = ''; tree(); show('Req'); }
+}
+async function load(id) {
+  const j = await api('api/maps/' + id); M = j.map; LIVE = j.live; mapId = id;
+  M.actions = M.actions || []; S = {}; A = {}; R = {}; M.screens.forEach(s => S[s.id] = s); M.actions.forEach(a => A[a.id] = a); M.roles.forEach(r => R[r.id] = r);
+  chosen = new Set(); sel = null; paramVals = {}; $('btnDel').disabled = $('btnLive').disabled = false; roles(); table(); finds(); show('Fig'); go(ALL);
+  try { history.replaceState(null, '', '?map=' + id); } catch (e) {}
+}
+async function add(file) {
+  const box = $('errs'); box.hidden = true;
+  try { const j = await api('api/maps', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: await file.text() }); await maps(j.id); toast('読み込みました'); }
+  catch (e) { box.replaceChildren(el('b', { class: 'bad' }, file.name + '：' + e.message), e.list ? el('ul', {}, e.list.map(x => el('li', {}, x))) : '', e.list ? el('button', { on: { click: () => copy('見取り図の JSON をアプアナに読み込めませんでした．次の誤りを直してください．\n' + e.list.map(x => '- ' + x).join('\n')) } }, 'Claude に渡す文をコピー') : '', ' ', el('button', { on: { click: () => box.hidden = true } }, '閉じる')); box.hidden = false; }
+}
+const guard = f => (...a) => Promise.resolve(f(...a)).catch(e => toast(e.message));
+$('file').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) add(f); });
+$('pickBtn').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('file').click(); } });
+let dragN = 0; const hasFile = e => [...(e.dataTransfer?.types || [])].includes('Files');
+addEventListener('dragenter', e => { if (hasFile(e)) { dragN++; document.body.classList.add('drop'); } });
+addEventListener('dragleave', e => { if (hasFile(e) && --dragN <= 0) { dragN = 0; document.body.classList.remove('drop'); } });
+addEventListener('dragover', e => { if (hasFile(e)) e.preventDefault(); });
+addEventListener('drop', e => { if (!hasFile(e)) return; e.preventDefault(); dragN = 0; document.body.classList.remove('drop'); if (e.dataTransfer.files[0]) add(e.dataTransfer.files[0]); });
+$('maps').addEventListener('change', guard(e => e.target.value && load(e.target.value)));
+$('btnDel').addEventListener('click', guard(async () => { if (!confirm('この見取り図を削除しますか？\n' + $('maps').selectedOptions[0].textContent.trim() + '\n対象のアプリには影響しません．')) return; await api('api/maps/' + mapId, { method: 'DELETE' }); await maps(); }));
+$('btnClear').addEventListener('click', () => { if (M) { chosen.clear(); roles(); refresh(); } });
+document.querySelectorAll('[data-tab]').forEach(b => b.addEventListener('click', () => { show(b.dataset.tab); if (tab === 'Fig') draw(true); }));
+document.querySelectorAll('[data-zoom]').forEach(b => b.addEventListener('click', () => { zoom = Math.min(4, Math.max(.15, zoom * b.dataset.zoom)); size(); }));
+$('btnFit').addEventListener('click', () => { const s = $('canvas').querySelector('svg'); if (s) { zoom = Math.min(2, ($('canvas').clientWidth - 26) / s.dataset.w); size(); } });
+$('btnAll').addEventListener('click', () => M && go(ALL));
+$('btnCopy').addEventListener('click', () => src && copy(src));
+$('btnReq').addEventListener('click', () => copy($('request').value));
+$('btnLive').addEventListener('click', () => { const on = $('real').hidden; $('real').hidden = !on; $('main').classList.toggle('live', on); $('btnLive').setAttribute('aria-pressed', on); $('btnLive').textContent = on ? '実際の画面を閉じる' : '実際の画面を横に並べる';
+  if (on) { if (!pageOf(shownScreen())) go(M.screens.find(s => s.kind === 'page')?.id || ALL); realBar(); const s = pageOf(shownScreen()); if (s && !/</.test(s.path)) openReal(false); } else $('frame').src = 'about:blank'; detail(); });
+$('btnGo').addEventListener('click', () => openReal(false)); $('btnNew').addEventListener('click', () => openReal(true));
+if (window.mermaid) mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme: 'base', maxTextSize: 400000, maxEdges: 3000, themeVariables: { fontSize: '14px', fontFamily: "'Hiragino Kaku Gothic ProN','Noto Sans JP',sans-serif", lineColor: '#7b8594', edgeLabelBackground: '#ffffff' }, flowchart: { htmlLabels: true, nodeSpacing: 18, rankSpacing: 60, useMaxWidth: false } });
+show('Req'); guard(maps)(new URLSearchParams(location.search).get('map'));
+</script>
+</body>
+</html>
