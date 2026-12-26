@@ -1,0 +1,15 @@
+{#
+  This file is part of FUJIN-P.
+  SPDX-FileCopyrightText: 2024-2026 Toyoaki Nishida
+  SPDX-License-Identifier: AGPL-3.0-or-later
+  Source: https://github.com/u-fukuchiyama/fujin-p
+#}
+{% extends 'stl_management/_base.html' %}
+{% import 'stl_management/_parts.html' as P with context %}
+{% block title %}データ - えすてぃマ{% endblock %}
+{% block body %}
+<h1>データの書き出しと取り込み（admin）</h1><p class="lead" style="margin-top:6px">このアプリの表を1つの JSON に書き出します．書き出したものを取り込むと，表は書き出したときのとおりに戻ります．えすてぃマネの表（団体・名簿・報告書）と，添付ファイルの実体（stl_management/data/files/）は含みません．</p>
+<table class="t" style="max-width:460px;margin-bottom:14px"><thead><tr><th>表</th><th class="num">行数</th></tr></thead><tbody>{% for t, n in counts %}<tr><td>{{ t }}</td><td class="num">{{ n }}</td></tr>{% endfor %}</tbody></table>
+<p style="margin-bottom:16px"><a class="btn" href="{{ url_for('stl_management.data_export') }}">⬇ 書き出す（JSON）</a></p>
+<form method="post" action="{{ url_for('stl_management.data_import') }}" enctype="multipart/form-data" onsubmit="return confirm('このアプリの表の中身を，ファイルの内容で置き換えます．よろしいですか．')"><label for="f">取り込むファイル</label><input id="f" type="file" name="file" accept=".json" required><div style="margin-top:8px"><button class="btn danger">⬆ 取り込む（置き換え）</button></div></form>
+{% endblock %}

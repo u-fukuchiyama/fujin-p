@@ -1,0 +1,20 @@
+{#
+  This file is part of FUJIN-P.
+  SPDX-FileCopyrightText: 2024-2026 Toyoaki Nishida
+  SPDX-License-Identifier: AGPL-3.0-or-later
+  Source: https://github.com/u-fukuchiyama/fujin-p
+#}
+{% extends 'stl_management/_base.html' %}
+{% import 'stl_management/_parts.html' as P with context %}
+{% block title %}カード台帳 - えすてぃマ{% endblock %}
+{% macro fields(c, f) %}<td><input type="number" step="0.01" name="priority" value="{{ c.priority or '100.00' }}" form="{{ f }}" aria-label="優先順位数" style="width:86px"></td><td><input type="text" name="icon" value="{{ c.icon or '' }}" form="{{ f }}" maxlength="16" aria-label="アイコン" style="width:52px"></td><td><input type="text" name="label" value="{{ c.label or '' }}" form="{{ f }}" required maxlength="128" aria-label="名前"></td><td><input type="text" name="description" value="{{ c.description or '' }}" form="{{ f }}" maxlength="500" aria-label="説明"></td><td><input type="text" name="target" value="{{ c.target or '' }}" form="{{ f }}" required placeholder="https://… か /… か stl.index" aria-label="飛び先"></td><td><select name="audience" form="{{ f }}" aria-label="見せる相手">{% for k, v in audiences.items() %}<option value="{{ k }}" {{ 'selected' if (c.audience or 'staff')==k }}>{{ v }}</option>{% endfor %}</select></td><td><select name="is_active" form="{{ f }}" aria-label="表示"><option value="1">出す</option><option value="0" {{ 'selected' if c.id and not c.is_active }}>止める</option></select></td>{% endmacro %}
+{% block body %}
+<h1>カード台帳</h1><p class="lead" style="margin-top:6px">ダッシュボードの「入口」に並ぶカードです．募集要項や様式の置き場所も，ここにカードとして足せます．並び順は優先順位数（小さい順）です．</p>
+<div class="scroll"><table class="t" style="min-width:900px"><thead><tr><th>順</th><th></th><th>名前</th><th>説明</th><th>飛び先</th><th>見せる相手</th><th>表示</th><th></th></tr></thead><tbody>
+{% for c in rows %}{% if edit==c.id %}<tr>{{ fields(c, 'fe') }}<td class="nw"><button class="btn sm" form="fe">保存</button> <a class="btn sm back" href="{{ url_for('stl_management.cards') }}">やめる</a></td></tr>
+{% else %}<tr><td class="num">{{ c.priority }}</td><td>{{ c.icon or '' }}</td><td>{{ c.label }}</td><td>{{ c.description or '' }}</td><td style="overflow-wrap:anywhere">{% if c.href %}<a href="{{ c.href }}">{{ c.target }}</a>{% else %}{{ c.target }} <span class="badge">このサイトに無い</span>{% endif %}</td><td>{{ audiences[c.audience] }}</td><td>{{ '出す' if c.is_active else '止める' }}</td><td class="nw"><a class="btn sm light" href="{{ url_for('stl_management.cards', edit=c.id) }}">直す</a> <form class="inline" method="post" action="{{ url_for('stl_management.card_delete', cid=c.id) }}" onsubmit="return confirm('このカードを削除します．')"><button class="btn sm danger">削除</button></form></td></tr>{% endif %}{% endfor %}
+<tr>{{ fields({}, 'fn') }}<td><button class="btn sm" form="fn">＋ 足す</button></td></tr></tbody></table></div>
+<form id="fn" method="post" action="{{ url_for('stl_management.card_save') }}"></form>{% if edit %}<form id="fe" method="post" action="{{ url_for('stl_management.card_save') }}"><input type="hidden" name="id" value="{{ edit }}"></form>{% endif %}
+<h2>経費の入力の案内</h2><p class="lead">学生が経費を入力する画面の上に出る案内です．対象にならない支出，原本の出し方などを書けます．</p>
+<form method="post" action="{{ url_for('stl_management.claim_guide_save') }}">{{ P.editor('body', guide_md, 8) }}<div style="margin-top:8px"><button class="btn">保存</button></div></form>
+{% endblock %}

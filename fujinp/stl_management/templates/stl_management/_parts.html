@@ -1,0 +1,51 @@
+{#
+  This file is part of FUJIN-P.
+  SPDX-FileCopyrightText: 2024-2026 Toyoaki Nishida
+  SPDX-License-Identifier: AGPL-3.0-or-later
+  Source: https://github.com/u-fukuchiyama/fujin-p
+#}
+{# 共用の部品 #}
+{% macro years_nav(ep, years, fy) %}
+{% if years|length > 1 %}<form method="get" action="{{ url_for('stl_management.' ~ ep) }}" class="acts"><select name="fy" aria-label="年度" onchange="this.form.submit()">{% for y in years %}<option value="{{ y }}" {{ 'selected' if y==fy }}>{{ y }}年度</option>{% endfor %}</select><noscript><button class="btn sm light">表示</button></noscript></form>
+{% else %}<span class="muted">{{ fy }}年度</span>{% endif %}
+{% endmacro %}
+{% macro meter(t) %}{% set g = t.granted_yen or 0 %}{% if g > 0 %}{% set a = [100, t.approved * 100 / g]|min %}{% set w = [100 - a, t.submitted * 100 / g]|min %}
+<div class="meter" role="img" aria-label="執行率 {{ t.rate }}％"><i style="width:{{ '%.1f'|format(a) }}%"></i><i class="w" style="width:{{ '%.1f'|format(w) }}%"></i></div>{% endif %}{% endmacro %}
+{% macro money(t) %}
+<div class="tiles">
+  <div class="tile"><div class="k">採択額</div><div class="v">{{ yen(t.granted_yen) }}<small> 円</small></div></div>
+  <div class="tile"><div class="k">執行済額（確定）</div><div class="v">{{ yen(t.approved) }}<small> 円</small></div></div>
+  <div class="tile"><div class="k">確認待ち</div><div class="v">{{ yen(t.submitted) }}<small> 円</small></div></div>
+  <div class="tile"><div class="k">残額</div><div class="v">{{ yen(t.remain) }}<small> 円</small></div>{% if t.submitted and t.remain is not none %}<div class="muted">確認待ちが全部確定すると {{ yen(t.remain_after) }} 円</div>{% endif %}</div>
+  <div class="tile"><div class="k">執行率</div><div class="v">{{ t.rate if t.rate is not none else '—' }}<small> ％</small></div>{{ meter(t) }}</div>
+</div>{% endmacro %}
+{% macro claim_rows(rows, team=true, items=none) %}
+<div class="scroll"><table class="t"><thead><tr><th>請求番号</th><th>状態</th>{% if team %}<th>団体</th>{% endif %}<th>件名</th><th>提出</th><th class="num">明細</th><th class="num">金額（円）</th><th>領収書</th></tr></thead><tbody>
+{% for c in rows %}<tr><td class="nw"><a href="{{ url_for('stl_management.claim_page', cid=c.id) }}">{{ c.claim_no or '（未提出）' }}</a></td><td><span class="badge {{ c.status }}">{{ c.status_label }}</span></td>{% if team %}<td>{{ c.team_name }}</td>{% endif %}
+  <td>{{ c.title or '' }}{% if c.source=='ledger' %} <span class="muted">台帳から</span>{% endif %}</td><td class="nw">{{ c.submitted_s }}</td><td class="num">{{ c.n_items }}</td><td class="num">{{ yen(c.total) }}</td>
+  <td>{{ '📎 ' ~ c.n_files if c.n_files else '' }}</td></tr>
+{% if items %}{% for i in items[c.id] %}<tr><td></td><td></td>{% if team %}<td></td>{% endif %}<td class="muted">{{ i.label }}{% if i.note %}（{{ i.note }}）{% endif %}</td><td class="muted nw">{{ i.spent_on or '' }}</td><td></td><td class="num muted">{{ yen(i.amount_yen) }}</td><td></td></tr>{% endfor %}{% endif %}
+{% else %}<tr><td colspan="8" class="muted">請求はありません</td></tr>{% endfor %}</tbody></table></div>
+{% endmacro %}
+{% macro posts(rows, fy) %}<ul class="list">{% for p in rows %}<li>{% if p.kind=='system' %}<span class="badge">経費</span> {% endif %}<a href="{{ url_for('stl_management.messages', fy=fy, ch=p.ch.key, p=p.parent_id or p.id) }}#m{{ p.id }}">{{ p.head or '（本文なし）' }}</a> <span class="muted">{{ p.ch.name }} · {{ p.author_name }} · {{ p['at'] }}</span></li>{% else %}<li class="muted">まだありません</li>{% endfor %}</ul>{% endmacro %}
+{% macro editor(name, body, rows=14, ph='') %}
+<div class="acts" style="margin:4px 0" data-md="{{ name }}">
+  <button type="button" class="btn sm light" data-b="## ">見出し</button><button type="button" class="btn sm light" data-b="**" data-a="**">太字</button>
+  <button type="button" class="btn sm light" data-b="- ">リスト</button><button type="button" class="btn sm light" data-b="> ">引用</button>
+  <button type="button" class="btn sm light" data-b="[" data-a="](https://)">リンク</button><button type="button" class="btn sm" data-p="1">プレビュー</button></div>
+<textarea name="{{ name }}" id="ed-{{ name }}" rows="{{ rows }}" required placeholder="{{ ph }}" aria-label="本文（Markdown）">{{ body }}</textarea>
+<div class="md box" id="pv-{{ name }}" hidden style="margin-top:8px"></div>
+<script>
+document.querySelectorAll('[data-md="{{ name }}"] button').forEach(b => b.onclick = async () => {
+  const t = document.getElementById('ed-{{ name }}'), v = document.getElementById('pv-{{ name }}');
+  if (b.dataset.p) {
+    if (!v.hidden) { v.hidden = true; b.textContent = 'プレビュー'; return; }
+    try { const r = await fetch({{ url_for('stl_management.preview')|tojson }}, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({md: t.value})});
+      if (!r.ok) throw 0; v.innerHTML = (await r.json()).html; } catch (e) { v.textContent = 'プレビューを読めませんでした．もう一度押してください．'; }
+    v.hidden = false; b.textContent = 'プレビューを閉じる'; return;
+  }
+  const s = t.selectionStart, e = t.selectionEnd, a = b.dataset.a || '';
+  t.setRangeText(b.dataset.b + t.value.slice(s, e) + a, s, e, 'end'); t.focus();
+  if (a) t.selectionEnd = t.selectionStart = s + b.dataset.b.length + (e - s);
+});
+</script>{% endmacro %}

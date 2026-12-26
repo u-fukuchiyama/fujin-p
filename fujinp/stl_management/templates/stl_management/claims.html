@@ -1,0 +1,23 @@
+{#
+  This file is part of FUJIN-P.
+  SPDX-FileCopyrightText: 2024-2026 Toyoaki Nishida
+  SPDX-License-Identifier: AGPL-3.0-or-later
+  Source: https://github.com/u-fukuchiyama/fujin-p
+#}
+{% extends 'stl_management/_base.html' %}
+{% import 'stl_management/_parts.html' as P with context %}
+{% block title %}経費 - えすてぃマ{% endblock %}
+{% block body %}
+<div class="bar"><h1>経費</h1><div class="acts">{{ P.years_nav('claims', years, fy) if A.staff }}
+{% if targets|length == 1 %}<a class="btn" href="{{ url_for('stl_management.claim_new', team=targets[0].id) }}">＋ 経費を入力する</a>
+{% elif targets %}<form method="get" action="{{ url_for('stl_management.claim_new') }}" class="acts"><select name="team" aria-label="団体" required><option value="">団体を選ぶ</option>{% for t in targets %}<option value="{{ t.id }}">{{ t.name }}</option>{% endfor %}</select><button class="btn">＋ {{ '代理で' if A.staff }}入力する</button></form>{% endif %}
+{% if A.staff %}<a class="btn light" href="{{ url_for('stl_management.ledger_import') }}">Excel台帳から取り込む</a><a class="btn light" href="{{ url_for('stl_management.ledger_export', fy=fy) }}">Excel台帳を書き出す</a>{% endif %}</div></div>
+{% if not A.staff %}{% for t in scope %}<h2>{{ t.name }}</h2>{{ P.money(t) }}{% endfor %}<div class="box md" style="margin:14px 0">{{ guide|safe }}</div>{% endif %}
+<div class="acts" style="margin:12px 0">
+{% macro st(k, l, n) %}<a class="btn sm {{ '' if status==k else 'light' }}" href="{{ url_for('stl_management.claims', fy=fy, team=team_id, status=k or None, detail=request.args.get('detail')) }}">{{ l }}{% if n is not none %} {{ n }}{% endif %}</a>{% endmacro %}
+{{ st('', 'すべて', none) }}{% for k, l in statuses.items() %}{% if counts[k] or k==status or k=='submitted' %}{{ st(k, l, counts[k]) }}{% endif %}{% endfor %}
+{% if scope|length > 1 %}<form method="get" class="acts"><input type="hidden" name="fy" value="{{ fy }}"><input type="hidden" name="status" value="{{ status }}"><select name="team" aria-label="団体で絞る" onchange="this.form.submit()"><option value="">全団体</option>{% for t in scope %}<option value="{{ t.id }}" {{ 'selected' if t.id==team_id }}>{{ t.name }}</option>{% endfor %}</select></form>{% endif %}
+<a class="btn sm light" href="{{ url_for('stl_management.claims', fy=fy, team=team_id, status=status or None, detail=None if items else 1) }}">{{ '明細をたたむ' if items else '明細も並べる' }}</a>
+<span class="muted">{{ rows|length }} 件，{{ yen(sum_yen) }} 円{{ '（取りやめを除く）' if not status and counts['cancelled'] }}</span></div>
+{{ P.claim_rows(rows, team=scope|length > 1, items=items) }}
+{% endblock %}

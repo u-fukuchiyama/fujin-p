@@ -1,0 +1,43 @@
+{#
+  This file is part of FUJIN-P.
+  SPDX-FileCopyrightText: 2024-2026 Toyoaki Nishida
+  SPDX-License-Identifier: AGPL-3.0-or-later
+  Source: https://github.com/u-fukuchiyama/fujin-p
+#}
+{% extends 'stl_management/_base.html' %}
+{% import 'stl_management/_parts.html' as P with context %}
+{% block title %}連絡 - えすてぃマ{% endblock %}
+{% block head %}<style>
+.ff { display: grid; grid-template-columns: 210px 330px 1fr; border: 1px solid var(--line); border-radius: 8px; min-height: 480px; }
+.ff > div { min-width: 0; border-right: 1px solid var(--line); } .ff > div:last-child { border-right: 0; }
+.chs { background: #f8fafb; padding: 6px 0; border-radius: 8px 0 0 8px; }
+.chs a, .pl > a { display: block; text-decoration: none; color: #1f2937; }
+.chs a { padding: 6px 12px; font-size: .88rem; } .chs a:hover, .pl > a:hover { background: #eef6f4; }
+.chs a.on { background: var(--main); color: #fff; font-weight: 700; } .chs hr { border: 0; border-top: 1px solid var(--line); margin: 6px 0; }
+.pl > a { padding: 9px 12px; border-bottom: 1px solid #eef0f3; } .pl > a.on { background: var(--soft); box-shadow: inset 3px 0 var(--main); }
+.pl b { font-size: .9rem; } .hd { padding: 9px 12px; border-bottom: 1px solid var(--line); display: flex; gap: 6px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+.th { padding: 12px 14px; } .m { padding: 10px 0; border-bottom: 1px solid #eef0f3; } .m.rep { margin-left: 18px; padding-left: 12px; border-left: 3px solid #dbe9e6; }
+.m .by { font-size: .8rem; color: var(--sub); margin-bottom: 4px; } .m .by b { color: #1f2937; font-size: .88rem; }
+.rx { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 8px; align-items: center; } .rx button { border: 1px solid var(--line); background: #fff; border-radius: 999px; padding: 1px 8px; cursor: pointer; font-size: .84rem; } .rx button.on { background: var(--soft); border-color: #0f766e; }
+.rx details { position: relative; } .rx summary { cursor: pointer; list-style: none; border: 1px solid var(--line); border-radius: 999px; padding: 1px 9px; font-size: .84rem; } .rx .pick { display: flex; gap: 3px; margin-top: 4px; }
+.up { display: none; }
+@media (max-width: 900px) { .ff { grid-template-columns: 1fr; } .ff > div { border-right: 0; } .ff.v-list > :not(.pl), .ff.v-post > :not(.pt), .ff.v-ch > :not(.chs) { display: none; } .up { display: inline-block; } }
+</style>{% endblock %}
+{% block body %}
+<div class="bar"><h1>連絡</h1>{{ P.years_nav('messages', years, fy) }}</div>
+{% macro href() %}{{ url_for('stl_management.messages', fy=fy, **kwargs) }}{% endmacro %}
+<div class="ff {{ 'v-post' if thread else ('v-list' if ch else 'v-ch') }}">
+<div class="chs">{% for c in chs %}{% if c.channel=='team' and (loop.previtem is not defined or loop.previtem.channel != 'team') %}<hr>{% endif %}<a href="{{ href(ch=c.key) }}" class="{{ 'on' if ch and c.key==ch.key }}" {{ 'aria-current=page' if ch and c.key==ch.key }}># {{ c.name }}{% if c.unread and not (ch and c.key==ch.key) %} <span class="badge new">{{ c.unread }}</span>{% endif %}</a>{% else %}<p class="muted" style="padding:10px 12px">{{ fy }}年度のチャンネルはありません</p>{% endfor %}</div>
+<div class="pl">{% if ch %}<div class="hd"><a class="btn sm back up" href="{{ href() }}">←</a><b># {{ ch.name }}</b><a class="btn sm" href="{{ url_for('stl_management.message_write', fy=fy, ch=ch.key) }}">✎ 新しい記事</a>
+<form method="get" style="width:100%"><input type="hidden" name="fy" value="{{ fy }}"><input type="hidden" name="ch" value="{{ ch.key }}"><input type="search" name="q" value="{{ word }}" placeholder="本文・返信・書いた人で探す" aria-label="探す"></form></div>
+{% for p in posts %}<a href="{{ href(ch=ch.key, p=p.id, q=word or None, page=page or None) }}" class="{{ 'on' if thread and thread[0].id==p.id }}"><b>{{ p.head }}</b>{% if p.n_new %} <span class="badge new">新着</span>{% endif %}{% if p['sum'] %}<div class="muted">{{ p['sum'] }}</div>{% endif %}<div class="muted">{{ '経費の記録 · ' if p.kind=='system' }}{{ p.author_name }} · {{ p['at'] }}{% if p.n_rep %} · 💬 {{ p.n_rep }}{% endif %}</div></a>{% else %}<p class="muted" style="padding:14px 12px">{{ '見つかりません' if word else 'まだ記事はありません' }}</p>{% endfor %}
+<div class="acts" style="padding:8px 12px">{% if page %}<a class="btn sm light" href="{{ href(ch=ch.key, q=word or None, page=page-1) }}">新しいほう</a>{% endif %}{% if more %}<a class="btn sm light" href="{{ href(ch=ch.key, q=word or None, page=page+1) }}">さらに古いほう</a>{% endif %}</div>
+{% else %}<p class="muted" style="padding:14px 12px">左からチャンネルを選んでください</p>{% endif %}</div>
+<div class="pt">{% if thread %}<div class="th"><a class="btn sm back up" href="{{ href(ch=ch.key) }}">← 記事一覧</a>
+{% for m in thread %}<article class="m {{ 'rep' if m.parent_id }}" id="m{{ m.id }}"><div class="by"><b>{{ m.author_name }}</b> {{ m['at'] }}{{ '（編集済み）' if m.edited_at }}{% if m.can_edit %} · <a href="{{ url_for('stl_management.message_write', post=m.id) }}">直す</a> · <form class="inline" method="post" action="{{ url_for('stl_management.message_delete', pid=m.id) }}" onsubmit="return confirm('{{ '記事を返信ごと削除します．' if not m.parent_id else '返信を削除します．' }}')"><button style="border:0;background:none;color:#b91c1c;cursor:pointer;font-size:.8rem;text-decoration:underline">削除</button></form>{% endif %}</div>
+<div class="md">{{ m.html|safe }}</div>{% if m.claim_id %}<p style="margin-top:4px"><a href="{{ url_for('stl_management.claim_page', cid=m.claim_id) }}">請求を開く</a></p>{% endif %}
+{% if m.files %}<div class="files">{% for f in m.files %}<a href="{{ url_for('stl_management.file', fid=f.id) }}" target="_blank" rel="noopener">📎 {{ f.name }}</a>{% endfor %}</div>{% endif %}
+<form class="rx" method="post" action="{{ url_for('stl_management.message_react', pid=m.id) }}">{% for k, r in m.rx.items() %}<button name="rx" value="{{ k }}" class="{{ 'on' if r.mine }}" title="{{ r.names|join('，') }}">{{ rx_icons[k] }} {{ r.names|length }}</button>{% endfor %}<details><summary aria-label="リアクションを付ける">＋</summary><div class="pick">{% for k, i in rx_icons.items() %}<button name="rx" value="{{ k }}">{{ i }}</button>{% endfor %}</div></details></form></article>{% endfor %}
+<form method="post" action="{{ url_for('stl_management.message_save') }}" enctype="multipart/form-data" style="margin-top:14px"><input type="hidden" name="parent" value="{{ thread[0].id }}"><h3>返信</h3>{{ P.editor('body', '', 5) }}<div class="acts" style="margin-top:8px"><button class="btn">返信する</button><input type="file" name="files" multiple accept=".png,.jpg,.jpeg,.pdf,.docx,.xlsx,.pptx" aria-label="添付"></div></form></div>
+{% elif ch %}<p class="muted" style="padding:14px">記事を選ぶと，ここに本文と返信が出ます</p>{% endif %}</div></div>
+{% endblock %}

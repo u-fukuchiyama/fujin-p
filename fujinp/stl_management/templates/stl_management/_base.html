@@ -1,0 +1,149 @@
+{#
+  This file is part of FUJIN-P.
+  SPDX-FileCopyrightText: 2024-2026 Toyoaki Nishida
+  SPDX-License-Identifier: AGPL-3.0-or-later
+  Source: https://github.com/u-fukuchiyama/fujin-p
+#}
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>{% block title %}えすてぃマ{% endblock %}</title>
+<style>
+:root { --main: #0f5e59; --soft: #e6f2f0; --line: #e5e7eb; --sub: #5b6472; }
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Hiragino Sans", "Noto Sans JP", sans-serif;
+       background: #f4f5f7; color: #1f2937; font-size: 15px; min-height: 100vh; }
+a { color: #0b6b64; }
+.top { background: #fff; border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 10; }
+.top-row { max-width: 1240px; margin: 0 auto; padding: 8px 16px 2px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.brand { font-weight: 700; color: var(--main); text-decoration: none; font-size: 1rem; white-space: nowrap; flex: 1; }
+.nav-row { max-width: 1240px; margin: 0 auto; padding: 2px 12px 4px; }
+.nav { display: flex; gap: 2px; flex-wrap: wrap; align-items: center; }
+.nav a { padding: 6px 10px; border-radius: 6px; color: #4b5563; text-decoration: none; font-size: .88rem; white-space: nowrap; }
+.nav a:hover { background: #f3f4f6; }
+.nav a.active { color: var(--main); background: var(--soft); font-weight: 700; }
+.tools { display: flex; gap: 6px; }
+.viewbar { max-width: 1240px; margin: 0 auto; padding: 0 16px 6px; display: flex; align-items: center; gap: 4px; flex-wrap: wrap; font-size: .78rem; color: var(--sub); }
+.viewbar button { border: 1px solid #d1d5db; background: #fff; color: #374151; border-radius: 999px; padding: 2px 10px; font-size: .76rem; cursor: pointer; font-family: inherit; }
+.viewbar button.on { background: var(--main); border-color: var(--main); color: #fff; }
+.viewbar select { width: auto; padding: 1px 4px; font-size: .76rem; }
+.container { max-width: 1240px; margin: 14px auto; padding: 0 16px; }
+.sheet { background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 18px 20px; }
+.btn { display: inline-block; padding: 6px 12px; border: none; border-radius: 6px; cursor: pointer; text-decoration: none; line-height: 1.5;
+       font-size: .82rem; font-weight: 600; white-space: nowrap; background: var(--main); color: #fff; font-family: inherit; }
+.btn.light { background: var(--soft); color: var(--main); }
+.btn.danger { background: #b91c1c; }
+.btn.back { background: #64748b; }
+.btn.fujin { background: #dc2626; }
+.btn.sm { padding: 3px 9px; font-size: .76rem; }
+.btn:hover { opacity: .9; }
+h1 { font-size: 1.15rem; color: var(--main); }
+h2 { font-size: 1.02rem; color: var(--main); margin: 22px 0 8px; }
+h2:first-child { margin-top: 0; }
+h3 { font-size: .92rem; color: #374151; margin: 14px 0 6px; }
+.muted { color: var(--sub); font-size: .82rem; }
+.lead { color: var(--sub); font-size: .84rem; margin-bottom: 12px; line-height: 1.7; }
+.bar { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+.bar > h1, .bar > h2 { margin: 0; }
+.acts { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.acts select, .acts input[type=search] { width: auto; }
+.flash { padding: 8px 12px; border-radius: 6px; margin-bottom: 10px; font-size: .86rem; }
+.flash.ok { background: #ecfdf5; color: #065f46; }
+.flash.error { background: #fef2f2; color: #991b1b; }
+.previewing { background: #fffbeb; color: #92400e; border: 1px solid #fde68a; padding: 7px 12px; border-radius: 6px; margin-bottom: 12px; font-size: .84rem; }
+.scroll { overflow-x: auto; }
+table.t { width: 100%; border-collapse: collapse; font-size: .86rem; }
+table.t th, table.t td { border-bottom: 1px solid #eef0f3; padding: 7px 8px; text-align: left; vertical-align: top; }
+table.t thead th { color: var(--sub); font-weight: 600; font-size: .78rem; border-bottom: 1px solid var(--line); white-space: nowrap; }
+table.t tfoot td { font-weight: 700; border-top: 2px solid var(--line); }
+table.t .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+table.t .nw { white-space: nowrap; }
+.badge { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: .74rem; background: #eef0f3; color: #374151; white-space: nowrap; }
+.badge.submitted, .badge.warn { background: #fef3c7; color: #92400e; }
+.badge.approved, .badge.active { background: #d1fae5; color: #065f46; }
+.badge.returned, .badge.over { background: #fee2e2; color: #991b1b; }
+.badge.new { background: #dc2626; color: #fff; }
+form.inline { display: inline; }
+label { font-size: .8rem; color: #4b5563; display: block; margin-bottom: 3px; }
+label.ck { display: inline-flex; gap: 6px; align-items: center; font-size: .86rem; }
+input[type=text], input[type=number], input[type=date], input[type=search], select, textarea {
+  width: 100%; padding: 6px 8px; border: 1px solid #d1d5db; border-radius: 6px; font-size: .88rem; font-family: inherit; background: #fff; }
+textarea { min-height: 90px; line-height: 1.6; }
+.grid { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
+.tiles { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+.tile { border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; text-decoration: none; color: inherit; display: block; }
+a.tile:hover { background: #f8fbfa; }
+.tile .k { font-size: .78rem; color: var(--sub); }
+.tile .v { font-size: 1.45rem; font-weight: 700; color: var(--main); line-height: 1.3; font-variant-numeric: tabular-nums; }
+.tile .v small { font-size: .8rem; font-weight: 400; color: var(--sub); }
+.box { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+.two { display: grid; gap: 14px; grid-template-columns: 1fr 1fr; align-items: start; }
+@media (max-width: 800px) { .two { grid-template-columns: 1fr; } .sheet { padding: 14px 12px; } .container { padding: 0 8px; } }
+.meter { height: 8px; background: #e5e7eb; border-radius: 4px; overflow: hidden; display: flex; min-width: 80px; }
+.meter i { display: block; height: 8px; background: #0f766e; }
+.meter i.w { background: #f0b429; }
+.cards { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
+.card { display: block; border-radius: 9px; padding: 12px 14px; color: #fff; text-decoration: none; min-height: 74px; background: linear-gradient(135deg, #0f766e, #0f4c47); }
+.card:hover { filter: brightness(1.08); }
+.card b { font-size: .95rem; } .card span { display: block; font-size: .76rem; margin-top: 4px; line-height: 1.45; }
+.card.off { background: #e5e7eb; color: #4b5563; }
+.list { list-style: none; font-size: .86rem; }
+.list li { padding: 6px 0; border-bottom: 1px dashed var(--line); }
+.md { line-height: 1.75; font-size: .92rem; overflow-wrap: anywhere; }
+.md h1, .md h2, .md h3 { margin: 14px 0 6px; } .md > :first-child { margin-top: 0; }
+.md p { margin: 0 0 .6em; } .md ul, .md ol { padding-left: 1.5em; margin-bottom: .6em; }
+.md blockquote { border-left: 3px solid #cbd5e1; padding-left: 10px; color: #4b5563; margin: .4em 0; }
+.md table { border-collapse: collapse; font-size: .86rem; display: block; overflow-x: auto; } .md th, .md td { border: 1px solid #d1d5db; padding: 4px 8px; }
+.md th, .md td { overflow-wrap: normal; }
+.md img { max-width: 100%; } .md pre { background: #f3f4f6; padding: 8px 10px; border-radius: 6px; overflow-x: auto; }
+.files { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; font-size: .84rem; }
+.files a, .files label { background: #f3f4f6; border-radius: 6px; padding: 3px 9px; text-decoration: none; }
+.foot { color: #6b7280; font-size: .74rem; text-align: center; margin: 12px 0 20px; }
+:focus-visible { outline: 2px solid #0f766e; outline-offset: 2px; }
+</style>
+{% block head %}{% endblock %}
+</head>
+<body>
+{% set tab = tab|default('') %}
+<header class="top">
+  <div class="top-row">
+    <a class="brand" href="{{ url_for('stl_management.index') }}">🎓 えすてぃマ</a>
+    <div class="tools">
+      <a class="btn light" href="{{ url_for('stl_management.index') }}">トップ</a>
+      <a class="btn fujin" href="{{ url_for('stl_management.return_to_fujin') }}">FUJINダッシュボードへ</a>
+    </div>
+  </div>
+  {% if A and (A.office or A.member) %}
+  <div class="nav-row"><nav class="nav" aria-label="画面の切り替え">
+    {% macro nav(ep, t, k, badge=0) %}<a href="{{ url_for('stl_management.' ~ ep) }}" class="{{ 'active' if tab==k }}">{{ t }}{% if badge %} <span class="badge new">{{ badge }}</span>{% endif %}</a>{% endmacro %}
+    {{ nav('index', 'ダッシュボード', 'home') }}
+    {% if A.office %}{{ nav('teams', '団体台帳', 'teams') }}{% endif %}
+    {% if A.staff or A.member %}{{ nav('claims', '経費', 'claims', n_wait) }}{{ nav('messages', '連絡', 'messages', n_unread) }}
+      {% set stl_url = url_try('stl.index') %}{% if stl_url %}<a href="{{ stl_url }}">報告書（えすてぃマネ）↗</a>{% endif %}{% endif %}
+    {% if A.office %}{{ nav('briefs', '概況報告', 'briefs') }}{% endif %}
+    {% if A.staff %}{{ nav('cards', 'カード台帳', 'cards') }}{% endif %}
+    {% if A.role == 'admin' %}{{ nav('views', 'ビュー', 'views') }}{{ nav('data', 'データ', 'data') }}{% endif %}
+  </nav></div>
+  {% endif %}
+  {% if switch %}
+  <form class="viewbar" method="post" action="{{ url_for('stl_management.view_as') }}" aria-label="表示するビューの切り替え（admin）">
+    <span>表示：</span>
+    <button name="view" value="" class="{{ 'on' if not A.view }}">管理者</button>
+    {% for k, v in switch[0] %}<button name="view" value="{{ k }}" class="{{ 'on' if A.view and A.view.key == k }}">{{ v }}</button>{% endfor %}
+  </form>
+  {% if switch[1] %}<form class="viewbar" method="post" action="{{ url_for('stl_management.view_as') }}">
+    <label for="va" style="margin:0">学生の見え方：</label><select id="va" name="view">{% for k, v in switch[1] %}<option value="{{ k }}" {{ 'selected' if A.view and A.view.key == k }}>{{ v }}</option>{% endfor %}</select>
+    <button class="{{ 'on' if A.view and A.view.key.startswith('team:') }}">見る</button>
+  </form>{% endif %}
+  {% endif %}
+</header>
+<main class="container"><div class="sheet">
+  {% if A and A.view %}<div class="previewing">確認ビュー：<b>{{ A.view.label }}</b>に見える画面です．このビューでは書き込めません．</div>{% endif %}
+  {% for cat, m in get_flashed_messages(with_categories=true) %}<div class="flash {{ 'error' if cat=='error' else 'ok' }}" role="status">{{ m }}</div>{% endfor %}
+  {% block body %}{% endblock %}
+</div>
+<div class="foot">FUJIN-P · えすてぃマ v0.2（試作）· AGPL v3</div></main>
+</body>
+</html>

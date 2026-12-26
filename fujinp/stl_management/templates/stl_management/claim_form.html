@@ -1,0 +1,53 @@
+{#
+  This file is part of FUJIN-P.
+  SPDX-FileCopyrightText: 2024-2026 Toyoaki Nishida
+  SPDX-License-Identifier: AGPL-3.0-or-later
+  Source: https://github.com/u-fukuchiyama/fujin-p
+#}
+{% extends 'stl_management/_base.html' %}
+{% import 'stl_management/_parts.html' as P with context %}
+{% block title %}経費の入力 - えすてぃマ{% endblock %}
+{% block head %}<style>
+/* 電話では1行を「日付・金額／内訳／備考」の箱にする */
+@media (max-width: 700px) {
+  #ct { min-width: 0 !important; } #ct thead { display: none; }
+  #ct tbody tr { display: grid; grid-template-columns: 1fr 1fr 40px; gap: 6px; border: 1px solid var(--line); border-radius: 8px; padding: 8px; margin-bottom: 8px; }
+  #ct tbody td { border: 0; padding: 0; } #ct tbody td:nth-child(1) { order: 1; } #ct tbody td:nth-child(3) { order: 2; } #ct tbody td:nth-child(5) { order: 3; }
+  #ct tbody td:nth-child(2) { order: 4; grid-column: 1 / -1; } #ct tbody td:nth-child(4) { order: 5; grid-column: 1 / -1; }
+  #ct tbody { display: block; } #ct tfoot, #ct tfoot tr { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; border: 0; } #ct tfoot td { border: 0; }
+}
+</style>{% endblock %}
+{% macro row(i) %}<tr><td><input type="date" name="spent_on" value="{{ i.spent_on or '' }}" min="{{ t.fiscal_year }}-04-01" max="{{ t.fiscal_year + 1 }}-03-31" aria-label="支払った日"></td><td><input type="text" name="label" value="{{ i.label or '' }}" list="labels" maxlength="500" placeholder="内訳" aria-label="内訳"></td><td><input type="text" inputmode="numeric" name="amount" value="{{ i.amount_yen if i.amount_yen is not none and i.amount_yen is defined }}" class="amt" placeholder="金額（円）" style="text-align:right" aria-label="金額（円）"></td><td><input type="text" name="item_note" value="{{ i.note or '' }}" maxlength="500" placeholder="備考（任意）" aria-label="備考"></td><td><button type="button" class="btn sm light del" aria-label="この行を消す">✕</button></td></tr>{% endmacro %}
+{% block body %}
+<div class="bar"><h1>{{ '経費の入力' if not c else '請求 ' ~ (c.claim_no or '（下書き）') ~ ' を直す' }}</h1><a class="btn back" href="{{ url_for('stl_management.claim_page', cid=c.id) if c else url_for('stl_management.claims', fy=t.fiscal_year) }}">戻る</a></div>
+<p class="lead">{{ t.name }} · いま使える残額 <b>{{ yen(room) }} 円</b>（採択額から，確定した分とほかの確認待ちの分を引いた額）</p>
+{% if c and c.decide_note and c.status=='returned' %}<div class="flash error" style="white-space:pre-wrap"><b>事務局から</b>：{{ c.decide_note }}</div>{% endif %}
+<div class="box md" style="margin-bottom:14px">{{ guide|safe }}</div>
+<form method="post" action="{{ url_for('stl_management.claim_save') }}" enctype="multipart/form-data" id="cf">
+<input type="hidden" name="team" value="{{ t.id }}">{% if c %}<input type="hidden" name="id" value="{{ c.id }}"><input type="hidden" name="version" value="{{ c.version }}">{% endif %}
+<label>件名（例：7月のサロン活動）<input type="text" name="title" value="{{ title }}" maxlength="200"></label>
+<div class="scroll" style="margin-top:12px"><table class="t" id="ct" style="min-width:640px"><thead><tr><th style="width:150px">支払った日</th><th>内訳</th><th style="width:130px" class="num">金額（円）</th><th style="width:24%">備考</th><th style="width:44px"></th></tr></thead><tbody id="rows">{% for i in items %}{{ row(i) }}{% endfor %}</tbody>
+<tfoot><tr><td><button type="button" class="btn sm light" id="add">＋ 行を足す</button></td><td style="text-align:right">合計</td><td class="num" id="sum">0</td><td colspan="2"><span class="badge over" id="over" hidden>残額を超えています</span></td></tr></tfoot></table></div>
+<template id="tpl">{{ row({}) }}</template><datalist id="labels">{% for l in labels %}<option value="{{ l }}">{% endfor %}</datalist>
+<h3>領収書の写し（写真か PDF．1つ 20MB まで，複数選べます）</h3>
+{% if files %}<div class="files" style="margin-bottom:8px">{% for f in files %}<label class="ck"><input type="checkbox" name="drop_file" value="{{ f.id }}"> 外す　<a href="{{ url_for('stl_management.file', fid=f.id) }}" target="_blank" rel="noopener">📎 {{ f.name }}</a></label>{% endfor %}</div>{% endif %}
+<input type="file" name="files" multiple accept=".png,.jpg,.jpeg,.pdf,image/png,image/jpeg,application/pdf" aria-label="領収書の写し">
+<label style="margin-top:12px">事務局への補足（任意）<textarea name="note">{{ note }}</textarea></label>
+<div class="acts" style="margin-top:12px">{% if c and c.status=='submitted' %}<button class="btn" name="do" value="save">直した内容を保存（履歴に残ります）</button>{% else %}<button class="btn" name="do" value="submit">事務局に提出する</button><button class="btn light" name="do" value="save">下書きとして保存</button>{% endif %}</div>
+</form>
+<script>
+(function () {
+  const body = document.getElementById('rows'), room = {{ room }}, max = {{ max_lines }};
+  const num = s => { const t = s.normalize('NFKC').replace(/[,\s円¥]/g, ''); return /^\d+$/.test(t) ? +t : 0; };
+  function sum() { let s = 0; body.querySelectorAll('.amt').forEach(i => s += num(i.value));
+    document.getElementById('sum').textContent = s.toLocaleString('ja-JP'); document.getElementById('over').hidden = !s || s <= room; }
+  function add() { if (body.rows.length < max) body.appendChild(document.getElementById('tpl').content.cloneNode(true)); }
+  document.getElementById('add').onclick = () => { add(); body.rows[body.rows.length - 1].querySelector('input').focus(); };
+  body.addEventListener('click', e => { if (e.target.closest('.del')) { e.target.closest('tr').remove(); if (!body.rows.length) add(); sum(); } });
+  body.addEventListener('input', sum);
+  // Enter で誤って提出しない
+  document.getElementById('cf').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.tagName === 'INPUT') e.preventDefault(); });
+  sum();
+})();
+</script>
+{% endblock %}

@@ -1,0 +1,23 @@
+{#
+  This file is part of FUJIN-P.
+  SPDX-FileCopyrightText: 2024-2026 Toyoaki Nishida
+  SPDX-License-Identifier: AGPL-3.0-or-later
+  Source: https://github.com/u-fukuchiyama/fujin-p
+#}
+{% extends 'stl_management/_base.html' %}
+{% import 'stl_management/_parts.html' as P with context %}
+{% block title %}{{ t.name }} - えすてぃマ{% endblock %}
+{% block body %}
+<div class="bar"><h1>{{ t.name }} <span class="badge {{ t.status }}">{{ t.status_label }}</span></h1><div class="acts">
+{% if detail and can_edit and t.can_claim %}<a class="btn" href="{{ url_for('stl_management.claim_new', team=t.id) }}">＋ 経費を入力する</a>{% endif %}
+{% if detail %}<a class="btn light" href="{{ url_for('stl_management.messages', fy=t.fiscal_year, ch='team-' ~ t.id) }}">連絡</a>{% if url_try('stl.team_reports', team_id=t.id) %}<a class="btn light" href="{{ url_try('stl.team_reports', team_id=t.id) }}">活動報告書（えすてぃマネ）↗</a>{% endif %}{% endif %}
+{% if A.staff %}<a class="btn light" href="{{ url_for('stl_management.teams', fy=t.fiscal_year, edit=t.id) }}#t{{ t.id }}">台帳を直す</a>{% endif %}</div></div>
+<p class="lead">{{ t.fiscal_year }}年度{% if t.team_no %} · No {{ t.team_no }}{% endif %}{% if t.entry_kind %} · {{ t.entry_kind }}{% endif %}{% if t.project %} · {{ t.project }}{% endif %}{% if t.applied_yen is not none %} · 申請額 {{ yen(t.applied_yen) }} 円{% endif %}</p>
+{{ P.money(t) }}
+{% if A.staff and t.note %}<div class="box" style="margin-top:12px;white-space:pre-wrap"><b>事務局メモ</b>
+{{ t.note }}</div>{% endif %}
+{% if detail %}<h2>請求</h2>{{ P.claim_rows(claims, team=false) }}
+<div class="two" style="margin-top:18px"><section class="box"><h2>メンバー</h2><ul class="list">{% for m in members %}<li>{{ m.full_name or m.email }} <span class="muted">{{ '入力できる' if m.role=='editor' else '見るだけ' }}</span></li>{% else %}<li class="muted">名簿にまだ誰もいません</li>{% endfor %}</ul>
+{% if A.staff and url_try('stl.manage_members', team_id=t.id) %}<p style="margin-top:8px"><a href="{{ url_try('stl.manage_members', team_id=t.id) }}">名簿を直す（えすてぃマネ）↗</a></p>{% endif %}</section>
+<section class="box"><h2>活動報告書</h2><ul class="list">{% for r in reports %}<li>{% set u = url_try('stl.report_detail', rid=r.id) %}{% if u %}<a href="{{ u }}">{{ r.title }}</a>{% else %}{{ r.title }}{% endif %} <span class="muted">{{ r['at'] }}{{ ' · 受理' if r.received_at else ' · 未受理' }}</span></li>{% else %}<li class="muted">提出された報告書はありません</li>{% endfor %}</ul></section></div>{% endif %}
+{% endblock %}

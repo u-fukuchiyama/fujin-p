@@ -1,0 +1,57 @@
+{#
+  This file is part of FUJIN-P.
+  SPDX-FileCopyrightText: 2024-2026 Toyoaki Nishida
+  SPDX-License-Identifier: AGPL-3.0-or-later
+  Source: https://github.com/u-fukuchiyama/fujin-p
+#}
+{% extends 'stl_management/_base.html' %}
+{% import 'stl_management/_parts.html' as P with context %}
+{% macro entrance() %}{% if cards or A.staff %}<div class="bar" style="margin:18px 0 8px"><h2>入口</h2>{% if A.staff %}<a class="btn sm light" href="{{ url_for('stl_management.cards') }}">カードを直す</a>{% endif %}</div><div class="cards">{% for c in cards %}{% if c.href %}<a class="card" href="{{ c.href }}" {% if c.external %}target="_blank" rel="noopener"{% endif %}><b>{{ c.icon }} {{ c.label }}</b><span>{{ c.description or '' }}</span></a>
+{% else %}<div class="card off"><b>{{ c.icon }} {{ c.label }}</b><span>このサイトにまだ入っていません</span></div>{% endif %}{% endfor %}</div>{% endif %}{% endmacro %}
+{% block body %}
+<div class="bar"><h1>STL {{ fy }}年度</h1>{{ P.years_nav('index', years, fy) }}</div>
+{% if mine is not none %}
+{% for t in mine %}
+<section style="margin-bottom:26px">
+  <div class="bar"><h2>{{ t.name }} <span class="badge {{ t.status }}">{{ t.status_label }}</span></h2>
+    <div class="acts">
+      {% if t.can_claim and t.my_role=='editor' %}<a class="btn" href="{{ url_for('stl_management.claim_new', team=t.id) }}">＋ 経費を入力する</a>{% endif %}
+      {% if t.my_role=='editor' and url_try('stl.report_new', team_id=t.id) %}<a class="btn light" href="{{ url_try('stl.report_new', team_id=t.id) }}">報告書を書く ↗</a>{% endif %}
+      <a class="btn light" href="{{ url_for('stl_management.messages', fy=fy, ch='team-' ~ t.id) }}">事務局と連絡する</a>
+      <a class="btn light" href="{{ url_for('stl_management.team_page', tid=t.id) }}">団体のページ</a></div></div>
+  {% if t.project %}<p class="lead">{{ t.project }}</p>{% endif %}
+  {{ P.money(t) }}
+  {% if t.rep %}<p class="muted" style="margin-top:8px">活動報告書：{{ t.rep.n }} 件提出{% if t.rep.last %}（最終 {{ t.rep.last }}）{% endif %}{% if not t.rep.this_month and t.running %}　<span class="badge warn">今月はまだ提出していません</span>{% endif %}</p>{% endif %}
+  <h3>請求</h3>{{ P.claim_rows(t.claims, team=false) }}
+</section>
+{% else %}<p class="lead">{{ fy }}年度に所属している団体はありません．</p>{% endfor %}
+{% endif %}
+{% if rows is not none %}
+<div class="tiles">
+  <div class="tile"><div class="k">活動中の団体</div><div class="v">{{ tot.n_running }}<small> 団体</small></div></div>
+  <div class="tile"><div class="k">採択額</div><div class="v">{{ yen(tot.granted_yen) }}<small> 円</small></div></div>
+  <div class="tile"><div class="k">執行済額（確定）</div><div class="v">{{ yen(tot.approved) }}<small> 円</small></div></div>
+  <div class="tile"><div class="k">執行率</div><div class="v">{{ tot.rate if tot.rate is not none else '—' }}<small> ％</small></div></div>
+  {% if A.staff %}<a class="tile" href="{{ url_for('stl_management.claims', fy=fy, status='submitted') }}"><div class="k">確認待ちの請求</div><div class="v">{{ tot.n_submitted }}<small> 件</small></div><div class="muted">{{ yen(tot.submitted) }} 円</div></a>
+  {% else %}<div class="tile"><div class="k">確認待ちの請求</div><div class="v">{{ tot.n_submitted }}<small> 件</small></div></div>{% endif %}
+  {% if rep_n is not none and is_now %}<div class="tile"><div class="k">{{ month }}月の活動報告書</div><div class="v">{{ rep_n }}<small> / {{ run_n }} 団体</small></div></div>{% endif %}
+</div>
+{{ entrance() }}
+{% if A.staff %}<div class="two" style="margin-top:14px">
+  <section class="box"><h2>確認待ちの請求</h2><ul class="list">{% for c in waiting[:8] %}<li><a href="{{ url_for('stl_management.claim_page', cid=c.id) }}">{{ c.claim_no }}</a> {{ c.team_name }} <b>{{ yen(c.total) }} 円</b> <span class="muted">{{ c.submitted_s }}</span></li>{% else %}<li class="muted">ありません</li>{% endfor %}</ul></section>
+  <section class="box"><h2>最近の連絡</h2>{{ P.posts(recent, fy) }}</section></div>{% endif %}
+<h2>団体の状況</h2>
+{% if not rows %}<p class="lead">{{ fy }}年度の団体はまだありません．{% if A.staff %}<a href="{{ url_for('stl_management.ledger_import') }}">経費管理台帳（Excel）から取り込む</a>と，団体・採択額・これまでの請求が入ります．{% endif %}</p>{% else %}
+<div class="scroll"><table class="t"><thead><tr><th class="num">No</th><th>団体</th><th>状態</th><th class="num">採択額</th><th class="num">執行済額</th><th class="num">確認待ち</th><th class="num">残額</th><th>執行率</th><th>活動報告書</th>{% if A.staff %}<th>連絡</th>{% endif %}</tr></thead><tbody>
+{% for t in rows %}<tr><td class="num">{{ t.team_no or '' }}</td><td><a href="{{ url_for('stl_management.team_page', tid=t.id) }}">{{ t.name }}</a></td><td><span class="badge {{ t.status }}">{{ t.status_label }}</span></td>
+<td class="num">{{ yen(t.granted_yen) }}</td><td class="num">{{ yen(t.approved) }}</td><td class="num">{{ yen(t.submitted) if t.submitted else '' }}</td><td class="num">{{ yen(t.remain) }}{% if t.remain is not none and t.remain < 0 %} <span class="badge over">超過</span>{% endif %}</td>
+<td style="min-width:110px">{{ t.rate ~ '％' if t.rate is not none else '—' }}{{ P.meter(t) }}</td>
+<td>{% if rep is none %}—{% else %}{% set r = rep[t.id] %}{{ r.n }} 件{% if r.last %} <span class="muted">最終 {{ r.last }}</span>{% endif %}{% if is_now and t.running and not r.this_month %} <span class="badge warn">{{ month }}月未提出</span>{% endif %}{% endif %}</td>
+{% if A.staff %}<td><a href="{{ url_for('stl_management.messages', fy=fy, ch='team-' ~ t.id) }}">開く</a>{% if unread.get(t.id) %} <span class="badge new">{{ unread[t.id] }}</span>{% endif %}</td>{% endif %}</tr>{% endfor %}
+</tbody><tfoot><tr><td></td><td>合計</td><td></td><td class="num">{{ yen(tot.granted_yen) }}</td><td class="num">{{ yen(tot.approved) }}</td><td class="num">{{ yen(tot.submitted) }}</td><td class="num">{{ yen(tot.remain) }}</td><td>{{ tot.rate ~ '％' if tot.rate is not none else '—' }}</td><td></td>{% if A.staff %}<td></td>{% endif %}</tr></tfoot></table></div>
+<p class="muted" style="margin-top:6px">執行率の棒は，緑が確定，黄が確認待ちです．</p>{% endif %}
+<h2>最新の概況報告</h2>
+<p>{% if brief %}<a href="{{ url_for('stl_management.brief', bid=brief.id) }}">{{ brief.title }}</a> <span class="muted">{{ brief.as_of }} 現在</span>{% else %}<span class="muted">公開した概況報告はまだありません</span>{% endif %}</p>
+{% elif mine %}<h2>最近の連絡</h2>{{ P.posts(recent, fy) }}{% endif %}
+{% if rows is none %}{{ entrance() }}{% endif %}
+{% endblock %}

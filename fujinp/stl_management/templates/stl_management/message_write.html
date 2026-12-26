@@ -1,0 +1,18 @@
+{#
+  This file is part of FUJIN-P.
+  SPDX-FileCopyrightText: 2024-2026 Toyoaki Nishida
+  SPDX-License-Identifier: AGPL-3.0-or-later
+  Source: https://github.com/u-fukuchiyama/fujin-p
+#}
+{% extends 'stl_management/_base.html' %}
+{% import 'stl_management/_parts.html' as P with context %}
+{% block title %}記事を書く - えすてぃマ{% endblock %}
+{% block body %}
+<div class="bar"><h1># {{ ch.name }}：{{ '直す' if post else ('返信' if parent else '新しい記事') }}</h1><a class="btn back" href="{{ url_for('stl_management.messages', fy=fy, ch=ch.key, p=(post.parent_id or post.id) if post else (parent.id if parent else None)) }}">戻る</a></div>
+<p class="lead">{% if ch.channel=='all' %}{{ fy }}年度の全団体のメンバーと事務局が読みます．{% elif ch.channel=='staff' %}事務局だけが読みます．{% else %}{{ ch.name }} のメンバーと事務局が読みます．{% endif %}最初の行が一覧の題名になります．</p>
+<form method="post" action="{{ url_for('stl_management.message_save') }}" enctype="multipart/form-data"><input type="hidden" name="fy" value="{{ fy }}"><input type="hidden" name="ch" value="{{ ch.key }}">{% if post %}<input type="hidden" name="post" value="{{ post.id }}">{% elif parent %}<input type="hidden" name="parent" value="{{ parent.id }}">{% endif %}
+{{ P.editor('body', body, 16) }}
+<h3>添付（画像・PDF・Word・Excel・PowerPoint．1つ 20MB まで）</h3>{% if files %}<div class="files" style="margin-bottom:8px">{% for f in files %}<label class="ck"><input type="checkbox" name="drop_file" value="{{ f.id }}"> 外す　📎 {{ f.name }}</label>{% endfor %}</div>{% endif %}
+<input type="file" name="files" multiple accept=".png,.jpg,.jpeg,.pdf,.docx,.xlsx,.pptx" aria-label="添付">
+<div style="margin-top:12px"><button class="btn">{{ '保存' if post else '投稿' }}</button></div></form>
+{% endblock %}

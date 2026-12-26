@@ -1,0 +1,17 @@
+{#
+  This file is part of FUJIN-P.
+  SPDX-FileCopyrightText: 2024-2026 Toyoaki Nishida
+  SPDX-License-Identifier: AGPL-3.0-or-later
+  Source: https://github.com/u-fukuchiyama/fujin-p
+#}
+{% extends 'stl_management/_base.html' %}
+{% import 'stl_management/_parts.html' as P with context %}
+{% block title %}{{ b.title }} - えすてぃマ{% endblock %}
+{% macro act(a, label, cls, ask) %}<form class="inline" method="post" action="{{ url_for('stl_management.brief_act', bid=b.id) }}" onsubmit="return confirm('{{ ask }}')"><input type="hidden" name="version" value="{{ b.version }}"><button class="btn {{ cls }}" name="act" value="{{ a }}">{{ label }}</button></form>{% endmacro %}
+{% block body %}
+<div class="bar"><h1>{{ b.title }} {% if b.status != 'published' %}<span class="badge">下書き</span>{% endif %}</h1><div class="acts">
+{% if A.staff and not edit %}{% if b.status=='draft' %}<a class="btn light" href="{{ url_for('stl_management.brief', bid=b.id, edit=1) }}">直す</a>{{ act('publish', '公開する', '', '公開します．概況の閲覧者とキターレ_管理運営のカードから読めるようになります．') }}{{ act('delete', '削除', 'danger', 'この下書きを削除します．元に戻せません．') }}{% else %}{{ act('unpublish', '下書きに戻す', 'light', '公開をやめて下書きに戻します．') }}{% endif %}{% endif %}
+<a class="btn back" href="{{ url_for('stl_management.briefs') }}">一覧へ</a></div></div>
+{% if edit %}<form method="post" action="{{ url_for('stl_management.brief_save', bid=b.id) }}"><input type="hidden" name="version" value="{{ b.version }}"><div class="grid"><label>題名<input type="text" name="title" value="{{ b.title }}" required maxlength="255"></label><label>いつ時点<input type="date" name="as_of" value="{{ b.as_of }}" required></label></div>{{ P.editor('body', b.body_md, 26) }}<div class="acts" style="margin-top:10px"><button class="btn">保存</button><a class="btn back" href="{{ url_for('stl_management.brief', bid=b.id) }}">やめる</a></div></form>
+{% else %}<p class="lead">{{ b.as_of }} 現在{% if b.pub %} · 公開 {{ b.pub }}{% endif %}</p><div class="md">{{ html|safe }}</div>{% endif %}
+{% endblock %}

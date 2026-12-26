@@ -1,0 +1,28 @@
+{#
+  This file is part of FUJIN-P.
+  SPDX-FileCopyrightText: 2024-2026 Toyoaki Nishida
+  SPDX-License-Identifier: AGPL-3.0-or-later
+  Source: https://github.com/u-fukuchiyama/fujin-p
+#}
+{% extends 'stl_management/_base.html' %}
+{% import 'stl_management/_parts.html' as P with context %}
+{% block title %}台帳の取り込み - えすてぃマ{% endblock %}
+{% block body %}
+<h1>経費管理台帳（Excel）の取り込み</h1>
+{% if plan is none %}
+<p class="lead" style="margin-top:8px">「STL助成金○○○○台帳.xlsx」を読み，団体の採択額と，これまでの請求を「確定」として入れます．次の画面で中身を確かめるまで，何も書き込みません．同じ台帳を何度取り込んでも重なりません．</p>
+<form method="post" enctype="multipart/form-data"><label for="lf">台帳のファイル（.xlsx）</label><input id="lf" type="file" name="file" accept=".xlsx" required><div style="margin-top:10px"><button class="btn">読み取って確かめる</button></div></form>
+{% else %}
+<p class="lead" style="margin-top:8px">{{ fname }} を {{ fy }}年度の台帳として読みました．まだ何も書き込んでいません．「えすてぃマの団体」を確かめて，下のボタンで取り込みます．</p>
+<form method="post" action="{{ url_for('stl_management.ledger_apply') }}"><textarea name="doc" hidden>{{ doc }}</textarea>
+<div class="acts" style="margin-bottom:8px"><button type="button" class="btn sm light" id="allnew">似た名前もない団体を，すべて「新しく登録」にする</button></div>
+<div class="scroll"><table class="t"><thead><tr><th class="num">No</th><th>台帳の団体</th><th style="min-width:250px">えすてぃマの団体</th><th class="num">採択額</th><th class="num">台帳の執行済額</th><th>請求</th><th>気をつける点</th></tr></thead><tbody>
+{% for p in plan %}<tr><td class="num">{{ p.no }}</td><td>{{ p.name }}<div class="muted">{{ p.kind }}</div></td><td><select name="team_{{ p.no }}" aria-label="{{ p.name }} に対応する団体" class="{{ 'open' if not p.match and not p.near }}"><option value="skip">{{ '取り込まない' if p.match else '（選んでください．このままなら取り込みません）' }}</option><option value="new">新しく登録（えすてぃマネにも団体ができます）</option>
+{% for t in have %}<option value="{{ t.id }}" {{ 'selected' if t.id==p.match }}>{{ t.name }}{{ '　← 名前が似ています' if t.id==p.near }}</option>{% endfor %}</select></td>
+<td class="num">{{ yen(p.granted) }}</td><td class="num">{{ yen(p.total) }}</td><td class="nw">{{ p.claims|length }} 件・{{ p.n_items }} 行{% if p.match %}<div class="muted">新 {{ p.new }}／直す {{ p.changed }}／同じ {{ p.same }}</div>{% endif %}</td>
+<td>{% for w in p.warnings %}<div class="muted">⚠ {{ w }}</div>{% endfor %}{% if not p.granted %}<div class="muted">採択額が 0 なので「採択なし・辞退」になります（あとで直せます）</div>{% endif %}{% if p.granted and p.total > p.granted %}<div class="muted">⚠ 執行済額が採択額を超えています</div>{% endif %}
+{% if p.gone %}<div class="muted">⚠ 前に取り込んだ請求のうち {{ p.gone }} 件が，この台帳にはありません（消さずに残します）</div>{% endif %}{% if p.app %}<div class="muted">⚠ えすてぃマで提出・確定した請求が {{ p.app }} 件あります．同じ請求が台帳にもあると二重になります</div>{% endif %}</td></tr>{% endfor %}
+</tbody><tfoot><tr><td></td><td>合計</td><td></td><td class="num">{{ yen(plan|map(attribute='granted')|reject('none')|sum) }}</td><td class="num">{{ yen(plan|sum(attribute='total')) }}</td><td></td><td></td></tr></tfoot></table></div>
+<div class="acts" style="margin-top:12px"><button class="btn">取り込む</button><a class="btn back" href="{{ url_for('stl_management.ledger_import') }}">やめる</a></div></form>
+<script>document.getElementById('allnew').onclick = () => document.querySelectorAll('select.open').forEach(s => { if (s.value === 'skip') s.value = 'new'; });</script>
+{% endif %}{% endblock %}

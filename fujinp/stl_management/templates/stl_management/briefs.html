@@ -1,0 +1,14 @@
+{#
+  This file is part of FUJIN-P.
+  SPDX-FileCopyrightText: 2024-2026 Toyoaki Nishida
+  SPDX-License-Identifier: AGPL-3.0-or-later
+  Source: https://github.com/u-fukuchiyama/fujin-p
+#}
+{% extends 'stl_management/_base.html' %}
+{% import 'stl_management/_parts.html' as P with context %}
+{% block title %}概況報告 - えすてぃマ{% endblock %}
+{% block body %}
+<div class="bar"><h1>概況報告</h1>{% if A.staff %}<form method="post" action="{{ url_for('stl_management.brief_new') }}" class="acts"><select name="fy" aria-label="年度">{% for y in years %}<option value="{{ y }}" {{ 'selected' if y==fy }}>{{ y }}年度</option>{% endfor %}</select><button class="btn">＋ いまの数字で下書きを作る</button></form>{% endif %}</div>
+<p class="lead">キターレへの概況報告です．公開すると，概況の閲覧者がここで読めるようになり，キターレ_管理運営のカードにも最新のものが出ます．</p>
+<div class="scroll"><table class="t"><thead><tr><th>いつ時点</th><th>題名</th><th>年度</th><th>状態</th>{% if A.staff %}<th>最後に直した人</th>{% endif %}</tr></thead><tbody>{% for b in rows %}<tr><td class="nw">{{ b.as_of }}</td><td><a href="{{ url_for('stl_management.brief', bid=b.id) }}">{{ b.title }}</a></td><td class="nw">{{ b.fiscal_year }}</td><td>{% if b.status=='published' %}<span class="badge approved">公開</span> <span class="muted">{{ b.pub }}</span>{% else %}<span class="badge">下書き</span>{% endif %}</td>{% if A.staff %}<td>{{ b.who or '' }}</td>{% endif %}</tr>{% else %}<tr><td colspan="5" class="muted">まだありません</td></tr>{% endfor %}</tbody></table></div>
+{% endblock %}

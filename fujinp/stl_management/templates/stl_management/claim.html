@@ -1,0 +1,31 @@
+{#
+  This file is part of FUJIN-P.
+  SPDX-FileCopyrightText: 2024-2026 Toyoaki Nishida
+  SPDX-License-Identifier: AGPL-3.0-or-later
+  Source: https://github.com/u-fukuchiyama/fujin-p
+#}
+{% extends 'stl_management/_base.html' %}
+{% import 'stl_management/_parts.html' as P with context %}
+{% block title %}請求 {{ c.claim_no or '下書き' }} - えすてぃマ{% endblock %}
+{% macro table(items, total) %}<div class="scroll"><table class="t"><thead><tr><th class="num">行</th><th>支払った日</th><th>内訳</th><th class="num">金額（円）</th><th>備考</th></tr></thead><tbody>{% for i in items %}<tr><td class="num">{{ i.line_no }}</td><td class="nw">{{ i.spent_on or '—' }}</td><td>{{ i.label or '—' }}</td><td class="num">{{ yen(i.amount_yen) }}</td><td>{{ i.note or '' }}</td></tr>{% else %}<tr><td colspan="5" class="muted">明細はまだありません</td></tr>{% endfor %}</tbody><tfoot><tr><td></td><td></td><td>合計</td><td class="num">{{ yen(total) }}</td><td></td></tr></tfoot></table></div>{% endmacro %}
+{% macro act(a, label, cls='light', ask='') %}<form class="inline" method="post" action="{{ url_for('stl_management.claim_act', cid=c.id) }}" {% if ask %}onsubmit="return confirm('{{ ask }}')"{% endif %}><input type="hidden" name="version" value="{{ c.version }}"><button class="btn {{ cls }}" name="act" value="{{ a }}">{{ label }}</button></form>{% endmacro %}
+{% block body %}
+<div class="bar"><h1>請求 {{ c.claim_no or '（下書き）' }} <span class="badge {{ c.status }}">{{ c.status_label }}</span></h1><div class="acts">
+{% if can_edit %}<a class="btn" href="{{ url_for('stl_management.claim_edit', cid=c.id) }}">{{ '直す・提出する' if c.status != 'submitted' else '明細を直す（事務局）' }}</a>{% endif %}
+{% if mine and c.status=='submitted' %}{{ act('withdraw', '取り下げる', 'light', '取り下げて下書きに戻します．よろしいですか．') }}{% endif %}
+{% if mine and c.status in ('draft','returned') %}{% if c.seq %}{{ act('cancel', '取りやめる', 'light', 'この請求を取りやめます．元に戻せません．') }}
+{% elif c.status=='draft' %}<form class="inline" method="post" action="{{ url_for('stl_management.claim_delete', cid=c.id) }}" onsubmit="return confirm('下書きを削除します．元に戻せません．')"><button class="btn danger">削除</button></form>{% endif %}{% endif %}
+<a class="btn back" href="{{ url_for('stl_management.claims', fy=c.fiscal_year) }}">一覧へ</a></div></div>
+<p class="lead"><a href="{{ url_for('stl_management.team_page', tid=t.id) }}">{{ t.name }}</a>{% if c.title %} · {{ c.title }}{% endif %}{% if c.submitted_at %} · 提出 {{ c.submitted_s }}{% if c.submitter %}（{{ c.submitter }}）{% endif %}{% endif %}{% if c.source=='ledger' %} · 経費管理台帳（Excel）から取り込み{% endif %}{% if c.status=='approved' %} · 確定 {{ c.decided_s }}{% if c.decider %}（{{ c.decider }}）{% endif %}{% endif %}</p>
+{% if c.decide_note %}<div class="flash {{ 'error' if c.status=='returned' else 'ok' }}" style="white-space:pre-wrap"><b>事務局から</b>：{{ c.decide_note }}</div>{% endif %}
+{{ table(items, c.total) }}
+{% if c.note %}<h3>団体からの補足</h3><p style="white-space:pre-wrap">{{ c.note }}</p>{% endif %}
+<h3>領収書の写し</h3>{% if files %}<div class="files">{% for f in files %}<a href="{{ url_for('stl_management.file', fid=f.id) }}" target="_blank" rel="noopener">📎 {{ f.name }}</a>{% endfor %}</div>{% else %}<p class="muted">付いていません</p>{% endif %}
+<h3>採択額との関係</h3><p>採択額 {{ yen(t.granted_yen) }} 円，確定済み {{ yen(t.approved) }} 円．{% if c.status not in ('approved','cancelled') and after is not none %}この請求を確定すると残額は <b>{{ yen(after) }} 円</b>になります．{% if over %}<span class="badge over">採択額を超えます</span>{% endif %}{% endif %}</p>
+{% if A.staff and c.status=='submitted' %}<section class="box" style="margin-top:16px"><h2>事務局の確認</h2><form method="post" action="{{ url_for('stl_management.claim_act', cid=c.id) }}"><input type="hidden" name="version" value="{{ c.version }}">
+<label>団体へのひとこと（差し戻すときは必ず書きます．団体の連絡にも出ます）<textarea name="note"></textarea></label>
+{% if over %}<label class="ck" style="margin:6px 0"><input type="checkbox" name="over_ok" value="1"> 採択額を超えることを承知の上で確定する</label>{% endif %}
+<div class="acts" style="margin-top:8px"><button class="btn" name="act" value="approve">確定する</button><button class="btn danger" name="act" value="return">差し戻す</button></div></form></section>{% endif %}
+{% if A.staff and c.status=='approved' %}<details style="margin-top:16px"><summary class="muted" style="cursor:pointer">確定を取り消す</summary><form method="post" action="{{ url_for('stl_management.claim_act', cid=c.id) }}" style="margin-top:8px"><input type="hidden" name="version" value="{{ c.version }}"><label>理由（団体の連絡にも出ます）<textarea name="note" required></textarea></label><button class="btn danger" name="act" value="reopen" style="margin-top:6px">確認待ちに戻す</button></form></details>{% endif %}
+<h2>履歴</h2><ul class="list">{% for l in logs %}<li><span class="nw">{{ l['at'] }}</span> <b>{{ l.label }}</b> {{ l.actor_name }} <span class="muted">{{ yen(l.total_yen) }} 円</span>{% if l.note %}<div style="white-space:pre-wrap;padding-left:1em">{{ l.note }}</div>{% endif %}<details><summary class="muted" style="cursor:pointer">このときの明細（{{ l['items']|length }} 行）</summary>{{ table(l['items'], l.total_yen) }}</details></li>{% else %}<li class="muted">まだ提出していません</li>{% endfor %}</ul>
+{% endblock %}
