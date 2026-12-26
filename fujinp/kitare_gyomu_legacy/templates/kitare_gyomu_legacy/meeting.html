@@ -1,0 +1,23 @@
+{#
+  This file is part of FUJIN-P.
+  SPDX-FileCopyrightText: 2024-2026 Toyoaki Nishida
+  SPDX-License-Identifier: AGPL-3.0-or-later
+  Source: https://github.com/u-fukuchiyama/fujin-p
+#}
+{% extends 'kitare_gyomu_legacy/_base.html' %}
+{% block title %}{{ m.title }}{% endblock %}
+{% block body %}
+<p><a class="btn light" href="{{ url_for('kitare_gyomu_legacy.index') }}">← 一覧</a>
+  {% if prev_id %}<a class="btn light" href="{{ url_for('kitare_gyomu_legacy.meeting', mid=prev_id) }}">前の回</a>{% endif %}
+  {% if next_id %}<a class="btn light" href="{{ url_for('kitare_gyomu_legacy.meeting', mid=next_id) }}">次の回</a>{% endif %}</p>
+<h2 style="color:#3b2f66;font-size:1.15rem">{{ m.title }}</h2>
+<p class="muted">{{ m.held_at.strftime('%Y-%m-%d %H:%M') }}{% if m.ended_at %}〜{{ m.ended_at.strftime('%H:%M') }}{% endif %}　{{ m.place or '' }}　{{ m.kind or '' }}<br>
+  旧アプリの URL（今は開けません）：{{ m.original_url }}　旧表の更新：{{ m.src_updated_at.strftime('%Y-%m-%d %H:%M') if m.src_updated_at else '—' }}</p>
+{% if m.note %}<div class="note">{{ m.note }}</div>{% endif %}
+<h3>議事次第</h3>
+<div class="box md">{{ agenda_html|safe if agenda_html else '（記録なし）' }}</div>
+{% if m.minutes_md %}
+<h3>旧アプリの議事録欄</h3>
+<div class="box md">{{ minutes_html|safe }}</div>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,36 @@
+{#
+  This file is part of FUJIN-P.
+  SPDX-FileCopyrightText: 2024-2026 Toyoaki Nishida
+  SPDX-License-Identifier: AGPL-3.0-or-later
+  Source: https://github.com/u-fukuchiyama/fujin-p
+#}
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>{% block title %}キターレ業務会議レガシーデータ_2024～2026{% endblock %} - FUJIN-P</title>
+<style>
+* { box-sizing: border-box; }
+body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Hiragino Sans", "Noto Sans CJK JP", sans-serif; background: #f5f6f8; color: #1f2937; font-size: 14px; }
+header { background: #fff; border-bottom: 1px solid #e5e7eb; padding: 12px 24px; display: flex; align-items: center; gap: 12px; }
+header h1 { font-size: 1.1rem; margin: 0; color: #3b2f66; }
+header .sp { flex: 1; }
+.btn { display: inline-block; padding: 6px 12px; border: none; border-radius: 6px; cursor: pointer; text-decoration: none; font-size: .85rem; background: #3b2f66; color: #fff; }
+.btn.light { background: #eef0f6; color: #3b2f66; }
+.btn.fujin { background: #dc2626; color: #fff; }
+main { max-width: 1100px; margin: 18px auto; background: #fff; border-radius: 10px; padding: 20px 26px; box-shadow: 0 1px 3px rgba(0,0,0,.06); }
+.muted { color: #6b7280; font-size: .84rem; }
+.lead { color: #4b5563; line-height: 1.7; }
+table.t { width: 100%; border-collapse: collapse; margin-top: 10px; }
+table.t th, table.t td { padding: 7px 8px; border-bottom: 1px solid #eef0f3; text-align: left; vertical-align: top; }
+table.t th { color: #6b7280; font-size: .8rem; font-weight: 600; }
+.flash { padding: 8px 12px; border-radius: 6px; background: #ecfdf5; color: #065f46; margin-bottom: 10px; }
+.md { line-height: 1.75; } .md h1, .md h2, .md h3 { font-size: 1rem; color: #3b2f66; }
+.box { border: 1px solid #e5e7eb; border-radius: 8px; padding: 10px 18px; margin: 8px 0 18px; }
+.note { background: #fffbeb; border: 1px solid #fde68a; color: #92400e; border-radius: 6px; padding: 8px 12px; margin: 8px 0; }
+</style></head>
+<body>
+<header><h1>🗄️ キターレ業務会議レガシーデータ_2024～2026</h1><span class="sp"></span>
+  <a class="btn fujin" href="{{ url_for('kitare_gyomu_legacy.return_to_fujin') }}">FUJINダッシュボードへ</a></header>
+<main>
+{% with msgs = get_flashed_messages() %}{% for m in msgs %}<div class="flash">{{ m }}</div>{% endfor %}{% endwith %}
+{% block body %}{% endblock %}
+</main></body></html>

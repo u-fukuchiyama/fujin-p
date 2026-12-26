@@ -1,0 +1,31 @@
+{#
+  This file is part of FUJIN-P.
+  SPDX-FileCopyrightText: 2024-2026 Toyoaki Nishida
+  SPDX-License-Identifier: AGPL-3.0-or-later
+  Source: https://github.com/u-fukuchiyama/fujin-p
+#}
+{% extends 'kitare_gyomu_legacy/_base.html' %}
+{% block body %}
+<p class="lead">nishida サイトの旧アプリ（trial_user/schedule_management）に置いていた，キターレ業務会議の議事次第 {{ rows|length }} 回分です．
+2026年9月5日のバックアップから取り出しました．旧アプリの URL はもう開けないので，ここが写しになります．
+議事録の多くは Slack #北近畿地域連携機構-業務 にあります．
+キターレ_管理運営の「ブリコルールたち」でこのアプリをブリコルールとして登録すると，1回分1ピンでピンナップに積めます．</p>
+{% if admin %}
+<form method="post" action="{{ url_for('kitare_gyomu_legacy.reload_seed') }}" style="margin:6px 0"
+      onsubmit="return confirm('同梱の種データから読み直します（同じ id の行を置き換えます）．よろしいですか？')">
+  <button class="btn light" type="submit">種データを読み直す</button>
+  <span class="muted">　表に読み込んだ日時：{{ loaded.strftime('%Y-%m-%d %H:%M') if loaded else '—' }}</span>
+</form>
+{% endif %}
+<table class="t">
+  <thead><tr><th style="width:16%">開催日時</th><th>会議名</th><th style="width:18%">場所</th><th style="width:7%">種別</th><th style="width:9%">議事次第</th><th style="width:6%">旧 id</th></tr></thead>
+  <tbody>
+  {% for r in rows %}
+    <tr><td>{{ r.held_at.strftime('%Y-%m-%d %H:%M') }}</td>
+      <td><a href="{{ url_for('kitare_gyomu_legacy.meeting', mid=r.id) }}">{{ r.title }}</a>{% if r.note %} <span class="muted" title="{{ r.note }}">※注記あり</span>{% endif %}</td>
+      <td class="muted">{{ r.place or '' }}</td><td class="muted">{{ r.kind or '' }}</td>
+      <td class="muted">{{ r.alen or 0 }} 字</td><td class="muted">{{ r.id }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endblock %}
