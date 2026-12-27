@@ -51,5 +51,6 @@ from . import stewards # グループの分散管理（統括・管理者，2026
 from . import departments  # 部局ごとの管理（ノードの管理者と管理ページ，2026-12-26）
 from . import terms    # 部局のメンバーの年度ごとの管理（暫定・確定・表示順，2026-12-26）
 from . import tree     # 組織情報管理のツリー（親子は共有可・期間つき，2026-10-20）
+from . import group_name  # 部局の名称をユーザグループの名前に反映する（2026-12-26）
 from . import migrate  # 永続IDの起点の設定とサイト移行用の書き出し（JSON，2026-10-20）
 from . import membership  # 人の側からの所属の出し入れ（ユーザ管理，2026-12-25）

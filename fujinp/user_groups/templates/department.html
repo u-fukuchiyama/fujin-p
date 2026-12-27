@@ -11,6 +11,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>{{ unit.name }} — 組織情報管理</title>
 {% include '_org_ui.html' %}
+{% if steward %}{% include '_name_use.html' %}{% endif %}
 <style>
   .crumb { font-size:13px; color:var(--sub); } .pane { display:none; overflow-x:auto; } .pane.on { display:block; }
   #hd { flex:none; background:#fff; border-bottom:1px solid var(--line); padding:10px 16px; }
@@ -23,6 +24,8 @@
   .tag.new { background:#e6f6ec; color:#22543d; } .tag.out { background:#fdecec; color:#9b2c2c; } .tag.chg { background:#fff0c2; color:#744210; }
   .yr .dn { padding:7px 12px; font-size:12px; color:#744210; background:#fffdf5; border-bottom:1px solid #f0e2b4; line-height:1.6; }
   table.mem th.ordc, table.mem td.ordc { width:86px; } tr.gone td { color:#999; } tr.gone td.nm { text-decoration:line-through; }
+  .btn.acc { background:#e8f0fb; color:#174a80; border-color:var(--acc); font-weight:600; } .btn.acc:hover { background:#d3e3f7; }
+  .gline { flex-basis:100%; font-size:13px; } .gline .btn { margin-left:6px; } .gline.diff b { background:#fff0c2; padding:1px 5px; border-radius:3px; }
   .sum { font-size:14px; line-height:1.8; } .sum > div { display:flex; gap:12px; } .sum b { flex:0 0 10em; }
   .yr th:nth-child(3) { width:20%; } .yr th:nth-child(4) { width:14%; } .yr th:nth-child(5) { width:20%; }
   @media (max-width:760px), (max-height:480px){ body { height:auto; display:block; } body > header.topnav { position:static; } .main { overflow:visible; } }
@@ -98,6 +101,22 @@
   <div class="foot"><button class="btn" onclick="hide('ovFix')">キャンセル</button><button class="btn pri" id="fxGo">確定</button></div>
 </div></div>
 {% if steward %}
+<!-- 名称 -->
+<div class="ov" id="ovName"><div class="md" role="dialog" aria-modal="true" aria-labelledby="nmTitle">
+  <div class="ct"><h2 id="nmTitle">名称を変える</h2><label class="f" for="nmNew">部局の名称</label><input type="text" class="in" id="nmNew" maxlength="255">
+    <div class="memo">ここで変わるのは，組織情報の名称だけです．グループの名前は，このあと「ユーザグループに反映」を押すまで変わりません．</div></div>
+  <div class="foot"><button class="btn" onclick="hide('ovName')">キャンセル</button><button class="btn pri" id="nmGo">保存</button></div>
+</div></div>
+<!-- 反映 -->
+<div class="ov" id="ovRef"><div class="md" role="dialog" aria-modal="true" aria-labelledby="rfTitle">
+  <div class="ct"><h2 id="rfTitle">ユーザグループに反映</h2><div id="rfBody" class="use"></div></div>
+  <div class="foot"><button class="btn" onclick="hide('ovRef')">キャンセル</button><button class="btn" id="rfGo"></button></div>
+</div></div>
+<!-- グループの削除 -->
+<div class="ov" id="ovGdel"><div class="md" role="dialog" aria-modal="true" aria-labelledby="gdTitle">
+  <div class="ct"><h2 id="gdTitle">グループを削除する</h2><div id="gdBody" class="use"></div></div>
+  <div class="foot"><button class="btn" onclick="hide('ovGdel')">キャンセル</button><button class="btn del" id="gdGo"></button></div>
+</div></div>
 <!-- 管理者 -->
 <div class="ov" id="ovMgr"><div class="md" role="dialog" aria-modal="true" aria-labelledby="mgrTitle">
   <div class="ct">
@@ -144,12 +163,51 @@ async function load(){
   catch(e){ $('p-mem').innerHTML = `<div class="empty">読み込み失敗：${esc(e.message)}</div>`; }
 }
 function render(){
-  $('head').innerHTML = `${noTag(N)}<h1>${esc(N.name)}</h1>${mgrHtml(N)}${STEWARD ? '<button class="btn mini" id="btnMgr">管理者を決める</button>' : ''}${N.valid ? '' : '<span class="tag own">この時点では無い部局です</span>'}`;
-  if (STEWARD) $('btnMgr').onclick = openMgr;
+  $('head').innerHTML = `${noTag(N)}<h1>${esc(N.name)}</h1>${STEWARD ? '<button class="btn acc" id="btnName">✏ 名称を変える</button>' : ''}${mgrHtml(N)}${STEWARD ? '<button class="btn mini" id="btnMgr">管理者を決める</button>' : ''}${N.valid ? '' : '<span class="tag own">この時点では無い部局です</span>'}${STEWARD ? groupLine() : ''}`;
+  if (STEWARD){ $('btnMgr').onclick = openMgr; $('btnName').onclick = openName; if ($('btnRef')) $('btnRef').onclick = openRef; if ($('btnGdel')) $('btnGdel').onclick = openGdel; }
   const up = (i, seen) => { const p = byId[i].parents.find(x => !seen.includes(x)); return p ? [...up(p, [...seen, p]), p] : []; };
   $('crumb').innerHTML = up(UNIT, [UNIT]).map(i => (byId[i].can_edit ? `<a href="${nodeUrl(i)}">${esc(byId[i].name)}</a>` : esc(byId[i].name)) + ' ／ ').join('') + esc(N.name);
   renderMem(); if (STEWARD){ renderKids(); renderSet(); }
 }
+// ── 名称と，ユーザグループへの反映 ──
+{% if steward %}
+function groupLine(){ const g = D.groups; if (g.length > 1) return `<span class="gline">ユーザグループ：${g.map(x => esc(x.name)).join('，')}</span>`;
+  const ok = g.length && g[0].name === N.name;
+  return `<span class="gline ${ok ? '' : 'diff'}">ユーザグループ：${g.length ? `<b>${esc(g[0].name)}</b>` : 'なし'} ${ok ? '<span class="sub">部局と同じ名前です</span>' : ''}<button class="btn mini ${ok ? '' : 'pri'}" id="btnRef" ${ok ? 'disabled' : ''}>ユーザグループに反映</button>${g.length ? '<button class="btn mini warn" id="btnGdel">グループを削除</button>' : ''}</span>`; }
+function openName(){ $('nmNew').value = N.name; show('ovName'); $('nmNew').focus(); $('nmNew').select(); }
+$('nmGo').onclick = async () => { const v = $('nmNew').value.trim(), b = $('nmGo'); if (!v){ toast('名称を入れてください'); return; } if (v === N.name){ hide('ovName'); return; }
+  b.disabled = true; try{ await api(`${API}/units/${UNIT}`, 'PUT', {name:v}); hide('ovName'); document.title = `${v} — 組織情報管理`; toast('部局の名称を変えました．グループの名前はまだ元のままです', 5000); await load(); }catch(e){ toast('失敗：'+e.message, 6000); } finally{ b.disabled = false; } };
+$('nmNew').onkeydown = ev => { if (ev.key === 'Enter' && !ev.isComposing) $('nmGo').click(); };
+let RF = null;
+async function openRef(){ RF = null; $('rfBody').innerHTML = '<div class="memo">いまの名前を使っている場所を探しています…</div>'; $('rfGo').style.display = 'none'; show('ovRef');
+  let r; try{ r = await api(`${API}/nodes/${UNIT}/group_name`); }catch(e){ $('rfBody').innerHTML = `<div class="notice">${esc(e.message)}</div>`; return; }
+  const g = r.group, use = anyUse(r); let h = '';
+  if (r.problem) h = `<div class="notice">${esc(r.problem)}．</div>`;
+  else if (!g) h = `<p>対応するグループがないので，「<b>${esc(r.unit_name)}</b>」というグループを作ります．この部局と配下のメンバーが，そのまま構成員になります．</p>`;
+  else h = `<div class="ren"><span>${esc(g.name)}</span><span>→</span><b>${esc(r.unit_name)}</b></div><div class="memo">変わるのはグループの名前だけです．グループのID・番号・構成員は変わりません．</div>${r.others.length ? `<div class="notice">このグループには，${r.others.map(x => `「${esc(x)}」`).join('')}も対応しています．</div>` : ''}${useHtml(r, '反映する')}`;
+  $('rfBody').innerHTML = h; if (!r.problem){ RF = r; $('rfGo').style.display = ''; $('rfGo').textContent = !g ? '作って反映する' : use ? '承知のうえで反映する' : '反映する'; $('rfGo').classList.toggle('del', use); $('rfGo').classList.toggle('pri', !use); } }
+// グループの削除：グループだけか，部局ごとか
+let GD = null;
+async function openGdel(){ GD = null; $('gdBody').innerHTML = '<div class="memo">影響しそうな場所を探しています…</div>'; $('gdGo').style.display = 'none'; show('ovGdel');
+  let r; try{ r = await api(`${API}/nodes/${UNIT}/group_delete`); }catch(e){ $('gdBody').innerHTML = `<div class="notice">${esc(e.message)}</div>`; return; }
+  const l = r.lost, q = a => a.map(x => `「${esc(x)}」`).join('');
+  $('gdBody').innerHTML = `<p>ユーザグループ「<b>${esc(r.group.name)}</b>」（ID ${r.group.id}）を削除します．いまの構成員は ${l.now} 名です．</p>
+    <label class="opt"><input type="radio" name="gdMode" value="group" checked><span>グループだけを削除する<br><span class="sub">部局と，そのメンバーの記録は残ります．あとで「ユーザグループに反映」を押すと，新しいグループを作れます（IDは変わります）．</span></span></label>
+    <label class="opt"><input type="radio" name="gdMode" value="unit"><span>部局「${esc(r.unit_name)}」ごと削除する<br><span class="sub">メンバーの記録 ${r.unit_records} 件と，上位・下位の関係も消えます．${r.children ? `下位の部局 ${r.children} つは残ります．` : ''}廃止した部局は，削除せずに「部局の設定」で終了日を入れると，記録が残ります．</span>${r.related.length ? `<br><span class="sub">${q(r.related)}は，もとになる部局がなくなり，構成員がいなくなります．</span>` : ''}</span></label>
+    <div class="notice"><b>どちらも元に戻せません．</b>${l.records ? `グループに直接登録された記録 ${l.records} 件も消えます．` : ''}</div>`
+    + (r.others.length ? `<div class="notice">このグループには，${q(r.others)}も対応しています．その対応もなくなります．</div>` : '')
+    + (l.charges.length ? `<div class="notice">部局の管理者になっています．削除すると，その管理者から外れます：${l.charges.map(esc).join('，')}</div>` : '')
+    + useHtml(r, '削除する');
+  $('gdGo').textContent = anyUse(r) ? '承知のうえで削除する' : '削除する'; $('gdGo').style.display = ''; GD = r; }
+$('gdGo').onclick = async () => { const b = $('gdGo'), r = GD; if (!r) return; const unit = radio('gdMode') === 'unit';
+  if (unit && !confirm(`部局「${r.unit_name}」と，メンバーの記録 ${r.unit_records} 件も消します．元に戻せません．よろしいですか`)) return;
+  b.disabled = true;
+  try{ await api(`${API}/nodes/${UNIT}/group_delete`, 'POST', {old:r.group.name, with_unit:unit}); if (unit){ location.href = LEDGER; return; } hide('ovGdel'); toast(`グループ「${r.group.name}」を削除しました`, 4000); await load(); }
+  catch(e){ toast('失敗：'+e.message, 7000); } finally{ b.disabled = false; } };
+$('rfGo').onclick = async () => { const b = $('rfGo'), r = RF; if (!r) return; b.disabled = true;
+  try{ const x = await api(`${API}/nodes/${UNIT}/group_name`, 'POST', {unit_name:r.unit_name, group_name:r.group ? r.group.name : null}); hide('ovRef'); toast(x.created ? `グループ「${r.unit_name}」を作りました` : `グループの名前を「${r.unit_name}」に変えました`, 4000); await load(); }
+  catch(e){ toast('失敗：'+e.message, 7000); } finally{ b.disabled = false; } };
+{% endif %}
 // ── メンバー：年度ごと ──
 let Y = null, range = null;
 const fyFrom = y => `${y}-04-01`, fyTo = y => `${y + 1}-03-31`, d10 = s => s.slice(0, 10);
@@ -344,7 +402,7 @@ function renderSet(){
       <label class="f" for="stNote">備考</label><input type="text" class="in" id="stNote" value="${esc(N.note)}">
       <div style="margin-top:10px"><button class="btn pri" data-act="save">保存</button></div></div>
     <div class="box set"><h3>もとになっているグループ</h3><div style="font-size:13px">${g.map(x => `${byId[UNIT].groups.filter(y => y.id === x.id).map(y => `<b class="no">${esc(y.no)}</b>`).join('')} ${esc(x.name)}${x.others.length ? ` <span class="sub">（${x.others.map(esc).join('，')} も対応）</span>` : ''}`).join('，') || 'ありません'}</div>
-      <div class="memo">この部局と配下のメンバー（${D.subtree_users} 名）が，そのままグループの構成員になります．部局の名称を変えても，グループの名前は変わりません．</div>${D.related.length ? `<div class="memo">立場で絞って使っているグループ：${D.related.map(x => esc(x.name)).join('，')}</div>` : ''}</div>
+      <div class="memo">この部局と配下のメンバー（${D.subtree_users} 名）が，そのままグループの構成員になります．部局の名称を変えたときは，上の「ユーザグループに反映」でグループの名前もそろえられます．</div>${D.related.length ? `<div class="memo">立場で絞って使っているグループ：${D.related.map(x => esc(x.name)).join('，')}</div>` : ''}</div>
     <div class="box set"><h3>上位の部局</h3>${D.parents.map(p => `<div class="pl" data-lid="${p.link_id}"><span>${esc(p.name)}</span><input type="date" class="lf" value="${p.from.slice(0,10)}" aria-label="開始"> 〜 <input type="date" class="lu" value="${p.until.slice(0,10)}" aria-label="終了"><button class="btn mini" data-act="lsave">期間を保存</button><button class="btn mini warn" data-act="ldel">外す</button></div>`).join('') || '<div class="sub">ありません（最上位）</div>'}
       <div class="pl" style="border:0"><span>別の上位へ移す</span><select id="mvTo"><option value="">（最上位にする）</option>${opts}</select> いつから <input type="date" id="mvDate" aria-label="移す日"> <button class="btn mini" data-act="move">移す</button></div>
       <div class="pl" style="border:0"><span>上位を足す（共有）</span><select id="upTo"><option value="">選ぶ…</option>${opts}</select><button class="btn mini" data-act="up">足す</button></div>

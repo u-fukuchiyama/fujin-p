@@ -1,0 +1,26 @@
+{#
+  This file is part of FUJIN-P.
+  SPDX-FileCopyrightText: 2024-2026 Toyoaki Nishida
+  SPDX-License-Identifier: AGPL-3.0-or-later
+  Source: https://github.com/u-fukuchiyama/fujin-p
+#}
+{# グループの名前の変更・削除の前に出す警告．組織情報管理（department.html）とグループ管理（my_groups.html）で共通．esc() は呼ぶ側にある #}
+<style>
+  .use h3 { font-size:14px; margin:14px 0 2px; } .use ul { margin:0; padding-left:20px; font-size:13px; line-height:1.7; } .use code { display:block; font-size:12px; color:var(--sub); overflow-wrap:anywhere; line-height:1.4; } .use p { font-size:14px; line-height:1.7; margin:10px 0; }
+  .use .ren { display:flex; flex-wrap:wrap; gap:4px 12px; font-size:16px; margin-top:10px; }
+  .use .notice { background:#fff6db; border:1px solid #ecd28a; border-radius:5px; padding:7px 10px; font-size:13px; margin-top:8px; line-height:1.6; }
+</style>
+<script>
+const anyUse = r => !!(r.code.length || r.tables.length || (r.ids || []).length);
+// act：'反映する'／'変更する'／'削除する'
+function useHtml(r, act){
+  const li = a => `<ul>${a.join('')}</ul>`, cards = r.tables.filter(t => t.cards), tb = r.tables.filter(t => !t.cards), ids = r.ids || [], nm = esc(r.group.name), del = act === '削除する';
+  let h = `<div class="notice"><b>${act}前に，アプアナの「グループの逆引き」を計算し直して，影響を確かめる方が安全です．</b>アプシャで全アプリをエクスポートし，その JSON をアプアナに読み込ませると，最新の状態で計算し直します．下に出るのは，この場で探しただけの簡単な結果です．</div>`;
+  if (!anyUse(r)) return h + `<div class="memo">「${nm}」を直接使っているアプリは見つかりませんでした．</div>`;
+  h += `<div class="notice"><b>「${nm}」を使っている場所があります．</b>${act}と，そこの権限や表示が働かなくなることがあります．${del ? '先に，それぞれ別のグループへ直しておくと安全です．' : `そのあとで，それぞれ新しい名前へ直してください．`}</div>`;
+  if (cards.length) h += `<h3>ランチャのカード</h3>${li(cards.flatMap(t => t.cards.map(c => `<li>${esc(c)}</li>`)))}<div class="memo">アプシャの各アプリの管理画面で，グループを選び直して発行します．</div>`;
+  if (tb.length || ids.length) h += `<h3>アプリの設定やデータ</h3>${li([...tb, ...ids].map(t => `<li>${esc(t.table)} の ${esc(t.column)}：${t.count} 件</li>`))}`;
+  if (r.code.length) h += `<h3>プログラムの中</h3>${li(r.code.map(c => `<li>${esc(c.file)} ${c.line}行目<code>${esc(c.text)}</code></li>`))}${r.more ? '<div class="memo">ほかにもあります．</div>' : ''}`;
+  return h;
+}
+</script>

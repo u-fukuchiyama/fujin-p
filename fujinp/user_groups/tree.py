@@ -307,6 +307,23 @@ def ledger_node_create():
     return _with_cursor(run)
 
 
+def _delete_node(cursor, unit_id):
+    """ノードと，その発令・親子・対応ルール・管理者・年度の状態を消す．戻り値は消した発令の数"""
+    cursor.execute("DELETE FROM ug_appointments WHERE unit_id=%s", (unit_id,))
+    na = cursor.rowcount
+    cursor.execute("DELETE FROM ug_unit_links WHERE parent_id=%s OR child_id=%s", (unit_id, unit_id))
+    cursor.execute("DELETE FROM ug_group_rules WHERE unit_id=%s", (unit_id,))
+    cursor.execute("UPDATE ug_units SET parent_id=NULL WHERE parent_id=%s", (unit_id,))
+    cursor.execute("SHOW TABLES LIKE 'ug_unit_managers'")
+    if cursor.fetchall():
+        cursor.execute("DELETE FROM ug_unit_managers WHERE unit_id=%s", (unit_id,))
+    cursor.execute("SHOW TABLES LIKE 'ug_unit_years'")
+    if cursor.fetchall():
+        cursor.execute("DELETE FROM ug_unit_years WHERE unit_id=%s", (unit_id,))
+    cursor.execute("DELETE FROM ug_units WHERE id=%s", (unit_id,))
+    return na
+
+
 @user_groups_bp.route('/api/ledger/nodes/<int:unit_id>', methods=['DELETE'])
 @login_required
 @org_only
@@ -316,18 +333,7 @@ def ledger_node_delete(unit_id):
         err = _reserved_unit_guard(cursor, [unit_id])
         if err:
             raise ValueError(err)
-        cursor.execute("DELETE FROM ug_appointments WHERE unit_id=%s", (unit_id,))
-        na = cursor.rowcount
-        cursor.execute("DELETE FROM ug_unit_links WHERE parent_id=%s OR child_id=%s", (unit_id, unit_id))
-        cursor.execute("DELETE FROM ug_group_rules WHERE unit_id=%s", (unit_id,))
-        cursor.execute("UPDATE ug_units SET parent_id=NULL WHERE parent_id=%s", (unit_id,))
-        cursor.execute("SHOW TABLES LIKE 'ug_unit_managers'")
-        if cursor.fetchall():
-            cursor.execute("DELETE FROM ug_unit_managers WHERE unit_id=%s", (unit_id,))
-        cursor.execute("SHOW TABLES LIKE 'ug_unit_years'")
-        if cursor.fetchall():
-            cursor.execute("DELETE FROM ug_unit_years WHERE unit_id=%s", (unit_id,))
-        cursor.execute("DELETE FROM ug_units WHERE id=%s", (unit_id,))
+        na = _delete_node(cursor, unit_id)
         return jsonify({'success': True, 'deleted_appointments': na})
     return _with_cursor(run)
 

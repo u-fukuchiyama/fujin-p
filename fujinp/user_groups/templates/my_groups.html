@@ -121,6 +121,7 @@
   .btn.del { background:var(--bad); border-color:var(--bad); color:#fff; }
   .card { overflow-x:auto; }
   .md .opt { flex-wrap:nowrap; } .md .opt span { flex:1; } .md .opt input[type=radio] { flex:none; }
+  .btn.acc { background:#e8f0fb; color:#174a80; border-color:var(--acc); font-weight:600; } .btn.acc:hover { background:#d3e3f7; }
   .bar .guide { color:var(--sub); font-size:12px; }
   .side .gr { display:flex; gap:4px; align-items:flex-start; font-size:13px; border-radius:4px; }
   .side .gr.on { background:#e8f0fb; }
@@ -132,7 +133,7 @@
   .side .no { color:var(--acc); font-variant-numeric:tabular-nums; margin-right:4px; }
   .card h3 .no { border:1px solid var(--line); background:#f3f6fa; color:var(--acc); border-radius:4px; padding:2px 8px; font:inherit; font-size:13px; font-variant-numeric:tabular-nums; white-space:nowrap; }
   .card h3 button.no { cursor:pointer; } .card h3 button.no:hover { border-color:var(--acc); }
-  .card h3 .no.none { color:var(--sub); font-weight:normal; background:#fff; border-style:dashed; }
+  .card h3 .no.none { color:#5b2e94; font-weight:600; background:#f0e6fb; border:1px dashed #8a5cc7; } .card h3 button.no.none:hover { background:#e2d0f6; border-color:#5b2e94; }
   .card h3 .no.def { font-weight:normal; background:#fff; }
   .card h3 .noed { display:inline-flex; gap:4px; align-items:center; }
   .card h3 .noed input { width:130px; padding:3px 6px; border:1px solid var(--acc); border-radius:4px; font:inherit; font-size:13px; }
@@ -255,18 +256,26 @@
   <div class="foot"><button class="btn" onclick="hide('ovNew')">キャンセル</button><button class="btn pri" id="newSave">作る</button></div>
 </div></div>
 
+{% if me.can_steward %}
+{% include '_name_use.html' %}
+<!-- 名前の変更・削除の確認 -->
+<div class="ov" id="ovUse" style="z-index:55"><div class="md" role="dialog" aria-modal="true" aria-labelledby="useTitle" style="width:560px">
+  <h2 id="useTitle" style="margin-bottom:4px"></h2><div id="useBody" class="use"></div>
+  <div class="foot"><button class="btn" onclick="hide('ovUse')">キャンセル</button><button class="btn" id="useGo"></button></div>
+</div></div>
+{% endif %}
 <!-- グループの編集 -->
 <div class="ov" id="ovEdit"><div class="md">
   <h2 id="editTitle">グループ</h2>
-  <label>グループ名（改名しても user_groups の番号は変わりません）</label><input type="text" id="editName" maxlength="255">
-  <label>説明</label><input type="text" id="editNote">
+  <label for="editName">グループ名</label><input type="text" id="editName" maxlength="255">
+  <div id="editOwn"><label for="editNote">説明</label><input type="text" id="editNote">
   <div style="margin-top:12px">
     <div style="font-size:12px;color:var(--sub)">管理者</div>
     <div id="editMgrs" style="margin:4px 0"></div>
     <input type="text" id="mgrSearch" placeholder="管理者を任命：氏名の一部または users ID" autocomplete="off">
     <div id="mgrCand" style="border:1px solid var(--line);border-radius:4px;max-height:160px;overflow:auto;display:none"></div>
-  </div>
-  <div class="foot"><button class="btn warn left" id="editClose">廃止</button><button class="btn left" id="editReopen" style="display:none">再開</button><button class="btn" onclick="hide('ovEdit')">閉じる</button><button class="btn pri" id="editSave">保存</button></div>
+  </div></div>
+  <div class="foot"><span class="left" style="display:flex;gap:8px"><button class="btn warn" id="editDel" title="グループと記録を消します">削除</button><button class="btn warn" id="editClose" title="グループを終わらせます．記録は残ります">廃止</button><button class="btn" id="editReopen" style="display:none">再開</button></span><button class="btn" onclick="hide('ovEdit')">閉じる</button><button class="btn pri" id="editSave">保存</button></div>
 </div></div>
 
 <div class="toast" id="toast"></div>
@@ -399,7 +408,7 @@ function noTag(g){
   if (!hasNo || !g.group_id) return '';
   if (CAN_STEWARD && noEdit === g.group_id)
     return `<span class="noed"><input id="noInput" value="${esc(noText)}" maxlength="64" placeholder="${esc(g.no_default || '例 1_32_91')}" aria-label="${esc(g.name)}のグループ番号" autocomplete="off"><button class="btn mini pri" data-nosave="${g.group_id}">保存</button><button class="btn mini" data-nocancel="1">やめる</button></span>`;
-  if (CAN_STEWARD) return `<button type="button" class="no ${!g.no ? 'none' : g.no_fixed ? '' : 'def'}" data-noedit="${g.group_id}" title="${!g.no ? 'グループ番号を付ける' : g.no_fixed ? `グループ番号を変える（空にすると${g.no_default ? '既定の ' + g.no_default + ' に戻ります' : '番号が外れます'}）` : '組織情報管理の並びから付いた既定の番号です．押すと変えられます'}">${g.no ? esc(g.no) : '番号を付ける'}</button>`;
+  if (CAN_STEWARD) return `<button type="button" class="no ${!g.no ? 'none' : g.no_fixed ? '' : 'def'}" data-noedit="${g.group_id}" title="${!g.no ? 'グループ番号を付ける' : g.no_fixed ? `グループ番号を変える（空にすると${g.no_default ? '既定の ' + g.no_default + ' に戻ります' : '番号が外れます'}）` : '組織情報管理の並びから付いた既定の番号です．押すと変えられます'}">${g.no ? esc(g.no) : '＋番号を付ける'}</button>`;
   return g.no ? `<span class="no" title="グループ番号">${esc(g.no)}</span>` : '';
 }
 async function saveNo(gid){
@@ -430,7 +439,7 @@ function groupCard(g){
     <h3>${esc(g.name)}${noTag(g)}${mgrTag(g)}${g.closed ? '<small style="color:var(--bad)">（廃止）</small>' : ''}<span class="sp"></span>
       <small style="color:var(--sub);font-weight:normal">いま ${g.member_count} 名</small>
       ${ed ? `<button class="btn mini pri" data-add="${g.unit_id}">＋メンバー</button>` : ''}
-      ${CAN_STEWARD ? `<button class="btn mini" data-gedit="${g.unit_id}" title="グループ編集：改名・管理者の任命・廃止" aria-label="グループ編集">${g.mine ? '⚙' : 'グループ編集'}</button>` : ''}</h3>
+      ${CAN_STEWARD ? `<button class="btn acc" data-gedit="${g.unit_id}" title="名前の変更・管理者の任命・廃止・削除">⚙ グループ管理</button>` : ''}</h3>
     ${g.note ? `<div class="mg">${esc(g.note)}</div>` : ''}
     ${ed ? `<div class="ordbar ${dirty ? 'on' : ''}">表示順を変えました（まだ保存していません）<button class="btn mini pri" data-osave="${g.unit_id}">順位を保存</button><button class="btn mini" data-oreset="${g.unit_id}">元に戻す</button></div>` : ''}
     ${mem.length ? `<table class="mem"><tr><th class="num">順位</th><th>ID</th><th>氏名</th><th>有効期間</th><th>状態</th>${ed ? '<th></th>' : ''}</tr>${rows}</table>`
@@ -445,7 +454,7 @@ function derivedCard(g){
   const many = new Set(recs.map(m => m.unit)).size > 1;
   return `<div class="card ro">
     <h3>${esc(g.name)}${noTag(g)}${originTag(g)}${orgContact(g)}<span class="sp"></span>
-      <small style="color:var(--sub);font-weight:normal">いま ${g.member_count} 名</small></h3>
+      <small style="color:var(--sub);font-weight:normal">いま ${g.member_count} 名</small>${CAN_STEWARD && !g.system && !g.node_id ? `<button class="btn acc" data-dedit="${g.group_id}" title="名前の変更・削除">⚙ グループ管理</button>` : ''}</h3>
     ${g.description ? `<div class="mg">${esc(g.description)}</div>` : ''}
     <div class="mg">${g.rules.length ? '導出：' + g.rules.map(esc).join('，') : '<span style="color:var(--bad)">導出の定義がありません（旧来のグループ）</span>'}</div>
     ${mem.length ? `<table class="mem"><tr><th class="num">#</th><th>ID</th><th>氏名</th>${many ? '<th>部局</th>' : ''}<th>立場</th><th>有効期間</th><th>状態</th></tr>${mem.map((m, i) => `<tr class="${m.now ? '' : m.future ? 'fut' : 'past'}"><td class="num">${i + 1}</td><td class="id">${m.user_id ?? '—'}</td><td>${esc(m.name)}${m.user_id || m.name.includes('★') ? '' : ' <span title="アカウントと結びついていません">★</span>'}</td>${many ? `<td>${esc(m.unit)}</td>` : ''}<td>${esc(m.role)}</td><td class="per">${m.from || m.until ? `${esc(m.from || '…')} 〜 ${esc(m.until)}` : ''}</td><td>${stateLabel(m)}</td></tr>`).join('')}</table>`
@@ -483,6 +492,7 @@ $('main').addEventListener('click', async ev => {
   if (t.dataset.nosave){ saveNo(Number(t.dataset.nosave)); return; }
   if (t.dataset.add){ openAdd(Number(t.dataset.add)); return; }
   if (t.dataset.gedit){ openEdit(Number(t.dataset.gedit)); return; }
+  if (t.dataset.dedit){ openEditD(Number(t.dataset.dedit)); return; }
   if (t.dataset.m){ openMem(g.unit_id, Number(t.dataset.m)); return; }
   if (t.dataset.oreset){ delete pending[g.unit_id]; renderMain(); return; }
   if (t.dataset.osave){
@@ -590,12 +600,40 @@ $('newSave').onclick = async () => {
 function openEdit(uid){
   cur = items.find(g => g.unit_id === uid); if (!cur) return;
   $('editTitle').textContent = cur.name + (cur.closed ? '（廃止）' : '');
-  $('editName').value = cur.name; $('editNote').value = cur.note;
+  $('editOwn').style.display = ''; $('editName').value = cur.name; $('editNote').value = cur.note;
   $('editMgrs').innerHTML = cur.managers.map(m => `<span class="chip res" title="${esc(m.from)}〜">${esc(m.name)}<a href="#" data-end="${m.id}">解任</a></span>`).join('') || '<span style="color:var(--sub);font-size:12px">いまの管理者はいません</span>';
   $('editClose').style.display = cur.closed ? 'none' : ''; $('editReopen').style.display = cur.closed ? '' : 'none';
   $('mgrSearch').disabled = cur.closed;
   show('ovEdit');
 }
+// 組織情報の立場などから導いたグループと，由来のないグループ：名前と削除だけ
+function openEditD(gid){
+  cur = derived.find(g => g.group_id === gid); if (!cur) return;
+  $('editTitle').textContent = cur.name; $('editName').value = cur.name; $('editOwn').style.display = $('editClose').style.display = $('editReopen').style.display = 'none';
+  show('ovEdit');
+}
+// 名前の変更と削除：影響しそうな場所を見せてから行う
+let useAct = null;
+const EDIT = gid => `${SAPI}/groups_edit/${gid}`;
+async function openUse(op, name){
+  const g = cur, act = op === 'delete' ? '削除する' : '変更する', go = $('useGo');
+  useAct = null; go.style.display = 'none'; $('useTitle').textContent = op === 'delete' ? 'グループを削除する' : 'グループの名前を変える'; $('useBody').innerHTML = '<div class="memo">影響しそうな場所を探しています…</div>'; show('ovUse');
+  let r; try{ r = await api(`${EDIT(g.group_id)}?op=${op}&name=${encodeURIComponent(name || '')}`); }catch(e){ $('useBody').innerHTML = `<div class="notice">${esc(e.message)}．</div>`; return; }
+  if (r.problem){ $('useBody').innerHTML = `<div class="notice">${esc(r.problem)}．</div>`; return; }
+  let h;
+  if (op === 'delete'){ const l = r.lost;
+    h = `<p>「<b>${esc(r.group.name)}</b>」（ID ${r.group.id}）を削除します．いまの構成員は ${l.now} 名です．</p><div class="notice"><b>元に戻せません．</b>${l.records ? `管理者とメンバーの記録 ${l.records} 件も消えます．` : ''}${r.own && !g.closed ? '使うのをやめるだけなら，記録が残る「廃止」にしてください．' : ''}</div>`
+      + (l.derived.length ? `<div class="notice">このグループの構成員をもとにしているグループがあります：${l.derived.map(esc).join('，')}</div>` : '')
+      + (l.charges.length ? `<div class="notice">部局の管理者になっています．削除すると，その管理者から外れます：${l.charges.map(esc).join('，')}</div>` : '');
+  } else h = `<div class="ren"><span>${esc(r.group.name)}</span><span>→</span><b>${esc(name)}</b></div><div class="memo">変わるのはグループの名前だけです．グループのID・番号・構成員は変わりません．</div>`;
+  const bad = op === 'delete' || anyUse(r);
+  $('useBody').innerHTML = h + useHtml(r, act); go.textContent = anyUse(r) ? `承知のうえで${act}` : act; go.classList.toggle('del', bad); go.classList.toggle('pri', !bad); go.style.display = '';
+  useAct = {op, name, gid:g.group_id, old:r.group.name};
+}
+$('useGo').onclick = async () => { const a = useAct, b = $('useGo'); if (!a) return; b.disabled = true;
+  try{ await api(EDIT(a.gid), 'POST', {op:a.op, old:a.old, name:a.name}); hide('ovUse'); hide('ovEdit'); toast(a.op === 'delete' ? `「${a.old}」を削除しました` : `グループの名前を「${a.name}」に変えました`, 4000); await load(); }
+  catch(e){ toast('失敗：'+e.message, 6000); } finally{ b.disabled = false; } };
+$('editDel').onclick = () => openUse('delete');
 $('editMgrs').addEventListener('click', async ev => { const t = ev.target; if (!t.dataset.end) return; ev.preventDefault();
   if (!confirm('この管理者を解任しますか（記録は残ります）')) return;
   try{ await api(`${SAPI}/appointments/${t.dataset.end}/end`, 'POST', {}); toast('解任しました'); await load(); openEdit(cur.unit_id); }catch(e){ toast('失敗：'+e.message, 5000); } });
@@ -604,7 +642,10 @@ userPicker($('mgrSearch'), $('mgrCand'), async u => {
   try{ await api(`${SAPI}/groups/${cur.unit_id}/managers`, 'POST', {user_id: u.id}); toast('任命しました'); await load(); openEdit(cur.unit_id); }catch(e){ toast('失敗：'+e.message, 5000); }
 });
 $('editSave').onclick = async () => {
-  try{ await api(`${SAPI}/groups/${cur.unit_id}`, 'PUT', {name: $('editName').value.trim(), note: $('editNote').value.trim()});
+  const name = $('editName').value.trim(), note = $('editNote').value.trim(), ren = name !== cur.name;
+  if (!name){ toast('グループ名を入れてください'); return; }
+  try{ if (cur.unit_id && note !== cur.note){ await api(`${SAPI}/groups/${cur.unit_id}`, 'PUT', {note}); cur.note = note; if (ren) load(); }
+    if (ren){ openUse('rename', name); return; }                  // 名前は，影響を見せてから変える
     hide('ovEdit'); toast('保存しました'); load(); }catch(e){ toast('失敗：'+e.message, 5000); }
 };
 $('editClose').onclick = async () => {
