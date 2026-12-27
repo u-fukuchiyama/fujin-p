@@ -233,7 +233,6 @@ def source_index():
                      'n_files': len(files),
                      'n_bytes': sum(os.path.getsize(p) for p in files.values() if os.path.exists(p)),
                      'n_tables': len(owned.get(name, []))})
-    apps.sort(key=lambda a: a['app_name'] != PLATFORM_ROW)
     return render_template('app_share_source.html', mode='index', apps=apps,
                            generated_at=_m._now().strftime('%Y-%m-%d %H:%M'))
 

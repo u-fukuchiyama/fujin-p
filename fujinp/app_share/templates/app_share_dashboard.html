@@ -191,6 +191,7 @@
                 <button class="btn-import" onclick="location.href='{{ url_for('app_share.kernel_import_page') }}'" title="カーネル（ホーム直下のコード・templates・配布用静的ファイル）を入れ替える．全アプリパッケージの JSON をそのまま選べる">🧩 カーネル取り込み</button>
                 <button class="success" onclick="publishRegistry(false)" title="正本（DB）を fujinp/app_registry.json に写す">📢 発行</button>
                 <button class="secondary" onclick="location.href='{{ url_for('app_share.sections_page') }}'" title="ダッシュボードの区画">🗂 区画</button>
+                <button class="secondary" onclick="renumberApps()" title="いまの並びのまま，表示順を小さい順に 10, 20, 30… と付け直す">🔢 表示順つけなおし</button>
                 <button class="secondary" onclick="location.href='{{ url_for('app_share.ledger_page') }}'" title="コード・台帳・DB の突き合わせ（テーブルの台帳のずれを直す）">🧱 台帳点検</button>
                 <button class="secondary" onclick="location.href='{{ url_for('app_share.catalog') }}'" title="アプリ目録（オール経由で Claude も読む）">📚 目録</button>
                 <button class="secondary" onclick="location.href='{{ url_for('app_share.api_diag_site') }}'" title="Claude向けのサイト診断JSON">🩺 サイト診断</button>
@@ -261,7 +262,7 @@
             <div class="form-group" style="max-width:160px"><label>表示順</label>
                 <input type="text" id="ce-o" inputmode="decimal" style="text-align:right">
             </div>
-            <div style="font-size:.78rem;color:#6b7280;margin:-8px 0 12px">小さい順に並びます。既存の間に入れたいときは <code>12.5</code> のような小数が使えます。</div>
+            <div style="font-size:.78rem;color:#6b7280;margin:-8px 0 12px">小さい順に並びます。ダッシュボードでは区画ごとにこの順で並びます（📢発行で反映）。既存の間に入れたいときは <code>12.5</code> のような小数が使えます。</div>
             <div class="form-group"><label>概要（2行程度）</label><textarea id="ce-d" rows="3"></textarea></div>
         </div>
         <div class="modal-footer"><button class="success" onclick="saveCE()">✓ 保存</button><button class="secondary" onclick="closeCE()">キャンセル</button></div>
@@ -432,6 +433,14 @@ function moveApp(id,dir,e){
     $.ajax({url:`/app_share/registry/move/${id}/${dir}`,method:'POST',
         success(r){if(r.success)loadLocalApps();else showResult(r.message||'移動できません',true)},
         error(){showResult('移動エラー',true)}});
+}
+// 表示順を 10 刻みで付け直す（★2026-12-27．並びは変えず，続けて発行する）
+function renumberApps(){
+    if(!confirm('いまの並びのまま，全アプリの表示順を小さい順に 10, 20, 30… と付け直します。\n続けて発行し，ダッシュボードにも反映します（ほかに未発行の変更があれば一緒に反映されます）。よろしいですか？'))return;
+    $.ajax({url:'/app_share/registry/renumber',method:'POST',contentType:'application/json',data:'{}',
+        success(r){if(r.success){showResult(`🔢 表示順を付け直しました（${r.total} 件中 ${r.changed} 件を変更）`+(r.published?'．発行済みです':'．発行に失敗しました．📢発行を押してください'),!r.published);loadLocalApps()}
+                   else showResult('エラー: '+r.error,true)},
+        error(x){showResult('付け直しに失敗しました: '+((x.responseJSON&&x.responseJSON.error)||x.status),true)}});
 }
 function delApp(id,name,e){
     e.stopPropagation();

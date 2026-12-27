@@ -58,6 +58,7 @@ API（すべて admin．routes.py の before_request が既定で admin 必須�
   POST /app_share/api/app/<app_name>/version/confirm     版確定（直前に整形）
   GET  /app_share/api/diag/<app_name>                    診断 JSON（アプリ）
   GET  /app_share/api/diag_site                          診断 JSON（サイト）
+  POST /app_share/registry/renumber                      表示順を10刻みで付け直して発行（2026-12-27）
   GET  /app_share/api/publish/status                     未発行の変更があるか
   POST /app_share/api/publish                            発行（＋任意で Reload）
   GET  /app_share/api/summary                            一覧用の要約（open件数など）
@@ -437,7 +438,7 @@ def api_basic(app_name):
                     ((d.get('display_name') or app_name).strip(), (d.get('icon') or '📦').strip(),
                      d.get('description') or '', kind, 1 if d.get('enabled', True) else 0,
                      sort_order, app_name))
-        _sync_launcher_labels(cur, app_name)
+        _sync_launchers(cur, app_name)
         conn.commit()
     return _ok()
 
@@ -506,35 +507,96 @@ def api_bp_save(app_name):
     return _ok(blueprints=items)
 
 
-def _sync_launcher_labels(cur, app_name=None):
-    """★2026-10-01 カードの見出し（launchers[].label）を基本の表示名にそろえる．
-    ★2026-12-21 カードの説明（launchers[].description）も基本の説明にそろえる．
-    ランチャのラベル欄・説明欄は廃止し，見出しと説明は常に app_share_registry の
-    display_name・description から作る．
-    app_name を省くと全アプリが対象．書き換えた行数を返す．"""
+def _card_order(c):
+    try:
+        return float(c.get('sort_order') or 0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _sync_launchers(cur, app_name=None, dry_run=False):
+    """カード（launchers[]）の写しの項目を，基本（app_share_registry）の値にそろえる．
+      label        display_name（★2026-10-01）
+      description  description （★2026-12-21）
+      sort_order   sort_order  （★2026-12-27）
+    見出し・説明・順の欄はランチャに無く，常に基本の値から作る．ダッシュボードは区画ごとに
+    カードの sort_order の小さい順に並べる（fujinp/registry.py）ので，これで区画内の並びが
+    アプリの表示順と一致する．同じアプリのカードどうしは launchers の行の順になる．
+    app_name を省くと全アプリが対象．合っていない行の数を返す（dry_run なら数えるだけ）．
+    写しをそろえるだけなので，この UPDATE では updated_at を動かさない
+    （発行では registry.publish が全行の published_at を書くため，そこで動く）．"""
+    sql = "SELECT app_name, display_name, description, sort_order, launchers FROM app_share_registry"
     if app_name:
-        cur.execute("SELECT app_name, display_name, description, launchers FROM app_share_registry WHERE app_name=%s",
-                    (app_name,))
+        cur.execute(sql + " WHERE app_name=%s", (app_name,))
     else:
-        cur.execute("SELECT app_name, display_name, description, launchers FROM app_share_registry")
+        cur.execute(sql)
     changed = 0
     for row in cur.fetchall():
         name = (row.get('display_name') or row['app_name']).strip()
         desc = (row.get('description') or '').strip()
+        order = float(row.get('sort_order') or 0)
         cards = _jload(row.get('launchers'), [])
         if not isinstance(cards, list) or not cards:
             continue
         if all(isinstance(c, dict) and c.get('label') == name and c.get('description') == desc
-               for c in cards):
+               and c.get('sort_order') == order for c in cards):
             continue
+        cards = [c for c in cards if isinstance(c, dict)]
+        cards.sort(key=_card_order)   # 旧データはカードごとに順が違う．その並びを行の順として残す
         for c in cards:
-            if isinstance(c, dict):
-                c['label'] = name
-                c['description'] = desc
-        cur.execute("UPDATE app_share_registry SET launchers=%s WHERE app_name=%s",
-                    (_jdump(cards), row['app_name']))
+            c['label'] = name
+            c['description'] = desc
+            c['sort_order'] = order
         changed += 1
+        if not dry_run:
+            cur.execute("UPDATE app_share_registry SET launchers=%s, updated_at=updated_at WHERE app_name=%s",
+                        (_jdump(cards), row['app_name']))
     return changed
+
+
+def publish_registry(cur):
+    """発行の入口（commit は呼び出し側）．カードの写しを基本にそろえてから書き出す．
+    発行（📢）・公開と非公開の切り替え・取り込み・表示順の付け直しは，すべてここを通す．"""
+    _sync_launchers(cur)
+    return _reg.publish(cur)
+
+
+# ============================================================
+# 表示順（★2026-12-27）
+# ============================================================
+# 並びを決める数は app_share_registry.sort_order（表示順）の1つだけ．
+# アプシャの一覧は表示順の小さい順，ダッシュボードは区画ごとに表示順の小さい順に並ぶ．
+
+SORT_STEP = 10
+
+
+@app_share_bp.route('/registry/renumber', methods=['POST'])
+@login_required
+def registry_renumber():
+    """いまの並びのまま，表示順を小さい順に 10, 20, 30… と付け直し，続けて発行する．
+    admin 専用（before_request の既定に加えて，ここでも確かめる）"""
+    if not _routes.check_admin_permission(session.get('user_id')):
+        return _err('管理者権限が必要です', 403)
+    with _db() as (cur, conn):
+        cur.execute("SELECT id, sort_order FROM app_share_registry ORDER BY sort_order, id FOR UPDATE")
+        rows = cur.fetchall()
+        changed = 0
+        for i, r in enumerate(rows, 1):
+            if float(r['sort_order'] or 0) == i * SORT_STEP:
+                continue
+            cur.execute("UPDATE app_share_registry SET sort_order=%s, updated_at=updated_at WHERE id=%s",
+                        (i * SORT_STEP, r['id']))
+            changed += 1
+        conn.commit()
+        published = True
+        try:
+            publish_registry(cur)
+            conn.commit()
+        except Exception as e:
+            conn.rollback()
+            published = False
+            logging.warning('registry_renumber: publish failed: %s', e)
+    return _ok(total=len(rows), changed=changed, published=published)
 
 
 # ============================================================
@@ -551,10 +613,11 @@ def api_launchers_save(app_name):
         return _err('アプリ名が不正です')
     d = request.get_json(silent=True) or {}
     with _db() as (cur, conn):
-        cur.execute("SELECT display_name, description FROM app_share_registry WHERE app_name=%s", (app_name,))
+        cur.execute("SELECT display_name, description, sort_order FROM app_share_registry WHERE app_name=%s", (app_name,))
         r = cur.fetchone()
     card_label = ((r or {}).get('display_name') or app_name).strip()
     card_desc = ((r or {}).get('description') or '').strip()
+    card_order = float((r or {}).get('sort_order') or 0)
     items = []
     for i, c in enumerate(d.get('launchers') or []):
         ep = (c.get('endpoint') or '').strip()
@@ -578,10 +641,6 @@ def api_launchers_save(app_name):
             return _err(f'{i + 1}枚目のカードの params は k=v&k=v の形です: {params!r}')
         if ep == 'static' and 'filename=' not in params:
             return _err(f'{i + 1}枚目のカードは static なので params に filename=… が必要です')
-        try:
-            so = int(c.get('sort_order') if c.get('sort_order') not in (None, '') else (i + 1) * 10)
-        except (TypeError, ValueError):
-            so = (i + 1) * 10
         items.append({
             'dashboards': dashboards,
             'section': (c.get('section') or 'guest').strip(),
@@ -590,7 +649,7 @@ def api_launchers_save(app_name):
             'label': card_label,  # ★2026-10-01 見出しは基本の表示名（ラベル欄は廃止）
             'icon': (c.get('icon') or '').strip(),
             'description': card_desc,  # ★2026-12-21 説明は基本の説明（説明欄は廃止）
-            'sort_order': so,
+            'sort_order': card_order,  # ★2026-12-27 並びは基本の表示順（順の欄は廃止）
             'visibility': vis,
             'groups': groups,
             'extra_class': (c.get('extra_class') or '').strip(),
@@ -1353,6 +1412,8 @@ def api_version_confirm(app_name):
 
 def _registry_stale(cur):
     """DB から組んだ正本と app_registry.json の中身が違うか（generated_at を除いて比較）"""
+    if _sync_launchers(cur, dry_run=True):   # カードの写しが基本とずれている（発行でそろう）
+        return True
     data = _reg.build_registry_from_db(cur)
     data.pop('generated_at', None)
     current = _reg.load_registry(force=True)
@@ -1380,8 +1441,7 @@ def api_publish():
     do_reload = bool(d.get('reload'))
     rt = _runtime_blueprints()
     with _db() as (cur, conn):
-        _sync_launcher_labels(cur)  # ★2026-10-01 旧データのラベルも表示名にそろえてから発行
-        data = _reg.publish(cur)
+        data = publish_registry(cur)
         conn.commit()
     # 起動中と正本の Blueprint 集合の差（Reload が要るか）
     want = set()
@@ -1714,7 +1774,7 @@ def api_diag(app_name):
 @login_required
 def api_diag_site():
     with _db() as (cur, conn):
-        cur.execute("SELECT app_name, kind, enabled FROM app_share_registry ORDER BY sort_order")
+        cur.execute("SELECT app_name, kind, enabled FROM app_share_registry ORDER BY sort_order, id")
         rows = cur.fetchall()
         stale = _registry_stale(cur)
         apps = []

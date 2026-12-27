@@ -479,7 +479,8 @@ def registry_disclose(reg_id):
         # app_registry.json の書き直しだけなので Reload は要らない．
         published = True
         try:
-            _reg.publish(cursor)
+            from . import manage as _manage   # manage は routes を import するので，ここで遅れて読む
+            _manage.publish_registry(cursor)
         except Exception as e:
             published = False
             logging.warning(f"registry_disclose: publish failed: {e}")

@@ -1178,7 +1178,7 @@ def package_apply():
         result['site_style'] = {'error': str(e)}
     # 4) 発行
     with _m._db() as (cur, conn):
-        data = _reg.publish(cur)
+        data = _m.publish_registry(cur)
         conn.commit()
     want = set()
     for a in data['apps']:

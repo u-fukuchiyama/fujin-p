@@ -187,7 +187,7 @@ def _mine(app, name):
 
 
 def audit(cur):
-    cur.execute("SELECT app_name, kind FROM app_share_registry ORDER BY app_name")
+    cur.execute("SELECT app_name, kind FROM app_share_registry ORDER BY sort_order, id")
     apps = [r for r in cur.fetchall()]
     app_names = {a['app_name'] for a in apps}
     cur.execute("SELECT app_name, table_name, db_target, ddl, status FROM app_share_tables")

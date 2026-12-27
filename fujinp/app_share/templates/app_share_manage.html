@@ -114,13 +114,14 @@ code{font-family:Consolas,Monaco,monospace;font-size:.82em;background:#f1f5f9;pa
     <h2>基本</h2>
     <div class="row"><div style="flex:2"><label class="f">表示名</label><input type="text" id="b-display"></div>
       <div style="flex:0 0 90px"><label class="f">アイコン</label><input type="text" id="b-icon"></div>
-      <div style="flex:0 0 110px"><label class="f">並び順</label><input type="number" id="b-sort" step="any"></div></div>
+      <div style="flex:0 0 110px"><label class="f">表示順</label><input type="number" id="b-sort" step="any"></div></div>
     <div class="row"><div style="flex:1"><label class="f">説明（カードに出る2行程度）</label><input type="text" id="b-desc"></div></div>
     <div class="row">
       <div><label class="f">kind</label><select id="b-kind"><option value="app">app（正本から Blueprint 登録）</option><option value="kernel">kernel（app.py が固定登録）</option></select></div>
       <div><label class="f">有効</label><select id="b-enabled"><option value="1">有効</option><option value="0">無効（登録せず・ダッシュボードに出さない）</option></select></div>
       <div style="align-self:flex-end"><button class="btn green" onclick="saveBasic()">💾 保存</button></div>
     </div>
+    <div class="hint">表示順は小さい順です．アプシャの一覧はこの順，ダッシュボードは区画ごとにこの順で並びます（発行で反映）．</div>
     <div class="hint" id="b-info"></div>
   </div>
 
@@ -139,8 +140,8 @@ code{font-family:Consolas,Monaco,monospace;font-size:.82em;background:#f1f5f9;pa
   <div class="panel" id="p-ln">
     <h2>ランチャ（ダッシュボードのカード）</h2>
     <div class="hint">1アプリが複数のカードを持てます．<b>admin／guest</b> はどのダッシュボードに置くかの配置，<b>使用区分</b> は誰に見せるか（使用コントローラー・減算方式＝表示だけを制御し，アプリ側の認可には関与しない）．
-      admin ダッシュボードでは区分を評価しません．「公開（ログイン不要）」はログイン画面にも並びます．params は url_for の引数（例 doc_id=8）．カードの見出しと説明は「基本」の表示名と説明がそのまま使われます．区画は置き場所の見出しだけです（<a href="{{ url_for('app_share.sections_page') }}">区画の編集</a>）．</div>
-    <table class="g"><thead><tr><th>admin</th><th>guest</th><th>区画</th><th>endpoint</th><th>params</th><th>アイコン</th><th>順</th><th>使用区分</th><th>グループ</th><th>class</th><th></th></tr></thead><tbody id="ln-rows"></tbody></table>
+      admin ダッシュボードでは区分を評価しません．「公開（ログイン不要）」はログイン画面にも並びます．params は url_for の引数（例 doc_id=8）．カードの見出しと説明は「基本」の表示名と説明がそのまま使われます．区画の中の並びは「基本」の表示順で決まり，1つのアプリが同じ区画に複数のカードを持つときは，この表の行の順に並びます．区画は置き場所の見出しだけです（<a href="{{ url_for('app_share.sections_page') }}">区画の編集</a>）．</div>
+    <table class="g"><thead><tr><th>admin</th><th>guest</th><th>区画</th><th>endpoint</th><th>params</th><th>アイコン</th><th>使用区分</th><th>グループ</th><th>class</th><th></th></tr></thead><tbody id="ln-rows"></tbody></table>
     <div class="row"><button class="btn sm gray" onclick="lnAdd()">＋ カードを足す</button>
       <button class="btn sm sky" onclick="lnCheck()">🔗 endpoint 確認</button>
       <button class="btn green" onclick="saveLn()">💾 保存</button> <span class="dirty" id="ln-dirty"></span></div>
@@ -390,7 +391,6 @@ function renderLn(){
     <td><input type="text" data-k="endpoint" data-i="${i}" value="${esc(c.endpoint)}"></td>
     <td style="width:90px"><input type="text" data-k="params" data-i="${i}" value="${esc(c.params)}" placeholder="k=v"></td>
     <td style="width:60px"><input type="text" data-k="icon" data-i="${i}" value="${esc(c.icon)}"></td>
-    <td style="width:60px"><input type="number" data-k="sort_order" data-i="${i}" value="${esc(c.sort_order)}"></td>
     <td><select data-k="visibility" data-i="${i}">${visOptions(c.visibility)}</select></td>
     <td style="min-width:190px" data-gcell="${i}">${groupCell(c,i)}</td>
     <td style="width:80px"><input type="text" data-k="extra_class" data-i="${i}" value="${esc(c.extra_class||'')}"></td>
@@ -402,7 +402,7 @@ function renderLn(){
     else c[k]=el.value;setDirty('ln',true)}));
   document.getElementById('c-ln').textContent=D.launchers.length;
 }
-function lnAdd(){D.launchers.push({dashboards:['admin','guest'],section:SECTIONS.length?SECTIONS[SECTIONS.length-1].section_key:'guest',endpoint:(D.blueprints[0]&&D.blueprints[0].name?D.blueprints[0].name:APP)+'.index',params:'',label:D.display_name,icon:D.icon,description:D.description,sort_order:(D.launchers.length+1)*10,visibility:'private',groups:[],extra_class:''});setDirty('ln',true);renderLn()}
+function lnAdd(){D.launchers.push({dashboards:['admin','guest'],section:SECTIONS.length?SECTIONS[SECTIONS.length-1].section_key:'guest',endpoint:(D.blueprints[0]&&D.blueprints[0].name?D.blueprints[0].name:APP)+'.index',params:'',label:D.display_name,icon:D.icon,description:D.description,visibility:'private',groups:[],extra_class:''});setDirty('ln',true);renderLn()}
 function lnDel(i){D.launchers.splice(i,1);setDirty('ln',true);renderLn()}
 async function lnCheck(){try{const r=await GET(API+'/launchers/check');document.getElementById('ln-check').innerHTML='<h3>endpoint の解決（保存済みの内容）</h3>'+r.results.map(x=>`<div class="row"><code>${esc(x.endpoint)}</code> ${x.ok?badge(true,'OK → '+esc(x.href)):badge(false,'','解決できない: '+esc(x.error))}</div>`).join('')}catch(e){toast(e.message,true)}}
 async function saveLn(){try{await POST(API+'/launchers',{launchers:D.launchers});setDirty('ln',false);toast('保存しました（発行で反映）');loadAll()}catch(e){toast('保存失敗: '+e.message,true)}}
