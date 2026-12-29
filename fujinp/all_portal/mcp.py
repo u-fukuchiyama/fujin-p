@@ -24,50 +24,40 @@
 Claude のカスタムコネクタから POST /all_portal/mcp で呼ばれ，JSON-RPC 2.0 に JSON で答える（SSE は使わない）．
 窓口は OAuth のアクセストークンを求め，トークンの持ち主を主体として core.level_of() で段を判定する．
 Web 画面と同じ判定なので，AI に見えるのはその人が画面で見られるものと同じである．
-アクト（AI からの登録）は，持ち主がアクトの段を持ち，かつそのポータルで「AI のアクトを許す」が
-入っているときだけ許す．道具の呼び出しはすべて all_log に via='mcp' で記録する．
+道具の呼び出しはすべて all_log に via='mcp' で記録する．
 
-ほかのアプリの道具（2026-12-22）：アプシャ台帳に登録されたアプリが mcpapi.py に MCP_TOOLS（道具の定義の並び）と
-mcp_call(name, args, uid) を持っていれば，その道具をこの窓口の道具に足す（ぎじー・キターレ_管理運営など）．
-道具の名前はアプリ名の短い前置き（giji_，kitare_ など）で区別し，オールの道具と重なるものは使わない．
-MCP_INSTRUCTIONS があれば窓口の説明に足す．アプリの道具の可否はアプリ側が判定する（PermissionError／ValueError を投げる）．
-窓口そのものは従来どおり admin だけを通す．
+窓口に並ぶのは，オールの画面で ON にしたコネクタの道具だけである（connectors.py）．コネクタは，オールの内蔵の
+文書ポータルと，mcpapi.py を持つほかのアプリ（ぎじー・キターレ_管理運営など）の2種類．OFF のコネクタの道具は
+一覧に出さず，呼ばれても断る．アプリの道具の可否はアプリ側が判定する（PermissionError／ValueError を投げる）．
+オール自身は書き込みの道具を持たない．窓口そのものは admin だけを通す．
 """
 
-import importlib
 import json
 import logging
-import re
-import time
 
 from flask import Response, request
 
 from . import all_portal_bp as bp
 from .core import (copy_visible, KINDS, LEVEL_LABEL, ancestors, children_of, descendant_ids, cursor, item_row, item_visible, items_of, level_of, visible_items, mcp_who, portal_row,
-                   portals_for, add_request, save_item, user_active, user_info, write_log,
+                   portals_for, site_label, all_title, user_active, user_info, write_log,
                    subtree_base, in_subtree, subtree_entries)
 from .oauth import bearer_grant, cors, json_resp, unauthorized
-from . import urldoc
+from . import connectors, urldoc
 
 logger = logging.getLogger(__name__)
 
-SERVER_NAME = 'fujinp-all'
-SERVER_VERSION = '0.1'
+SERVER_VERSION = '1.0'
 PROTOCOL_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05']
 MAX_CHARS_DEFAULT = 20000
 MAX_CHARS_LIMIT = 50000
 TERM_MAX = 100
 
-INSTRUCTIONS = (
-    'オール（FUJIN-P）は，機関・グループ・個人・システムごとのポータルに文書の束を置き，'
-    '人間と AI に同じ中身を渡す窓口です．見えるもの・できることは，接続を許可した人の FUJIN-P での権限'
-    '（閲覧・リクエスト・アクト）で決まります．'
-    'まず list_portals で使えるポータルと自分の段を確かめ，list_items で文書の束を見て，read_item で読んでください．'
+DOCS_INSTRUCTIONS = (
+    '文書ポータル（list_portals・list_items・read_item・read_portal・read_url・search_items）は，登録した URL の文書の束です．'
+    'まず list_portals で使えるポータルを確かめ，list_items で文書の束を見て，read_item で読んでください．'
     'ポータル全体を読むときは read_portal が並んだ URL をまとめて読みます．URL は接続を許可した人の身元でたたくので，その人が画面で見るのと同じ中身が返ります．'
     '話題で探すときは search_items を使います．ポータルは入れ子になっていることがあり，list_items で type が portal の行は child_portal_id でたどれます．PDF の URL も本文を読めます．'
     'URL 文書（source が url）は，read_item のたびにその URL をたたいて返ってきた HTML をテキストにして返します．'
-    '中身の追加や修正を頼みたいときは submit_request でリクエストを出します（リクエスト以上の段が要ります）．'
-    'add_item はアクトの段があり，ポータルが AI のアクトを許しているときだけ使えます．'
     'list_items で subtree が true の行は「入口」で，その URL の配下にある同じサイトのページ（リンク先の詳細やファイルなど）を，'
     'read_url に URL を渡して読めます．入口の行と同じ公開範囲で読み，入口の配下でない URL は読めません．'
     '回答には，結果に含まれる url（オールの画面へのリンク）を出典として添えてください．'
@@ -119,19 +109,6 @@ TOOLS = [
                        'mode': {'type': 'string', 'enum': ['and_or', 'or_and']},
                        'portal_id': {'type': 'integer', 'description': 'ポータルで絞る'}}, ['query']),
      'annotations': {'readOnlyHint': True}},
-    {'name': 'submit_request', 'title': 'リクエストを出す',
-     'description': ('ポータルの担当（アクトの段を持つ人）にリクエスト（文書の追加・修正・質問など）を出す．'
-                     'リクエスト以上の段が要る．出したリクエストは画面の「リクエスト」に並ぶ．'),
-     'inputSchema': S({'portal_id': {'type': 'integer'}, 'text': {'type': 'string'}}, ['portal_id', 'text']),
-     'annotations': {'readOnlyHint': False, 'destructiveHint': False}},
-    {'name': 'add_item', 'title': '文書を登録する',
-     'description': ('ポータルに文書を1件登録する．アクトの段があり，ポータルが AI のアクトを許しているときだけ使える．'
-                     '既存の文書は書き換えない．'),
-     'inputSchema': S({'portal_id': {'type': 'integer'}, 'title': {'type': 'string'},
-                       'body': {'type': 'string'}, 'url': {'type': 'string'},
-                       'bundle': {'type': 'string', 'description': '束の名前（無ければ束なし）'}},
-                      ['portal_id', 'title']),
-     'annotations': {'readOnlyHint': False, 'destructiveHint': False}},
 ]
 
 
@@ -192,7 +169,6 @@ def t_list_portals(who, args):
     u = user_info(who.uid)
     rows = [{'id': p['id'], 'kind': p['kind'], 'name': p['name'], 'description': p['description'] or '',
              'items': p['n_items'], 'my_level': LEVEL_LABEL.get(p['level'], 'URL ごと'),
-             'ai_act': bool(p['ai_act']) and p['level'] >= 3,
              'url': link(f"/all_portal/p/{p['id']}")}
             for p in portals_for(who) if not kind or p['kind'] == kind]
     out = {'connected_as': {'user_id': who.uid, 'name': u['name'], 'email': u['email'],
@@ -401,96 +377,40 @@ def t_search_items(who, args):
     return {'total': len(out), 'results': out}
 
 
-def t_submit_request(who, args):
-    pid = as_int(args.get('portal_id'), 'portal_id', True)
-    text = str(args.get('text') or '').strip()
-    if not text:
-        raise ToolError('text を書いてください．')
-    if len(text) > 5000:
-        raise ToolError('text は5000文字までです．')
-    p, lv = need(who, pid, 2)
-    rid = add_request(who, pid, '［Claude 経由］\n' + text)
-    return {'ok': True, 'request_id': rid, 'portal': p['name'],
-            'note': 'リクエストを出しました．担当（アクトの段を持つ人）が画面で受け付けます．'}
-
-
-def t_add_item(who, args):
-    pid = as_int(args.get('portal_id'), 'portal_id', True)
-    p, lv = need(who, pid, 3)
-    if not p['ai_act']:
-        raise ToolError('このポータルは AI からのアクト（登録）を許していません．submit_request でリクエストしてください．')
-    title = str(args.get('title') or '').strip()[:500]
-    if not title:
-        raise ToolError('title を書いてください．')
-    url = str(args.get('url') or '').strip() or None
-    if url and not url.startswith(('http://', 'https://')):
-        raise ToolError('url は http:// か https:// で始めてください．')
-    vals = {'bundle': (str(args.get('bundle') or '').strip()[:200] or None), 'title': title, 'url': url,
-            'body': str(args.get('body') or '') or None, 'note': '［Claude 経由で登録］', 'sort_order': None}
-    iid = save_item(who, pid, vals)
-    return {'ok': True, 'id': iid, 'url': link(f'/all_portal/i/{iid}')}
-
-
 HANDLERS = {'list_portals': t_list_portals, 'list_items': t_list_items, 'read_item': t_read_item,
             'read_portal': t_read_portal, 'read_url': t_read_url,
-            'search_items': t_search_items, 'submit_request': t_submit_request, 'add_item': t_add_item}
+            'search_items': t_search_items}
 
 
-# ── ほかのアプリの道具（mcpapi.py）──
+# ── コネクタ（文書ポータルと，ほかのアプリの口）──
 
-_plugins = {'at': 0.0, 'tools': [], 'calls': {}, 'notes': []}
-PLUGIN_TTL = 60          # 秒．アプシャで発行し直したアプリを，Reload なしでもしばらくで拾う
-
-
-def plugins():
-    """{'tools': [道具の定義], 'calls': {道具名: (アプリ名, mcp_call)}, 'notes': [説明]}"""
-    if time.time() - _plugins['at'] < PLUGIN_TTL:
-        return _plugins
-    tools, calls, notes = [], {}, []
-    try:
-        from ..registry import load_registry
-        names = [a.get('app_name') for a in load_registry().get('apps', [])
-                 if a.get('enabled', True) and a.get('app_name')]
-    except Exception as e:
-        logger.warning('all_portal mcp plugins: registry: %s', e)
-        names = []
-    own = {t['name'] for t in TOOLS}
-    for n in names:
-        if n == 'all_portal' or not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*', n):
-            continue
-        try:
-            mod = importlib.import_module(f'..{n}.mcpapi', __package__)
-        except ModuleNotFoundError as e:
-            if e.name != f'{__package__.rsplit(".", 1)[0]}.{n}.mcpapi':
-                logger.warning('all_portal mcp plugins: %s.mcpapi: %s', n, e)
-            continue
-        except Exception:
-            logger.exception('all_portal mcp plugins: %s.mcpapi', n)
-            continue
-        fn = getattr(mod, 'mcp_call', None)
-        defs = getattr(mod, 'MCP_TOOLS', None)
-        if not callable(fn) or not isinstance(defs, list):
-            continue
-        for t in defs:
-            name = t.get('name') if isinstance(t, dict) else None
-            if not name or name in own or name in calls:
-                logger.warning('all_portal mcp plugins: %s の道具 %r は使えない名前なので飛ばす', n, name)
-                continue
-            tools.append(t)
-            calls[name] = (n, fn)
-        if getattr(mod, 'MCP_INSTRUCTIONS', None):
-            notes.append(str(mod.MCP_INSTRUCTIONS))
-    _plugins.update(at=time.time(), tools=tools, calls=calls, notes=notes)
-    return _plugins
+def connector_rows():
+    """画面と窓口が使うコネクタの一覧（ON／OFF つき，優先順位数の順）"""
+    return connectors.connectors(TOOLS)
 
 
 def all_tools():
-    return TOOLS + plugins()['tools']
+    """Claude に見せる道具（ON のコネクタの分だけ）"""
+    return [t for x in connector_rows() if x['enabled'] for t in x['tools']]
 
 
 def all_instructions():
-    notes = plugins()['notes']
-    return INSTRUCTIONS + ('\n\nこの窓口には，ほかの FUJIN-P アプリの道具もつないであります．\n' + '\n'.join(notes) if notes else '')
+    rows = [x for x in connector_rows() if x['enabled'] and x['tools']]
+    head = (f'{all_title()}は，FUJIN-P のサイト（{request.host}）のアプリが Claude に情報を渡す口を1つにまとめた窓口です．'
+            '見えるものは，接続を許可した人が FUJIN-P の画面で見られるものと同じです．')
+    if not rows:
+        return head + 'いまは ON になっているコネクタがありません．'
+    head += 'つながっているもの：' + '，'.join(x['name'] for x in rows) + '．'
+    return '\n\n'.join([head] + [DOCS_INSTRUCTIONS if x['app_name'] == connectors.DOCS else x['notes']
+                                 for x in rows if x['app_name'] == connectors.DOCS or x['notes']])
+
+
+def find_tool(name):
+    """道具名からコネクタを引く（OFF のものも返す）．無ければ None"""
+    for x in connector_rows():
+        if any(t['name'] == name for t in x['tools']):
+            return x
+    return None
 
 
 # ── JSON-RPC ──
@@ -518,7 +438,7 @@ def handle(msg, grant):
         return rpc_result(msg_id, {
             'protocolVersion': asked if asked in PROTOCOL_VERSIONS else PROTOCOL_VERSIONS[0],
             'capabilities': {'tools': {'listChanged': False}},
-            'serverInfo': {'name': SERVER_NAME, 'title': 'オール（FUJIN-P）', 'version': SERVER_VERSION},
+            'serverInfo': {'name': f'all-{site_label()}', 'title': all_title(), 'version': SERVER_VERSION},
             'instructions': all_instructions(),
         })
     if method == 'ping':
@@ -527,23 +447,27 @@ def handle(msg, grant):
         return rpc_result(msg_id, {'tools': all_tools()})
     if method == 'tools/call':
         name = params.get('name')
-        fn = HANDLERS.get(name)
-        ext = None if fn else plugins()['calls'].get(name)
-        if not fn and not ext:
+        con = find_tool(name)
+        if not con:
             return rpc_error(msg_id, -32602, f'Unknown tool: {name}')
         args = params.get('arguments') if isinstance(params.get('arguments'), dict) else {}
         who = mcp_who(grant['user_id'])
         try:
             if not user_active(who.uid):
                 raise ToolError('この利用者は FUJIN-P で使えない状態です．')
-            if fn:
-                out = fn(who, args)
+            if not con['enabled']:
+                raise ToolError(f"「{con['name']}」のコネクタは，{all_title()}で OFF になっています．"
+                                '使うには admin がオールの画面で ON にします．')
+            own = con['app_name'] == connectors.DOCS
+            if own:
+                out = HANDLERS[name](who, args)
             else:
                 try:
-                    out = ext[1](name, args, who.uid)
+                    out = con['call'](name, args, who.uid)
                 except (PermissionError, ValueError) as e:
                     raise ToolError(str(e))
-            write_log(who, 'MCP:' + name, args.get('portal_id'), args.get('id'),
+            # ポータルと文書の id を記録の列に入れるのは文書ポータルだけ（アプリの id は別のものなので detail にだけ残す）
+            write_log(who, 'MCP:' + name, args.get('portal_id') if own else None, args.get('id') if own else None,
                       {k: v for k, v in args.items() if k not in ('body', 'text')})
             return rpc_result(msg_id, text_result(
                 out if isinstance(out, str) else json.dumps(out, ensure_ascii=False, indent=1, default=str)))

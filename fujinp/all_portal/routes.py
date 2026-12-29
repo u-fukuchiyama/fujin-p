@@ -21,13 +21,16 @@
 
 """オール：人間向けの画面
 
-トップはポータル（機関・グループ・個人・システム）の一覧表で，各ポータルは文書の束を持つ．
+トップは，admin にはコネクタ（Claude に情報を渡すアプリの口）の一覧で，1行ごとに ON／OFF と優先順位数を決める（2026-12-29）．
+admin 以外には，これまでどおり文書ポータルの一覧を出す．
+
+文書ポータル（/documents）はコネクタの1つで，ポータル（機関・グループ・個人・システム）の一覧表を持ち，各ポータルは文書の束を持つ．
 ポータル名を押すとポータルが開く．URL の追加はポータルの画面で（アクト以上）行う．
 「依頼」の列には，アクトを持つポータル（子ポータルを含む）に届いた未処理のリクエストと，
 自分が出したリクエストへの返答（30日以内）を出す．
 ポータルの作成と権限の設定は admin だけ．ポータルの持ち主は当面 admin に限る．
-ポータルの作成・URL の追加・設定と権限・削除と，Claude との接続（MCP）の案内・管理は，
-admin 専用の設定ダッシュボード（/admin）に収める．Claude からの接続（OAuth の許可と MCP）も admin だけ．
+ポータルの作成・URL の追加・設定と権限・削除は，admin 専用の設定（/admin）に，Claude との接続の案内と記録は /connect に収める．
+Claude からの接続（OAuth の許可と MCP）も admin だけ．
 子ポータルの編集（URL の追加・並び・写しの更新・リクエストの受付）は，親の行の URL ごとのダッシュボード（/i/<行>）で行う．
 親でアクトの人が子ポータルの画面を開くと，ゲストと同じ読むだけの画面になる（2026-10-09）．
 行に「配下も読める」（subtree）を付けると，その URL の配下の同じサイトのページを Claude が MCP の read_url で読める（2026-10-10，admin だけが設定）．
@@ -38,7 +41,7 @@ import logging
 import re
 from datetime import timedelta
 
-from flask import abort, flash, redirect, render_template, request, url_for
+from flask import abort, current_app, flash, redirect, render_template, request, url_for
 
 from auth import redirect_to_dashboard
 
@@ -47,13 +50,13 @@ from .core import (KINDS, LEVEL_KEYS, LEVEL_KEY_LABEL, LEVEL_LABEL, POLICIES, PO
                    all_group_names, policy_of, policy_rows,
                    ancestors, children_of, descendant_ids, cursor, grants_of, item_row, item_groups, item_visible, items_of, visible_items, ITEM_POLICIES, level_of, now_jst, portal_row, portals_for,
                    requests_of, save_item, store_copy, subtree_base, user_info, web_who, write_log,
-                   copy_visible, is_site_url, site_url_allowed)
-from . import urldoc
+                   copy_visible, is_site_url, site_url_allowed, all_title)
+from . import connectors, urldoc
 from .oauth import connections, csrf_ok, csrf_token, issuer, mcp_url, revoke_family
 
 logger = logging.getLogger(__name__)
 
-OPEN_VIEWS = {'all_portal.index', 'all_portal.portal', 'all_portal.item'}   # 未ログインでも開ける（一般公開のポータルだけが見える）
+OPEN_VIEWS = {'all_portal.index', 'all_portal.documents', 'all_portal.portal', 'all_portal.item'}   # 未ログインでも開ける（一般公開のポータルだけが見える）
 PUBLIC = {'all_portal.mcp', 'all_portal.oauth_register', 'all_portal.oauth_token', 'all_portal.oauth_revoke',
           'all_portal.wk_as', 'all_portal.wk_oidc', 'all_portal.wk_prm'}
 RANK_RE = re.compile(r'-?\d{1,6}(\.\d{1,2})?')
@@ -85,8 +88,9 @@ def edit_home(p):
 
 @bp.context_processor
 def inject():
-    return {'csrf_token': csrf_token, 'is_admin': web_who().admin, 'LEVEL_LABEL': LEVEL_LABEL,
+    return {'csrf_token': csrf_token, 'all_title': all_title(), 'is_admin': web_who().admin, 'LEVEL_LABEL': LEVEL_LABEL,
             'logged_in': bool(web_who().uid), 'POLICY_LABEL': POLICY_LABEL, 'edit_home': edit_home,
+            'has_endpoint': lambda ep: ep in current_app.view_functions,
             'subtree_ok': lambda url: subtree_base(url) is not None}
 
 
@@ -125,11 +129,64 @@ def num(raw, what):
 
 @bp.route('/')
 def index():
+    """admin にはコネクタの一覧，ほかの人には文書ポータルの一覧"""
+    if not web_who().admin:
+        return documents()
+    from .mcp import connector_rows
+    return render_template('all_portal/index.html', rows=connector_rows(), url=mcp_url(),
+                           n_conn=len(connections()))
+
+
+def _connector_or_404(app_name):
+    from .mcp import connector_rows
+    x = next((r for r in connector_rows() if r['app_name'] == app_name), None)
+    if not x:
+        abort(404)
+    return x
+
+
+@bp.route('/c/<app_name>/switch', methods=['POST'])
+def connector_switch(app_name):
+    """コネクタの ON／OFF（admin だけ）．押したときの望みの状態を受け取るので，二度押しても裏返らない"""
+    require_admin()
+    x = _connector_or_404(app_name)
+    on = request.form.get('on') == '1'
+    connectors.save(app_name, web_who().uid, enabled=on)
+    write_log(web_who(), 'コネクタの' + ('ON' if on else 'OFF'), None, None, {'app': app_name})
+    flash(f'「{x["name"]}」を {"ON" if on else "OFF"} にしました．Claude で「{all_title()}」をつなぎ直してください', 'success')
+    return redirect(url_for('all_portal.index'))
+
+
+@bp.route('/c/order', methods=['POST'])
+def connector_order():
+    """コネクタの優先順位数をまとめて保存する（admin だけ）"""
+    require_admin()
+    from .mcp import connector_rows
+    rows = connector_rows()
+    try:
+        plan = {}
+        for r in rows:
+            v = num(request.form.get('p_' + r['app_name']), '優先順位数')
+            if v is not None and v != r['priority']:
+                plan[r['app_name']] = v
+    except ValueError as e:
+        flash(str(e), 'error')
+        return redirect(url_for('all_portal.index'))
+    for k, v in plan.items():
+        connectors.save(k, web_who().uid, priority=v)
+    flash('並びを保存しました', 'success')
+    return redirect(url_for('all_portal.index'))
+
+
+# ── 文書ポータル ──
+
+@bp.route('/documents')
+def documents():
     who = web_who()
     rows = portals_for(who)
     todo = pending_for(who, rows)
     answered = answered_for(who, rows)
-    return render_template('all_portal/index.html', rows=rows, todo=todo, answered=answered, kinds=KINDS)
+    return render_template('all_portal/documents.html', rows=rows, todo=todo, answered=answered, kinds=KINDS)
 
 
 def _parents():
@@ -193,7 +250,7 @@ def answered_for(who, rows, days=30):
 
 @bp.route('/admin')
 def admin_home():
-    """admin 専用の設定ダッシュボード：ポータルの作成，全ポータルの見渡し，Claude 接続への入口"""
+    """文書ポータルの設定（admin 専用）：ポータルの作成と，全ポータルの見渡し"""
     require_admin()
     with cursor() as (cur, conn):
         cur.execute("SELECT p.id, p.kind, p.name, p.parent_id, p.parent_item_id, p.ai_act, "
@@ -206,8 +263,7 @@ def admin_home():
     stats = {'portals': sum(1 for p in allp if not p['parent_id']),
              'children': sum(1 for p in allp if p['parent_id']),
              'items': n_items,
-             'open': sum(p['n_open'] for p in allp),
-             'connections': len(connections())}
+             'open': sum(p['n_open'] for p in allp)}
     for p in allp:
         p['home'] = edit_home(p)
     opens = [p for p in allp if p['n_open']]
@@ -598,7 +654,6 @@ def portal_settings(pid):
             vals = {'kind': f.get('kind') if f.get('kind') in KINDS else p['kind'],
                     'name': (f.get('name') or '').strip()[:200] or p['name'],
                     'description': (f.get('description') or '').strip() or None,
-                    'ai_act': 1 if f.get('ai_act') else 0,
                     'sort_order': num(f.get('sort_order'), '並び順')}
         except ValueError as e:
             flash(str(e), 'error')
@@ -680,11 +735,10 @@ def connect():
                 where, params = ' WHERE via = %s', [via]
             cur.execute(f"SELECT * FROM all_log{where} ORDER BY at DESC, id DESC LIMIT 200", params)
             logs = cur.fetchall()
-    from .mcp import TOOLS
-    return render_template('all_portal/connect.html', url=mcp_url(), issuer=issuer(), tools=TOOLS,
+    from .mcp import connector_rows
+    return render_template('all_portal/connect.html', url=mcp_url(), issuer=issuer(), rows=connector_rows(),
                            mine=connections(who.uid), everyone=connections() if who.admin else [],
-                           logs=logs, via=request.args.get('via', ''),
-                           portals=portals_for(who))
+                           logs=logs, via=request.args.get('via', ''))
 
 
 @bp.route('/connect/revoke', methods=['POST'])

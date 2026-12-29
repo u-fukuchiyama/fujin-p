@@ -5,7 +5,7 @@
   Source: https://github.com/u-fukuchiyama/fujin-p
 #}
 {% extends 'all_portal/base.html' %}
-{% block title %}{{ 'URL の編集' if it.id else 'URL の追加' }} - {{ p.name }} - オール{% endblock %}
+{% block title %}{{ 'URL の編集' if it.id else 'URL の追加' }} - {{ p.name }} - {{ all_title }}{% endblock %}
 {% block content %}
 <nav class="small mb-2"><a href="{{ home }}">{{ p.kind }}／{{ p.name }}</a> ／ {% if it.id %}<a href="{{ url_for('all_portal.item', iid=it.id) }}">{{ it.title }}</a> ／ 題名・URL・公開範囲{% else %}URL の追加{% endif %}</nav>
 <form method="post" class="card card-body" style="max-width:52rem">

@@ -105,6 +105,13 @@ DDL = [
     "`created_at` datetime NOT NULL, `handled_at` datetime DEFAULT NULL, "
     "PRIMARY KEY (`id`), KEY `idx_portal` (`portal_id`,`status`)"
     ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+    "CREATE TABLE IF NOT EXISTS `all_connectors` ("
+    "`app_name` varchar(100) COLLATE utf8mb4_unicode_ci NOT NULL, "
+    "`enabled` tinyint NOT NULL DEFAULT 0, "
+    "`priority` decimal(8,2) NOT NULL DEFAULT 100.00, "
+    "`updated_by` int DEFAULT NULL, `updated_at` datetime DEFAULT NULL, "
+    "PRIMARY KEY (`app_name`)"
+    ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
     "CREATE TABLE IF NOT EXISTS `all_log` ("
     "`id` int NOT NULL AUTO_INCREMENT, `at` datetime NOT NULL, "
     "`user_id` int DEFAULT NULL, `user_name` varchar(200) COLLATE utf8mb4_unicode_ci DEFAULT NULL, "
@@ -116,6 +123,16 @@ DDL = [
     ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
 ]
 _ready = {'ok': False}
+
+
+def site_label():
+    """このサイトの呼び名（https://fujinp.pythonanywhere.com なら fujinp）．サイトごとのオールの区別に使う"""
+    from flask import request
+    return (request.host.split(':', 1)[0].split('.', 1)[0] if request else '') or 'FUJIN-P'
+
+
+def all_title():
+    return f'オール({site_label()})'
 
 
 def now_jst():
@@ -594,7 +611,7 @@ def write_log(who, action, portal_id=None, target_id=None, detail=None):
         with cursor() as (cur, conn):
             cur.execute("INSERT INTO all_log (at, user_id, user_name, via, action, portal_id, target_id, detail) "
                         "VALUES (%s,%s,%s,%s,%s,%s,%s,%s)",
-                        (now_jst(), who.uid or None, who.name, who.via, action, portal_id, target_id, detail))
+                        (now_jst(), who.uid or None, who.name, who.via, action[:40], portal_id, target_id, detail))
             conn.commit()
     except Exception as e:
         logger.warning('all_portal log failed: %s', e)

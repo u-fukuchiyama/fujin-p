@@ -44,7 +44,7 @@ from config import Config
 from decorators import login_required
 
 from . import all_portal_bp as bp
-from .core import DB, cursor as core_cursor, now_jst, user_active, user_info  # noqa: F401
+from .core import DB, all_title, cursor as core_cursor, now_jst, user_active, user_info  # noqa: F401
 from db import get_db_cursor
 
 logger = logging.getLogger(__name__)
@@ -193,7 +193,7 @@ def prm_metadata():
         'authorization_servers': [issuer()],
         'scopes_supported': [SCOPE],
         'bearer_methods_supported': ['header'],
-        'resource_name': 'オール（FUJIN-P）',
+        'resource_name': all_title(),
     }
 
 
@@ -307,9 +307,9 @@ def oauth_authorize():
                                              'error_description': 'PKCE (S256) が要ります'})
     if p['resource'] and p['resource'].rstrip('/') != mcp_url():
         return back_with(p['redirect_uri'], {'error': 'invalid_target', 'state': p['state']})
-    from .core import portals_for, web_who
+    from .mcp import connector_rows
     return render_template('all_portal/consent.html', error='', client=client, p=p,
-                           me=user_info(session.get('user_id')), portals=portals_for(web_who()))
+                           me=user_info(session.get('user_id')), rows=connector_rows())
 
 
 @bp.route('/oauth/authorize', methods=['POST'])

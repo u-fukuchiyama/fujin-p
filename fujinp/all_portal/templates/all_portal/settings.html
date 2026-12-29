@@ -5,7 +5,7 @@
   Source: https://github.com/u-fukuchiyama/fujin-p
 #}
 {% extends 'all_portal/base.html' %}
-{% block title %}設定 - {{ p.name }} - オール{% endblock %}
+{% block title %}設定 - {{ p.name }} - {{ all_title }}{% endblock %}
 {% block content %}
 <nav class="small mb-2"><a href="{{ home }}">{{ p.kind }}／{{ p.name }}</a> ／ 設定と権限</nav>
 <form method="post" class="card card-body mb-3" style="max-width:44rem">
@@ -25,8 +25,6 @@
     <div class="col-sm-6"><label class="form-label small mb-0">並び順</label>
       <input name="sort_order" class="form-control form-control-sm" value="{{ p.sort_order if p.sort_order is not none else '' }}"></div>
   </div>
-  <div class="form-check small mb-2"><input class="form-check-input" type="checkbox" name="ai_act" value="1" id="aa"{{ ' checked' if p.ai_act }}>
-    <label class="form-check-label" for="aa">AI のアクトを許す（アクトの段を持つ人が接続した Claude が，このポータルに文書を登録できる）</label></div>
   <div><button class="btn btn-primary btn-sm">保存</button></div>
 </form>
 

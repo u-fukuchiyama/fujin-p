@@ -5,23 +5,22 @@
   Source: https://github.com/u-fukuchiyama/fujin-p
 #}
 {% extends 'all_portal/base.html' %}
-{% block title %}Claude 接続 - オール{% endblock %}
+{% block title %}Claude との接続 - {{ all_title }}{% endblock %}
 {% block content %}
-<div class="small text-muted mb-2"><a href="{{ url_for('all_portal.admin_home') }}">設定</a> ／ Claude 接続</div>
+<div class="small text-muted mb-2"><a href="{{ url_for('all_portal.index') }}">{{ all_title }}</a> ／ Claude との接続</div>
 <div class="card card-body mb-3">
-  <h2 class="h6">Claude に登録する URL</h2>
+  <h2 class="h6">Claude に登録する名前と URL</h2>
+  <input class="form-control mb-2" readonly value="{{ all_title }}" onclick="this.select()" aria-label="コネクタの名前">
   <input class="form-control font-monospace" readonly value="{{ url }}" onclick="this.select()">
-  <p class="small text-muted mt-2 mb-0">Claude の設定のコネクタ欄で「カスタムコネクタを追加」を選び，この URL を貼って追加します．「連携」を押すとこのサイトの許可画面が開くので，FUJIN-P にログインした状態で「許可する」を押してください．Claude には，あなたがこの画面で使えるポータルが，同じ段で見えます．URL に秘密は入っていないので，人に教えてかまいません．</p>
+  <p class="small text-muted mt-2 mb-0">Claude の設定のコネクタ欄で「カスタムコネクタを追加」を選び，名前に「{{ all_title }}」，URL にこの URL を入れて追加します．Claude の画面に出る名前はここで入れた名前になるので，別の名前で追加してあるときは，そのコネクタを削除して追加し直してください．「連携」を押すとこのサイトの許可画面が開くので，FUJIN-P にログインした状態で「許可する」を押してください．Claude には，ON のコネクタが見えます．URL に秘密は入っていないので，人に教えてかまいません．</p>
 </div>
 
 <div class="card card-body mb-3">
-  <h2 class="h6">Claude に見えるもの（あなたの場合）</h2>
-  {% for p in portals %}
-    <div class="small">{{ p.kind }}／{{ p.name }}　<span class="lv lv{{ p.level }}">{{ LEVEL_LABEL[p.level] }}</span>{% if p.ai_act and p.level >= 3 %}　🤖 AI のアクト可{% endif %}</div>
-  {% else %}
-    <div class="small text-muted">使えるポータルはありません．</div>
-  {% endfor %}
+  <h2 class="h6">Claude に見えるもの</h2>
+  <div class="small">{% for x in rows if x.enabled %}{{ x.icon }} {{ x.name }}（道具 {{ x.tools|length }}）{% if not loop.last %}　{% endif %}{% else %}<span class="text-muted">ON のコネクタはありません．</span>{% endfor %}</div>
+  <div class="small mt-1"><a href="{{ url_for('all_portal.index') }}">ON／OFF を変える</a></div>
 </div>
+{% include 'all_portal/_reconnect.html' %}
 
 <div class="card card-body mb-3">
   <h2 class="h6">あなたの接続</h2>
@@ -70,9 +69,4 @@
     </tbody></table></div>
 </div>
 {% endif %}
-
-<div class="card card-body">
-  <h2 class="h6">Claude が使える道具</h2>
-  {% for t in tools %}<p class="mb-1 small"><code>{{ t.name }}</code> — {{ t.description }}</p>{% endfor %}
-</div>
 {% endblock %}

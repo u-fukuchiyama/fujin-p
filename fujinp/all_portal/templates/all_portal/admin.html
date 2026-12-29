@@ -5,12 +5,12 @@
   Source: https://github.com/u-fukuchiyama/fujin-p
 #}
 {% extends 'all_portal/base.html' %}
-{% block title %}設定 - オール{% endblock %}
+{% block title %}文書ポータルの設定 - {{ all_title }}{% endblock %}
 {% block content %}
-<h2 class="h5 mb-3">設定ダッシュボード</h2>
+<h2 class="h5 mb-3">文書ポータルの設定</h2>
 
 <div class="row g-2 mb-3">
-  {% for label, v in [('ポータル', stats.portals), ('子ポータル', stats.children), ('文書（URL）', stats.items), ('未処理のリクエスト', stats.open), ('Claude の接続', stats.connections)] %}
+  {% for label, v in [('ポータル', stats.portals), ('子ポータル', stats.children), ('文書（URL）', stats.items), ('未処理のリクエスト', stats.open)] %}
   <div class="col-6 col-md"><div class="card card-body py-2 text-center">
     <div class="small text-muted">{{ label }}</div><div class="h5 m-0 {{ 'text-danger' if label == '未処理のリクエスト' and v else '' }}">{{ v }}</div>
   </div></div>
@@ -18,7 +18,7 @@
 </div>
 
 <div class="row g-3">
-  <div class="col-lg-7">
+  <div class="col-lg-8">
     <form method="post" action="{{ url_for('all_portal.portal_new') }}" class="card card-body h-100">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <h3 class="h6">ポータルを作る</h3>
@@ -31,13 +31,6 @@
       <div><button class="btn btn-primary btn-sm">作る</button></div>
     </form>
   </div>
-  <div class="col-lg-5">
-    <div class="card card-body h-100">
-      <h3 class="h6">Claude 接続</h3>
-      <p class="small text-muted">Claude に登録する URL，接続の一覧と切断，Web と MCP の操作の記録を見ます．</p>
-      <div><a class="btn btn-outline-primary btn-sm" href="{{ url_for('all_portal.connect') }}">Claude 接続を開く</a></div>
-    </div>
-  </div>
 </div>
 
 <div class="card card-body mt-3">
@@ -48,8 +41,7 @@
     {% for p in tree %}
       <tr>
         <td class="small text-muted">{% if not p.depth %}{{ p.kind }}{% endif %}</td>
-        <td><span style="padding-left:{{ p.depth * 1.4 }}rem">{% if p.depth %}<span class="text-muted">└ </span>{% endif %}<a href="{{ url_for('all_portal.portal', pid=p.id) }}">{{ p.name }}</a></span>
-          {% if p.ai_act %}<span class="small text-muted" title="AI のアクト可">🤖</span>{% endif %}</td>
+        <td><span style="padding-left:{{ p.depth * 1.4 }}rem">{% if p.depth %}<span class="text-muted">└ </span>{% endif %}<a href="{{ url_for('all_portal.portal', pid=p.id) }}">{{ p.name }}</a></span></td>
         <td class="text-end small">{{ p.n_items }}</td>
         <td class="text-end small">{% if p.n_open %}<a href="{{ p.home }}#requests" class="text-danger">{{ p.n_open }}</a>{% else %}<span class="text-muted">—</span>{% endif %}</td>
         <td class="text-end text-nowrap">

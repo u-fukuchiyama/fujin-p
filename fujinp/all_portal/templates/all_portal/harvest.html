@@ -5,7 +5,7 @@
   Source: https://github.com/u-fukuchiyama/fujin-p
 #}
 {% extends 'all_portal/base.html' %}
-{% block title %}リンクの候補 - {{ p.name }} - オール{% endblock %}
+{% block title %}リンクの候補 - {{ p.name }} - {{ all_title }}{% endblock %}
 {% block content %}
 <nav class="small mb-2"><a href="{{ edit_home(p) }}">{{ p.kind }}／{{ p.name }}</a> ／ <a href="{{ url_for('all_portal.item', iid=it.id) }}">{{ it.title }}</a> ／ リンクの候補</nav>
 <h2 class="h6 mb-1">「{{ it.title }}」のページにあるリンク{% if tp.id != p.id %}<span class="small text-muted fw-normal">（選んだものは子ポータル「{{ tp.name }}」に登録）</span>{% endif %}</h2>
