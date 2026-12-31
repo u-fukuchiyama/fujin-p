@@ -28,6 +28,7 @@
   アプリ …… アプシャ台帳に登録されたアプリが mcpapi.py に次のものを持てば，自動で見つけて並べる
       MCP_TOOLS          道具の定義の並び（名前は giji_ のような短い前置きで分ける）
       mcp_call(name, args, uid)  道具の実行．拒否は PermissionError／ValueError を投げる
+                         返すのは文字列か JSON にできる値．画像も渡すときは {'mcp_content': [MCP の content の並び]}
       MCP_INSTRUCTIONS   任意．窓口の説明に足す文
       MCP_SUMMARY        任意．「渡すもの」に出す短い説明（無ければアプシャ台帳の説明）
 

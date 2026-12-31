@@ -121,6 +121,13 @@ DDL = [
     "`detail` text COLLATE utf8mb4_unicode_ci, "
     "PRIMARY KEY (`id`), KEY `idx_at` (`at`), KEY `idx_via` (`via`,`at`)"
     ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+    "CREATE TABLE IF NOT EXISTS `all_links` ("
+    "`user_id` int NOT NULL, `url_key` char(64) COLLATE utf8mb4_unicode_ci NOT NULL, "
+    "`url` text COLLATE utf8mb4_unicode_ci NOT NULL, "
+    "`source` varchar(100) COLLATE utf8mb4_unicode_ci DEFAULT NULL, "
+    "`seen_at` datetime NOT NULL, "
+    "PRIMARY KEY (`user_id`,`url_key`), KEY `idx_seen` (`seen_at`)"
+    ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
 ]
 _ready = {'ok': False}
 

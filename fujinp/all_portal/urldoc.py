@@ -30,20 +30,27 @@ URL 文書は本文を持たず，URL を持つ．読むたびにその URL を�
 ・URL の # 以降はその id の要素だけを抜き出す指定として使う（例 /mid_term_progress/view?years=2025#plan-2-12）．
 ・取ったテキストは all_items.body に「写し」として置く．写しはアクトの人が保存・読み直しをしたときだけ更新し，
   検索と，その場で取れなかったときの代わりに使う．
+・PDF・画像・Office 文書は filetext.py が文字か画像にする．Google Drive のファイルと Slack の添付は，admin が読むときだけ
+  サイトの通行証・Bot で取り寄せる（sources.py．2026-12-31，v1.2）．
 """
 
 import ipaddress
 import logging
 import re
 import socket
-from urllib.parse import urljoin, urlsplit
+import time
+from urllib.parse import unquote, urljoin, urlsplit
 
 import requests
 from flask import current_app, request, session
 
+from . import filetext, sources
+
 logger = logging.getLogger(__name__)
 
-MAX_BYTES = 30 * 1024 * 1024        # PDF の年報なども読めるように
+MAX_BYTES = 60 * 1024 * 1024        # PDF の年報なども読めるように
+KEEP = 600                          # 秒．ファイルの続きを読むときに取り直さないための控え（メモリの中だけ）
+_kept = {}                          # {(URL, 利用者, PDF か): (時刻, 結果)}
 TIMEOUT = 30
 MAX_REDIRECTS = 3
 SELF_PREFIX = '/all_portal'          # オール自身は呼ばない（呼び出しの輪を作らない）
@@ -114,8 +121,8 @@ def _dispatch(app, target, host, sess):
         return resp
 
 
-def fetch_internal(path, who):
-    """同じアプリを内部で呼んで (HTML, 最後の URL) を返す"""
+def fetch_internal(path, who, guard=False):
+    """同じアプリを内部で呼んで返す．guard なら，開くと何かが変わりそうなページを断る"""
     app = current_app._get_current_object()
     host = request.host if request else 'localhost'
     sess = _session_for(who)
@@ -127,6 +134,10 @@ def fetch_internal(path, who):
         target = parts.path + ('?' + parts.query if parts.query else '')
         if target.startswith(SELF_PREFIX):
             raise FetchError('オール自身の URL は URL 文書にできません')
+        if who.via == 'mcp' and (guard or parts.path.startswith(tuple(sources.GUARDED))):
+            why = sources.refuse(parts.path)
+            if why:
+                raise FetchError(why)
         r = _dispatch(app, target, host, sess)
         if r.status_code in (301, 302, 303, 307, 308):
             loc = r.headers.get('Location') or ''
@@ -186,6 +197,8 @@ def fetch_external(url):
         if r.is_redirect:
             url = urljoin(url, r.headers.get('Location') or '')
             r.close()
+            if (urlsplit(url).hostname or '') in ('accounts.google.com', 'login.microsoftonline.com'):
+                raise FetchError('ログインの要るページなので，読めません')
             continue
         if r.status_code != 200:
             raise FetchError(f'この URL は読めませんでした（{r.status_code}）')
@@ -201,12 +214,33 @@ def fetch_external(url):
     raise FetchError('転送が多すぎます')
 
 
-def fetch_raw(url, who):
-    """(データ, Content-Type, 文字コード, 最後の URL)"""
+def fetch_raw(url, who, guard=False, as_pdf=False):
+    """(データ, Content-Type, 文字コード, 最後の URL, ファイル名)．ファイルは少しのあいだ控える"""
     base, _ = split_fragment(url)
-    if is_internal(base):
-        return fetch_internal(base, who)
-    return fetch_external(base)
+    key, now = (base, who.uid, as_pdf), time.time()
+    for k in [k for k, v in list(_kept.items()) if now - v[0] > KEEP]:
+        _kept.pop(k, None)
+    if key in _kept:
+        return _kept[key][1]
+    out = None
+    try:
+        if who.admin and sources.is_slack(base):
+            name, mime, data = sources.slack_file(base, MAX_BYTES)
+            out = data, mime, None, base, name
+        elif who.admin and (sources.DRIVE_FILE.match(base) or sources.DRIVE_FOLDER.match(base)):
+            fid = (sources.DRIVE_FILE.match(base) or sources.DRIVE_FOLDER.match(base)).group(1)
+            name, mime, data = sources.drive_file(fid, MAX_BYTES, as_pdf)
+            out = data, mime, None, base, name
+    except sources.SourceError as e:
+        raise FetchError(str(e)) from None
+    if out is None:
+        r = fetch_internal(base, who, guard) if is_internal(base) else fetch_external(base)
+        out = r + (unquote(urlsplit(r[3]).path.rstrip('/').rsplit('/', 1)[-1]),)
+    if out[1] != 'folder' and _kind(out[0], out[1], out[3]) == 'file':
+        while len(_kept) >= 2:
+            _kept.pop(min(_kept, key=lambda k: _kept[k][0]), None)
+        _kept[key] = (now, out)
+    return out
 
 
 def _decode(data, charset):
@@ -221,45 +255,29 @@ def _decode(data, charset):
 
 
 def _kind(data, ctype, url):
-    c = (ctype or '').lower()
-    if 'pdf' in c or data[:5] == b'%PDF-' or urlsplit(url).path.lower().endswith('.pdf'):
-        return 'pdf'
-    if 'html' in c or 'xml' in c or not c:
-        return 'html'
-    if c.startswith('text/'):
+    c = (ctype or '').split(';')[0].strip().lower()
+    if c == 'folder':
         return 'text'
-    return 'other'
+    if isinstance(data, bytes) and data[:5] in (b'%PDF-', b'{\\rtf'):
+        return 'file'
+    if c == 'text/html' or c == 'application/xhtml+xml':
+        return 'html'
+    if not c or c == 'application/octet-stream':
+        head = data[:600].lstrip().lower()
+        return 'html' if head.startswith((b'<!doctype html', b'<html')) else 'file'
+    if c == 'application/json':
+        return 'json'
+    if c.startswith('text/') and not urlsplit(url).path.lower().endswith('.csv') and c not in ('text/csv', 'text/markdown'):
+        return 'text'
+    return 'file'
 
 
 def fetch_html(url, who):
     """HTML を (文字列, 最後の URL) で返す．HTML でなければ FetchError"""
-    data, ctype, cs, final = fetch_raw(url, who)
+    data, ctype, cs, final, _ = fetch_raw(url, who)
     if _kind(data, ctype, final) != 'html':
         raise FetchError(f'HTML ではありません（{ctype or "形式不明"}）')
     return _decode(data, cs), final
-
-
-def pdf_to_text(data):
-    try:
-        from pypdf import PdfReader
-    except ImportError:
-        try:
-            from PyPDF2 import PdfReader
-        except ImportError:
-            raise FetchError('PDF を読む部品（pypdf）がありません')
-    import io
-    try:
-        reader = PdfReader(io.BytesIO(data))
-        pages = []
-        for i, pg in enumerate(reader.pages, 1):
-            t = (pg.extract_text() or '').strip()
-            if t:
-                pages.append(f'［{i}ページ］\n{t}')
-    except Exception as e:
-        raise FetchError(f'PDF を読めませんでした（{e.__class__.__name__}）')
-    if not pages:
-        raise FetchError('PDF から文字を取り出せませんでした（画像だけの PDF かもしれません）')
-    return '\n\n'.join(pages)
 
 
 def extract_links(html, base_url, fragment=''):
@@ -293,6 +311,39 @@ def extract_links(html, base_url, fragment=''):
 
 # ── HTML をテキストに ──
 
+def _table(t):
+    """表を行の並びに．縦に結合された欄は，下の行にも同じ中身を置いて列をそろえる（長い中身は 〃）"""
+    rows, down = [], {}                            # down：{列: (残りの行数, 中身)}
+    for tr in t.find_all('tr'):
+        cells, col = [], 0
+
+        def fill():
+            nonlocal col
+            while col in down:
+                n, x = down[col]
+                cells.append(x if len(x) <= 40 else '〃')
+                if n > 1:
+                    down[col] = (n - 1, x)
+                else:
+                    del down[col]
+                col += 1
+        for c in tr.find_all(['th', 'td'], recursive=False):
+            fill()
+            x = _cell(c)
+            span = {k: int(c.get(k)) if str(c.get(k) or '').isdigit() else 1 for k in ('rowspan', 'colspan')}
+            for i in range(min(max(span['colspan'], 1), 60)):
+                cells.append(x if i == 0 else '')
+                if 1 < span['rowspan'] <= 1000:
+                    down[col] = (span['rowspan'] - 1, x if i == 0 else '')
+                col += 1
+        fill()
+        while cells and not cells[-1]:
+            cells.pop()
+        if cells:
+            rows.append('| ' + ' | '.join(cells) + ' |')
+    return rows
+
+
 def _cell(el):
     return re.sub(r'\s+', ' ', el.get_text(' ', strip=True))
 
@@ -309,17 +360,38 @@ def _same_site_path(href, page_url):
     return path
 
 
+def _menu(a):
+    """サイトのメニューの中のリンクか（class や id の名前と，入れ子のリストで見分ける）"""
+    for p in a.parents:
+        mark = ' '.join(p.get('class') or []) + ' ' + str(p.get('id') or '') if getattr(p, 'get', None) else ''
+        if re.search(r'(?:^|[\s_-])(?:g?nav|menu|header|footer|breadcrumb|sns|share)(?:$|[\s_-])', mark, re.I):
+            return True
+    return False
+
+
 def _keep_link_paths(root, page_url):
     """同じサイトへのリンクの後ろに「（/パス）」を足す（2026-10-18）．
     文字にするとリンク先が消えるので，Claude が一覧から個々のページへたどれるように本文に残す"""
     from bs4 import NavigableString
+    if not is_internal(page_url):                 # ほかのサイトのページ：リンク先を URL で残す（メニューの中は除く）
+        for a in root.find_all('a', href=True):
+            u, text = urljoin(page_url, a['href'].strip()), a.get_text(' ', strip=True)
+            if (u.startswith(('http://', 'https://')) and u.split('#', 1)[0] != page_url.split('#', 1)[0] and text and u not in text
+                    and not a.find_parent(['nav', 'header', 'footer']) and not _menu(a)):
+                a.append(NavigableString(f'（{u}）'))
+        return
     seen_page = urlsplit(page_url)
     here = (seen_page.path or '/') + ('?' + seen_page.query if seen_page.query else '')
     for a in root.find_all('a', href=True):
         path = _same_site_path(a['href'], page_url)
+        text = a.get_text(' ', strip=True)
+        if not path and a['href'].strip().startswith(('http://', 'https://')):
+            u = a['href'].strip()                 # ほかのサイトへのリンクは URL のまま残す
+            if text and u not in text:
+                a.append(NavigableString(f'（{u}）'))
+            continue
         if not path or path == here:
             continue
-        text = a.get_text(' ', strip=True)
         if not text or path in text:
             continue
         a.append(NavigableString(f'（{path}）'))
@@ -367,11 +439,7 @@ def html_to_text(html, fragment='', page_url=None):
                 out.append('')
                 emit('#' * int(name[1]) + ' ' + _cell(ch))
             elif name == 'table':
-                rows = []
-                for tr in ch.find_all('tr'):
-                    cells = [_cell(c) for c in tr.find_all(['th', 'td'], recursive=False)]
-                    if any(cells):
-                        rows.append('| ' + ' | '.join(cells) + ' |')
+                rows = _table(ch)
                 if rows:
                     out.append('')
                     out.extend(rows)
@@ -399,24 +467,45 @@ def html_to_text(html, fragment='', page_url=None):
 
 
 def read_text(url, who):
-    """URL をたたいてテキストを返す（HTML・PDF・テキスト）"""
-    return read_text_final(url, who)[0]
+    """URL をたたいてテキストを返す（写しと検索に使う）．文字の無いもの（写真，画像だけの PDF）は FetchError"""
+    return read_any(url, who, 'text')['text']
 
 
-def read_text_final(url, who):
-    """(テキスト, 転送を追ったあとの最後の URL)"""
-    data, ctype, cs, final = fetch_raw(url, who)
-    return _to_text(url, data, ctype, cs, final), final
-
-
-def _to_text(url, data, ctype, cs, final):
+def read_any(url, who, mode='auto', page=1, count=3, guard=False):
+    """{'text', 'images': [(説明, JPEG)], 'note', 'final'}"""
+    data, ctype, cs, final, name = fetch_raw(url, who, guard, mode == 'image')
     kind = _kind(data, ctype, final)
-    if kind == 'pdf':
-        return pdf_to_text(data)
+    out = {'text': '', 'images': [], 'note': '', 'final': final}
+    if kind == 'file':
+        try:
+            out.update(filetext.read(name, ctype, data, mode, page, count))
+        except ValueError as e:
+            raise FetchError(str(e)) from None
+        if mode == 'text' and out['note'].find('文字化け') >= 0 or mode == 'text' and filetext.thin(out['text']):
+            raise FetchError('PDF から文字を取り出せませんでした（画像だけか，文字の対応表の無い PDF です．Claude には画像で渡ります）'
+                             if data[:5] == b'%PDF-' else '文字がありません（Claude には画像で渡ります）')
+        return out
+    if mode == 'image':
+        raise FetchError('ページは画像にできません．mode を付けずに読んでください')
+    if kind == 'json':
+        out['text'] = sources.json_text(_decode(data, cs)) or _decode(data, cs)
+        return out
     if kind == 'text':
-        return _decode(data, cs)
-    if kind != 'html':
-        raise FetchError(f'読める形式ではありません（{ctype or "形式不明"}）')
+        out['text'] = data if isinstance(data, str) else filetext.drop_data(_decode(data, cs))
+        return out
+    html = _decode(data, cs)
     _, frag = split_fragment(url)
-    page_url = final if final.startswith(('http://', 'https://')) and is_internal(final) else None
-    return html_to_text(_decode(data, cs), frag, page_url)
+    out['text'] = html_to_text(html, frag, final if final.startswith(('http://', 'https://')) else None)
+    if who.via == 'mcp' and not frag and is_internal(final) and sources.WAITING.search(out['text']):
+        for t in sources.late_calls(html, final):
+            try:
+                d, c, k, _f = fetch_internal(t, who, True)
+            except FetchError as e:
+                out['text'] += f'\n\n（このページが後から取り寄せる中身を読めませんでした：{t}：{e}）'
+                continue
+            x = sources.json_text(_decode(d, k)) if _kind(d, c, _f) == 'json' else None
+            if x:
+                ln = sources.late_links(html, final, _decode(d, k))
+                out['text'] += (f'\n\n── このページが後から取り寄せる中身（{t}）──\n{x}'
+                                + ('\n\nそれぞれのページ：\n' + '\n'.join(ln) if ln else ''))
+    return out
