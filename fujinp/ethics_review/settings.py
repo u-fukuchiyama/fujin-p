@@ -24,6 +24,7 @@ ethics_review.settings — 設定の画面（admin だけ．2026-10-19）
 
   GET  /settings                 設定の画面（Slack 通知の出力チャンネルと Bot）
   POST /api/settings/slack       送り先の保存（JSON {ch_no, business_ch_no, committee_ch_no, bot}）
+  POST /api/settings/mcp_scope   Claude へ渡す範囲の保存（JSON {scope}：'public' / 'full'．2026-12-29）
   POST /api/settings/slack/test  いまの送り先へ試し送信（JSON {purpose}：'' / 'business' / 'committee'）
 
 送り先は表 ethics_settings に入り，slack_notifier.get_slack_settings() が通知のたびに読む．
@@ -36,6 +37,7 @@ from flask import jsonify, render_template, request, session
 from decorators import login_required
 
 from . import ethics_review_bp
+from . import mcpapi
 from . import slack_notifier as sn
 
 PURPOSE_LABEL = {'': '既定', 'business': '業務会議（事務局）向け', 'committee': '委員会向け'}
@@ -74,7 +76,19 @@ def settings_page():
     chans, bots, err = _choices()
     return render_template('ethics_review/settings.html', chans=chans, bots=bots, error=err,
                            st=sn.get_slack_settings(), default_ch=sn.SLACK_PORT_CH_NO,
-                           default_bot=sn.SLACK_PORT_BOT)
+                           default_bot=sn.SLACK_PORT_BOT, mcp_scope=mcpapi.get_scope())
+
+
+@ethics_review_bp.route('/api/settings/mcp_scope', methods=['POST'])
+@login_required
+def api_settings_mcp_scope():
+    if not _is_admin():
+        return jsonify({'success': False, 'error': '設定は admin だけが変えられます'}), 403
+    try:
+        mcpapi.save_scope((request.get_json(silent=True) or {}).get('scope'), session.get('user_id'))
+    except Exception as e:
+        return jsonify({'success': False, 'error': f'保存できません: {e}'})
+    return jsonify({'success': True})
 
 
 def _opt_int(v):

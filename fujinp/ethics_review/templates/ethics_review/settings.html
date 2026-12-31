@@ -104,6 +104,18 @@
             <button class="nav-btn" onclick="tryPost('committee')">委員会向け</button>
         </div>
     </div>
+
+    <div class="card">
+        <h2>Claude へ渡す範囲</h2>
+        <p class="note">オールで研究倫理審査を ON にしたとき，Claude が読める範囲です．つなげるのは admin だけです．
+            利益相反（COI）の登録と理由，委員の辞退の理由，書類ファイルの中身は，どちらを選んでも渡しません．</p>
+        <div class="row"><label for="scope">渡す範囲</label>
+            <select id="scope">
+                <option value="public"{{ ' selected' if mcp_scope != 'full' }}>学内公開の範囲（受付状況と承認案件）</option>
+                <option value="full"{{ ' selected' if mcp_scope == 'full' }}>審査の中身まで（体制・発言・やりとり・所見・履歴）</option>
+            </select></div>
+        <div class="row"><button class="nav-btn primary" onclick="saveScope()">保存</button><span id="msg2"></span></div>
+    </div>
 </div>
 <script>
 const BASE = '{{ url_for('ethics_review.index') }}';
@@ -118,6 +130,10 @@ async function save() {
         committee_ch_no: v('ch-committee'), bot: v('bot')});
     if (!j.success) { msg(j.error, true); return; }
     location.reload();
+}
+async function saveScope() {
+    const j = await call('api/settings/mcp_scope', {scope: v('scope')}), m = document.getElementById('msg2');
+    m.className = j.success ? 'ok' : 'err'; m.textContent = j.success ? '保存しました' : j.error;
 }
 async function tryPost(purpose) {
     msg('送っています…');
