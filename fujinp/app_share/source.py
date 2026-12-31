@@ -23,7 +23,7 @@
 app_share.source — ソースとテーブルの閲覧（2026-10-10）
 
 アプリのソースとテーブルのスキーマを，JavaScript を使わずサーバ側で組み立てた HTML で返す．
-オールの URL 文書として登録すれば，Claude も admin が画面で見るのと同じ中身を MCP で読める．
+Claude には，オールのコネクタの口（mcpapi.py．2026-12-30）がこのファイルの部品を使って同じ中身を渡す．
 すべて admin 専用（アプシャの before_request の既定どおり）．
 
   GET /app_share/source/                         アプリ索引（カーネルと全アプリ．ファイル数・テーブル数・文書へのリンク）
@@ -309,21 +309,31 @@ def source_file(app_name, rel):
 @app_share_bp.route('/source/<app_name>/registry')
 @login_required
 def source_registry(app_name):
-    """正本の JSON．パッケージ（build_package）から files の本文を除き，各ファイルの目録（sha256・伏せた行）を付ける"""
+    """正本の JSON の画面．中身は registry_package が作る（mcpapi.py と共用）"""
     if app_name != PLATFORM_ROW and not _m._valid_app(app_name):
         abort(404)
+    pkg, files, err = registry_package(app_name, session.get('user_id'))
+    if pkg is None and not err:
+        abort(404)
+    body = json.dumps(pkg, ensure_ascii=False, indent=1, default=str) if pkg else ''
+    return render_template('app_share_source.html', mode='registry', app_name=app_name, body=body,
+                           err=err, files=files, n_masked=sum(len(f['masked_lines']) for f in files),
+                           generated_at=_m._now().strftime('%Y-%m-%d %H:%M'))
+
+
+def registry_package(app_name, user_id):
+    """パッケージ（build_package）から files の本文を除き，各ファイルの目録（sha256・伏せた行）を付けたもの．
+    戻り値 (パッケージか None, files の目録, エラー文)"""
     from . import package as _p
     err = ''
     pkg = None
     with _m._db() as (cur, conn):
-        cur.execute("SELECT full_name FROM users WHERE id=%s", (session.get('user_id'),))
+        cur.execute("SELECT full_name FROM users WHERE id=%s", (user_id,))
         u = cur.fetchone() or {}
         try:
             pkg = _p.build_package(cur, app_name, generated_by=u.get('full_name'), docs_choice='later')
         except Exception as e:
             err = str(e)
-    if pkg is None and not err:
-        abort(404)
     files = []
     if pkg:
         paths = _files_of(app_name)
@@ -337,10 +347,7 @@ def source_registry(app_name):
                           'url': url_for('app_share.source_file', app_name=app_name, rel=f['path'])})
         pkg['files'] = files
         pkg['file_count'] = len(files)
-    body = json.dumps(pkg, ensure_ascii=False, indent=1, default=str) if pkg else ''
-    return render_template('app_share_source.html', mode='registry', app_name=app_name, body=body,
-                           err=err, files=files, n_masked=sum(len(f['masked_lines']) for f in files),
-                           generated_at=_m._now().strftime('%Y-%m-%d %H:%M'))
+    return pkg, files, err
 
 
 # ============================================================
