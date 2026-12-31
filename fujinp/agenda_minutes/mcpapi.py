@@ -38,9 +38,12 @@ APP_TITLE = 'ぎじー（議事録台帳）'
 MAX_CHARS_DEFAULT = 20000
 MAX_CHARS_LIMIT = 50000
 
+# オールのコネクタの一覧に「渡すもの」として出る
+MCP_SUMMARY = '大学内の委員会の議事録の目録（委員会・回）と本文，その根拠資料（ピン）'
+
 MCP_INSTRUCTIONS = (
     'ぎじー（giji_ で始まる道具）は，大学内の委員会の議事録台帳です．委員会1つが「帯」で，回は開催日時の順に並びます．'
-    'まず giji_list_committees で委員会と回数を確かめ，委員会の経緯をたどるときは giji_read_minutes で通し読みし，'
+    'まず giji_list_committees で委員会と回数を確かめ，どの回があるかは giji_list_minutes の目録で見て，委員会の経緯をたどるときは giji_read_minutes で通し読みし，'
     '話題で探すときは giji_search_minutes で探してから giji_get_minute で読んでください．'
     '各回は根拠のピン（議事次第・議事録のソーステキストと由来）に結びついています．ピンは giji_read_pin で読めます．'
     'ピンナップには，まだどの回の根拠にもなっていない生のソース（Slack のスレッドなど）も並んでいます（giji_list_pins）．'
@@ -69,6 +72,14 @@ MCP_TOOLS = [
     {'name': 'giji_list_committees', 'title': 'ぎじー：委員会の一覧',
      'description': '委員会（帯）の id・名称・備考（設置年度・改名など）・回数・最初と最後の年度を，並び順（優先順位数）で返す．',
      'inputSchema': S(), 'annotations': RO},
+    {'name': 'giji_list_minutes', 'title': 'ぎじー：議事録の目録',
+     'description': ('議事録の回の目録（本文は含まない）を返す．回の id・委員会・開催日時・年度・備考・原本 URL・本文の字数・根拠のピンの数．'
+                     '委員会と年度の範囲で絞れる．委員会を省くと全委員会を，委員会の並び順・開催日時の古い順に並べる．limit と offset で区切る．'),
+     'inputSchema': S(dict(BAND, fy_from={'type': 'integer', 'description': 'この年度から'},
+                           fy_to={'type': 'integer', 'description': 'この年度まで'},
+                           limit={'type': 'integer', 'minimum': 1, 'maximum': 500, 'description': '既定 200'},
+                           offset={'type': 'integer', 'minimum': 0})),
+     'annotations': RO},
     {'name': 'giji_read_minutes', 'title': 'ぎじー：委員会の議事録を通し読み',
      'description': ('委員会の議事録を開催日時の古い順につなげて返す．年度で範囲を絞れる．各回に id・開催日時・備考・原本 URL・'
                      '根拠のピン id が付く．長いときは offset と max_chars で区切って読む．'),
@@ -190,6 +201,45 @@ def t_list_committees(args):
          'url': link('/agenda_minutes/meetings?b=%d&fy_from=&fy_to=' % r['id'])} for r in rows]}
 
 
+def year_range(args):
+    """年度の範囲を (fy_from, fy_to, 条件の並び, 値の並び) にする"""
+    f1, f2 = as_int(args.get('fy_from'), 'fy_from'), as_int(args.get('fy_to'), 'fy_to')
+    for v in (f1, f2):
+        if v is not None and not 1900 <= v <= 2999:
+            raise ToolError('年度は西暦4桁で指定してください．')
+    where, params = [], []
+    if f1:
+        where.append('m.held_at >= %s')
+        params.append(datetime.datetime(f1, 4, 1))
+    if f2:
+        where.append('m.held_at < %s')
+        params.append(datetime.datetime(f2 + 1, 4, 1))
+    return f1, f2, where, params
+
+
+def t_list_minutes(args):
+    b = band_of(args, required=bool(args.get('committee_id') or args.get('committee')))
+    f1, f2, where, params = year_range(args)
+    if b:
+        where.insert(0, 'm.band_id = %s')
+        params.insert(0, b['id'])
+    w = ' WHERE ' + ' AND '.join(where) if where else ''
+    limit = min(max(as_int(args.get('limit'), 'limit') or 200, 1), 500)
+    off = max(as_int(args.get('offset'), 'offset') or 0, 0)
+    total = q(f"SELECT COUNT(*) AS n FROM agenda_minutes_minutes m{w}", tuple(params), one=True)['n']
+    rows = q("SELECT m.id, m.held_at, m.note, m.source_url, CHAR_LENGTH(m.body_md) AS chars, b.name AS bname, "
+             "(SELECT COUNT(*) FROM agenda_minutes_evidence e WHERE e.minute_id = m.id) AS n_ev "
+             f"FROM agenda_minutes_minutes m JOIN agenda_minutes_bands b ON b.id = m.band_id{w} "
+             f"ORDER BY b.priority, b.id, m.held_at, m.id LIMIT {limit} OFFSET {off}", tuple(params))
+    return {'committee': b['name'] if b else '（全委員会）', 'fy_from': f1, 'fy_to': f2, 'total': total, 'offset': off,
+            'shown': len(rows), 'next_offset': off + len(rows) if off + len(rows) < total else None, 'minutes': [
+                {'id': r['id'], 'committee': r['bname'], 'held_at': held_label(r['held_at']),
+                 'fiscal_year': fy_of(r['held_at']), 'note': r['note'] or None,
+                 'source_url': (link(r['source_url']) if (r['source_url'] or '').startswith('/') else r['source_url']),
+                 'chars': r['chars'] or 0, 'pins': r['n_ev'],
+                 'url': link('/agenda_minutes/meetings?m=%d' % r['id'])} for r in rows]}
+
+
 def t_read_minutes(args):
     b = band_of(args)
     f1, f2 = as_int(args.get('fy_from'), 'fy_from'), as_int(args.get('fy_to'), 'fy_to')
@@ -302,7 +352,8 @@ def t_read_pin(args):
     return page(p['body_md'] or '（本文なし）', args, head)
 
 
-HANDLERS = {'giji_list_committees': t_list_committees, 'giji_read_minutes': t_read_minutes,
+HANDLERS = {'giji_list_committees': t_list_committees, 'giji_list_minutes': t_list_minutes,
+            'giji_read_minutes': t_read_minutes,
             'giji_get_minute': t_get_minute, 'giji_search_minutes': t_search_minutes,
             'giji_list_collectors': t_list_collectors, 'giji_list_pins': t_list_pins, 'giji_read_pin': t_read_pin}
 
