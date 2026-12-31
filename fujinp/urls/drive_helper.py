@@ -44,12 +44,37 @@ KNOWN_DOCUMENT_EXTS = (
 )
 
 
-def get_credentials(config):
+FILE_SCOPES = ['https://www.googleapis.com/auth/drive.file']
+# 人が Drive の側で置いたファイルも読むための範囲（連携のときに両方の許可を得ている）
+READ_SCOPES = FILE_SCOPES + ['https://www.googleapis.com/auth/drive.readonly']
+
+
+def conf(config, name):
+    """設定値．ひな形の仮の文字（<YOUR_…>）は，無いものとして扱う"""
+    v = getattr(config, name, None)
+    return None if not v or str(v).startswith('<') else v
+
+
+def _auth_error(e):
+    t = str(e)
+    if 'invalid_grant' in t:
+        return 'Google Drive の許可が切れています．「Drive（再）連携のしかた」から承認し直してください'
+    if 'invalid_scope' in t:
+        return 'Drive のファイルを読む許可がありません．「Drive（再）連携のしかた」から，すべての項目にチェックを入れて承認し直してください'
+    if 'invalid_client' in t or 'unauthorized_client' in t:
+        return 'config.py の DRIVE_CLIENT_ID か DRIVE_CLIENT_SECRET が，Google に登録したものと合っていません'
+    return f'Drive認証エラー: {t}'
+
+
+def get_credentials(config, scopes=None):
     """
     config.pyの情報からGoogle Drive認証情報を取得する
     リフレッシュトークンが有効であれば自動更新する
     """
-    if not getattr(config, 'DRIVE_REFRESH_TOKEN', None):
+    missing = [k for k in ('DRIVE_CLIENT_ID', 'DRIVE_CLIENT_SECRET') if not conf(config, k)]
+    if missing:
+        return None, 'config.py の ' + '・'.join(missing) + ' が未設定です'
+    if not conf(config, 'DRIVE_REFRESH_TOKEN'):
         return None, 'Drive認証が完了していません。先にDrive連携を行ってください。'
 
     try:
@@ -59,7 +84,7 @@ def get_credentials(config):
             token_uri='https://oauth2.googleapis.com/token',
             client_id=config.DRIVE_CLIENT_ID,
             client_secret=config.DRIVE_CLIENT_SECRET,
-            scopes=['https://www.googleapis.com/auth/drive.file']
+            scopes=scopes or FILE_SCOPES
         )
         # トークンを更新
         creds.refresh(Request())
@@ -67,7 +92,20 @@ def get_credentials(config):
 
     except Exception as e:
         logging.error("Drive credentials error: %s", e)
-        return None, f'Drive認証エラー: {str(e)}'
+        return None, _auth_error(e)
+
+
+def drive_service(config, scopes=None):
+    creds, error = get_credentials(config, scopes)
+    if error:
+        raise RuntimeError(error)
+    return build('drive', 'v3', credentials=creds, cache_discovery=False)
+
+
+def drive_account(config):
+    """いまの許可を出した Google アカウントのメールアドレス．つながらなければ例外"""
+    u = drive_service(config, READ_SCOPES).about().get(fields='user(emailAddress)').execute(num_retries=1)
+    return (u.get('user') or {}).get('emailAddress') or ''
 
 
 def _is_binary_mime(mimetype):
@@ -573,7 +611,7 @@ def save_to_drive(config, url, folder_id=None, custom_filename=None, target_url=
         return {'ok': False, 'error': str(e)}
 
 
-def save_blob_to_drive(config, content_bytes, mimetype, source_url, folder_id=None, custom_filename=None):
+def save_blob_to_drive(config, content_bytes, mimetype, source_url, folder_id=None, custom_filename=None, allow_html=False):
     """
     ブラウザ等から受け取ったバイトデータを直接Google Driveに保存する。
 
@@ -597,7 +635,7 @@ def save_blob_to_drive(config, content_bytes, mimetype, source_url, folder_id=No
     mt = (mimetype or 'application/octet-stream').split(';')[0].strip()
 
     # HTMLが渡されてきた場合は警告（ユーザの意図に合わない可能性）
-    if mt.lower().startswith('text/html'):
+    if mt.lower().startswith('text/html') and not allow_html:
         return {
             'ok': False,
             'error': (
@@ -650,55 +688,59 @@ def save_blob_to_drive(config, content_bytes, mimetype, source_url, folder_id=No
         return {'ok': False, 'error': str(e)}
 
 
-def fetch_drive_file(config, drive_id):
+# Google ドキュメント類は，そのままでは取り出せないので PDF にして読む
+EXPORTABLE = ('application/vnd.google-apps.document', 'application/vnd.google-apps.spreadsheet',
+              'application/vnd.google-apps.presentation', 'application/vnd.google-apps.drawing')
+
+
+def fetch_drive_file(config, drive_id, known=None):
     """
     Google Drive上のファイルを取得する。
     Args:
         config   : Configオブジェクト
         drive_id : Drive上のファイルID
+        known    : 手元の控えの更新時刻．Drive の側と同じなら，中身は取りに行かない
     Returns:
-        {'ok': True, 'content': bytes, 'mimetype': str, 'filename': str, 'size': int}
-        or
+        {'ok': True, 'content': bytes, 'mimetype': str, 'filename': str, 'modified': str}
+        {'ok': True, 'same': True}
         {'ok': False, 'error': str}
     """
-    creds, error = get_credentials(config)
-    if error:
-        return {'ok': False, 'error': error}
-
     if not drive_id:
         return {'ok': False, 'error': 'Drive IDが指定されていません'}
+    creds, error = get_credentials(config, READ_SCOPES)
+    if error:                                      # 読む許可が無ければ，ウラルスが保存した分だけでも読む
+        creds, e2 = get_credentials(config)
+        if e2:
+            return {'ok': False, 'error': error}
 
     try:
-        service = build('drive', 'v3', credentials=creds)
-
-        # メタデータ取得
-        meta = service.files().get(
-            fileId=drive_id,
-            fields='id, name, mimeType, size'
-        ).execute()
+        service = build('drive', 'v3', credentials=creds, cache_discovery=False)
+        meta = service.files().get(fileId=drive_id, fields='id, name, mimeType, modifiedTime').execute()
         mimetype = meta.get('mimeType', 'application/octet-stream')
         filename = meta.get('name', 'file')
+        modified = meta.get('modifiedTime') or ''
+        if known and known == modified:
+            return {'ok': True, 'same': True}
 
-        # 本体ダウンロード（メモリ上）
-        request = service.files().get_media(fileId=drive_id)
+        if mimetype in EXPORTABLE:
+            request = service.files().export_media(fileId=drive_id, mimeType='application/pdf')
+            mimetype, filename = 'application/pdf', filename + '.pdf'
+        elif mimetype.startswith('application/vnd.google-apps.'):
+            return {'ok': False, 'error': 'この種類の Google ファイルは，ここでは表示できません．Drive で開いてください'}
+        else:
+            request = service.files().get_media(fileId=drive_id)
+
         buf = io.BytesIO()
         downloader = MediaIoBaseDownload(buf, request)
         done = False
         while not done:
             _, done = downloader.next_chunk()
-        content = buf.getvalue()
-        buf.close()
-
-        return {
-            'ok':       True,
-            'content':  content,
-            'mimetype': mimetype,
-            'filename': filename,
-            'size':     len(content),
-        }
+        return {'ok': True, 'content': buf.getvalue(), 'mimetype': mimetype, 'filename': filename, 'modified': modified}
 
     except Exception as e:
         logging.error("fetch_drive_file error: %s (drive_id=%s)", e, drive_id)
+        if getattr(getattr(e, 'resp', None), 'status', None) == 404:
+            return {'ok': False, 'error': 'Drive にファイルが見当たりません'}
         return {'ok': False, 'error': str(e)}
 
 
@@ -778,7 +820,7 @@ def get_or_create_folder(config, folder_name='urls'):
         # 既存フォルダを検索
         results = service.files().list(
             q=f"name='{folder_name}' and mimeType='application/vnd.google-apps.folder' and trashed=false",
-            fields='files(id, name)'
+            fields='files(id, name)', orderBy='createdTime'
         ).execute()
 
         files = results.get('files', [])

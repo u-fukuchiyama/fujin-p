@@ -23,9 +23,10 @@ from auth import redirect_to_dashboard
 from decorators import login_required
 from .slack_reader import fetch_slack_messages
 from .drive_helper import (
-    save_to_drive, save_slack_to_drive, get_or_create_folder,
-    analyze_url, analyze_content, save_blob_to_drive, fetch_drive_file,
+    save_to_drive, save_slack_to_drive, get_or_create_folder, drive_account,
+    analyze_url, analyze_content, save_blob_to_drive, fetch_drive_file, conf,
 )
+from . import drive_sync, preview
 
 from . import urls_bp
 
@@ -58,51 +59,66 @@ def _urls_admin_gate():
         return "ウラルスは管理者専用機能です", 403
 
 
-def get_all_urls(search=None):
+PAGE_SIZE = 300
+SEARCH_COLS = ('url', 'url2', 'url3', 'title', 'source_type', 'community', 'tags', 'memo', 'drive_folder', 'drive_name')
+
+# v1.4 で足した列．アプシャの tables[] にも同じものがある（取り込み漏れに備えて，初回アクセスで自分でも足す）
+NEW_COLS = (('drive_folder', 'text', 'drive_path'), ('drive_missing_at', 'datetime DEFAULT NULL', 'drive_folder'),
+            ('drive_modified_at', 'datetime DEFAULT NULL', 'drive_missing_at'), ('drive_name', 'varchar(500) DEFAULT NULL', 'drive_modified_at'))
+# 登録しないと決めた Drive のファイル（v1.7）．自動の登録（ぱおの一括更新）は，ここにあるものを飛ばす
+SKIPS_DDL = """CREATE TABLE IF NOT EXISTS `urls_skips` (
+  `drive_id` varchar(128) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT 'Drive のファイル ID',
+  `skipped_at` datetime NOT NULL COMMENT '登録しないと決めた日時（JST）',
+  PRIMARY KEY (`drive_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='ウラルス：自動では登録しない Drive のファイル'"""
+# このアプリの覚え書き（v1.10）．いまは，Drive の許可を最後に出したアカウント（drive_account）だけ
+SETTINGS_DDL = """CREATE TABLE IF NOT EXISTS `urls_settings` (
+  `k` varchar(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  `v` text,
+  `updated_at` datetime DEFAULT NULL COMMENT '日本時間',
+  PRIMARY KEY (`k`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='ウラルス：設定と覚え書き'"""
+_schema_ready = False
+
+
+@urls_bp.before_request
+def _ensure_schema():
+    global _schema_ready
+    if _schema_ready:
+        return
+    conn = mysql.connector.connect(**DatabaseConfig.default())
     try:
-        conn = mysql.connector.connect(**DatabaseConfig.default())
-        cursor = conn.cursor(dictionary=True)
-        cursor.execute("""
-            SELECT id, url, url2, url3, title, source_type, community, tags,
-                   captured_at, created_at, updated_at, drive_path, memo
-            FROM urls_index
-            ORDER BY captured_at DESC, created_at DESC
-            LIMIT 500
-        """)
-        rows = cursor.fetchall()
-
-        if search:
-            sl = search.lower()
-            results = []
-            for r in rows:
-                haystack = " ".join([
-                    str(r.get('url') or ''),
-                    str(r.get('url2') or ''),
-                    str(r.get('url3') or ''),
-                    str(r.get('title') or ''),
-                    str(r.get('source_type') or ''),
-                    str(r.get('community') or ''),
-                    str(r.get('tags') or ''),
-                    str(r.get('memo') or ''),
-                ]).lower()
-                if sl in haystack:
-                    results.append(r)
-        else:
-            results = rows[:200]
-
-        for r in results:
-            for col in ('captured_at', 'created_at', 'updated_at'):
-                if r.get(col) and hasattr(r[col], 'strftime'):
-                    r[col] = r[col].strftime('%Y-%m-%d %H:%M')
-        return results
-
-    except Exception as e:
-        logging.error("get_all_urls error: %s", e)
-        return []
+        cur = conn.cursor()
+        cur.execute("SHOW COLUMNS FROM urls_index")
+        have = {r[0] for r in cur.fetchall()}
+        for name, definition, after in NEW_COLS:
+            if name not in have:
+                try:
+                    cur.execute(f"ALTER TABLE urls_index ADD COLUMN `{name}` {definition} AFTER `{after}`")
+                except mysql.connector.Error as e:
+                    if e.errno != 1060:      # 別のプロセスが先に足した
+                        raise
+        cur.execute(SKIPS_DDL)
+        cur.execute(SETTINGS_DDL)
+        _schema_ready = True
     finally:
-        if 'conn' in locals() and conn.is_connected():
-            cursor.close()
-            conn.close()
+        conn.close()
+
+
+def _site():
+    """このサイトのアドレス（BASE_URL が無いサイトでは，開いているアドレスを使う）"""
+    base = conf(Config, 'BASE_URL')
+    return str(base).rstrip('/') if base else request.host_url.rstrip('/')
+
+
+def _query(sql, args=()):
+    conn = mysql.connector.connect(**DatabaseConfig.default())
+    try:
+        cur = conn.cursor(dictionary=True)
+        cur.execute(sql, args)
+        return cur.fetchall()
+    finally:
+        conn.close()
 
 
 def get_url_by_id(item_id):
@@ -130,7 +146,7 @@ def update_drive_path(item_id, drive_path):
         conn = mysql.connector.connect(**DatabaseConfig.default())
         cursor = conn.cursor()
         cursor.execute("""
-            UPDATE urls_index SET drive_path = %s, updated_at = %s WHERE id = %s
+            UPDATE urls_index SET drive_path = %s, drive_folder = '', drive_missing_at = NULL, updated_at = %s WHERE id = %s
         """, (drive_path, get_jst_now(), item_id))
         conn.commit()
     except Exception as e:
@@ -147,20 +163,10 @@ def save_refresh_token(token):
         with open(config_path, 'r', encoding='utf-8') as f:
             content = f.read()
 
-        if "DRIVE_REFRESH_TOKEN = None" in content:
-            # コメント付きの行ごと置換
-            content = re.sub(
-                r"DRIVE_REFRESH_TOKEN = None.*",
-                f"DRIVE_REFRESH_TOKEN = '{token}'",
-                content
-            )
-        elif "DRIVE_REFRESH_TOKEN = '" in content:
-            content = re.sub(
-                r"DRIVE_REFRESH_TOKEN = '.*?'",
-                f"DRIVE_REFRESH_TOKEN = '{token}'",
-                content
-            )
-        else:
+        # 行の頭にあるものだけを書き換える（UNIV_DRIVE_REFRESH_TOKEN など，名前の似た行には触らない）
+        content, n = re.subn(r"""(?m)^([ \t]*)DRIVE_REFRESH_TOKEN[ \t]*=[ \t]*(?:None|'[^'\n]*'|"[^"\n]*").*$""",
+                             lambda m: f"{m.group(1)}DRIVE_REFRESH_TOKEN = {token!r}", content)
+        if not n:
             return False
 
         with open(config_path, 'w', encoding='utf-8') as f:
@@ -181,11 +187,65 @@ def save_refresh_token(token):
 @urls_bp.route('/')
 @login_required
 def index():
-    search = request.args.get('q', '').strip()
-    items = get_all_urls(search if search else None)
-    drive_connected = bool(getattr(Config, 'DRIVE_REFRESH_TOKEN', None))
-    return render_template('urls/index.html', items=items, search=search,
-                           drive_connected=drive_connected)
+    return render_template('urls/index.html', search=request.args.get('q', '').strip(),
+                           drive_connected=bool(conf(Config, 'DRIVE_REFRESH_TOKEN')))
+
+
+# ── 一覧の木 ──
+# フォルダの比較はバイト列で行う（照合順序に任せると，「ハ」と「バ」，「A」と「a」が同じフォルダになる）．
+# Drive に写しの無いもの（URL だけのもの）は，別のまとまりにする．
+_IN_DRIVE = "drive_path > ''"
+_FOLDER = "CAST(COALESCE(drive_folder, '') AS BINARY)"
+_EXT = "IF(drive_name LIKE '%.%', LOWER(SUBSTRING_INDEX(drive_name, '.', -1)), '')"
+_SORTS = {'name': 'title', 'type': f'CONCAT({_EXT}, source_type)', 'date': 'captured_at'}
+
+
+@urls_bp.route('/api/tree')
+@login_required
+def api_tree():
+    try:
+        rows = _query(f"SELECT {_FOLDER} AS f, COUNT(*) AS n FROM urls_index WHERE {_IN_DRIVE} GROUP BY f")
+        etc = _query(f"SELECT COUNT(*) AS n, SUM({_IN_DRIVE}) AS d, SUM(drive_missing_at IS NOT NULL) AS m FROM urls_index")[0]
+        return jsonify({'ok': True, 'folders': {(r['f'].decode() if isinstance(r['f'], (bytes, bytearray)) else r['f']): r['n'] for r in rows},
+                        'total': etc['n'], 'web': etc['n'] - int(etc['d'] or 0), 'missing': int(etc['m'] or 0)})
+    except Exception as e:
+        logging.exception('urls tree')
+        return jsonify({'ok': False, 'error': f'読み込めませんでした: {e}'})
+
+
+def _ext_of(name):
+    """一覧に出す形式（PDF・HTML など）．同じ題名の PDF 版と HTML 版を見分けるため"""
+    m = re.search(r'\.([A-Za-z0-9]{1,5})$', name or '')
+    return m.group(1).upper() if m else ''
+
+
+@urls_bp.route('/api/files')
+@login_required
+def api_files():
+    """1つのフォルダの直下（folder），URL だけのもの（web），検索（q），Drive に無いもの（missing）のどれか"""
+    a = request.args
+    if a.get('q', '').strip():
+        like = '%' + re.sub(r'([\\%_])', r'\\\1', a['q'].strip()) + '%'
+        where, args = ' OR '.join(f'{c} LIKE %s' for c in SEARCH_COLS), [like] * len(SEARCH_COLS)
+    elif a.get('missing'):
+        where, args = 'drive_missing_at IS NOT NULL', []
+    elif a.get('web'):
+        where, args = f"NOT COALESCE({_IN_DRIVE}, 0)", []
+    else:
+        where, args = f"{_IN_DRIVE} AND {_FOLDER} = %s", [a.get('folder', '').encode('utf-8')]
+    order = _SORTS.get(a.get('sort'), 'title') + (' DESC' if a.get('dir') == 'desc' else ' ASC')
+    try:
+        total = _query(f"SELECT COUNT(*) AS n FROM urls_index WHERE {where}", args)[0]['n']
+        rows = _query(f"SELECT id, url, title, source_type, captured_at, created_at, drive_path > '' AS d, drive_folder, "
+                      f"drive_missing_at, drive_name, (memo > '' OR tags > '' OR community > '') AS note FROM urls_index WHERE {where} "
+                      f"ORDER BY {order}, id LIMIT {PAGE_SIZE} OFFSET %s", args + [max(a.get('offset', 0, type=int), 0)])
+    except Exception as e:
+        logging.exception('urls files')
+        return jsonify({'ok': False, 'error': f'読み込めませんでした: {e}', 'rows': [], 'total': 0})
+    return jsonify({'ok': True, 'total': total, 'rows': [{
+        'id': r['id'], 'url': r['url'], 'title': r['title'] or '（タイトルなし）', 'type': r['source_type'] or 'other', 'ext': _ext_of(r['drive_name']),
+        'date': (r['captured_at'] or r['created_at']).strftime('%Y-%m-%d %H:%M') if r['captured_at'] or r['created_at'] else '',
+        'drive': bool(r['d']), 'folder': r['drive_folder'] or '', 'missing': bool(r['drive_missing_at']), 'note': bool(r['note'])} for r in rows]})
 
 
 @urls_bp.route('/add', methods=['GET'])
@@ -304,7 +364,12 @@ def delete(item_id):
     try:
         conn = mysql.connector.connect(**DatabaseConfig.default())
         cursor = conn.cursor()
+        # Drive にファイルが残っていても，次の一括更新で戻ってこないようにする
+        cursor.execute("SELECT drive_path FROM urls_index WHERE id = %s", (item_id,))
+        row = cursor.fetchone()
         cursor.execute("DELETE FROM urls_index WHERE id = %s", (item_id,))
+        if row and drive_sync.drive_id_of(row[0]):
+            _skip(cursor, [drive_sync.drive_id_of(row[0])])
         conn.commit()
         return jsonify({'success': True})
     except Exception as e:
@@ -362,6 +427,7 @@ def upload_pdf():
             source_url='',                  # 元URLなし（ローカル発）
             folder_id=folder_id,
             custom_filename=filename,       # アップロードされたファイル名をそのまま使う
+            allow_html=True,
         )
         if not drive_result.get('ok'):
             return jsonify({'success': False, 'error': 'Drive保存失敗: ' + drive_result.get('error', '')}), 500
@@ -382,8 +448,8 @@ def upload_pdf():
         cursor.execute("""
             INSERT INTO urls_index
                 (url, url2, url3, title, source_type, community, tags, memo,
-                 captured_at, drive_path, created_by, created_at, updated_at)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                 captured_at, drive_path, drive_folder, drive_name, created_by, created_at, updated_at)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, '', %s, %s, %s, %s)
         """, (
             drive_result['file_url'],
             None, None,
@@ -394,6 +460,7 @@ def upload_pdf():
             memo,
             now,
             drive_result['file_url'],   # drive_pathにも同じ値
+            (drive_result['filename'] or filename)[:500],
             user_id, now, now,
         ))
         conn.commit()
@@ -449,10 +516,53 @@ GOOGLE_TOKEN_URI = 'https://oauth2.googleapis.com/token'
 DRIVE_SCOPE      = 'https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/drive.readonly'
 
 
+def _last_account():
+    rows = _query("SELECT v FROM urls_settings WHERE k = 'drive_account'")
+    return (rows[0]['v'] or '') if rows else ''
+
+
+def _keep_account(email):
+    conn = mysql.connector.connect(**DatabaseConfig.default())
+    try:
+        conn.cursor().execute("INSERT INTO urls_settings (k, v, updated_at) VALUES ('drive_account', %s, %s) "
+                              "ON DUPLICATE KEY UPDATE v = VALUES(v), updated_at = VALUES(updated_at)", (email, get_jst_now()))
+        conn.commit()
+    finally:
+        conn.close()
+
+
+@urls_bp.route('/drive_guide')
+@login_required
+def drive_guide():
+    """Drive（再）連携のしかた（v1.10）"""
+    return render_template('urls/drive_guide.html', me=session.get('user_email') or session.get('user_name') or '',
+                           last=_last_account(), ready=all(conf(Config, k) for k in ('DRIVE_CLIENT_ID', 'DRIVE_CLIENT_SECRET', 'DRIVE_REDIRECT_URI')),
+                           connected=bool(conf(Config, 'DRIVE_REFRESH_TOKEN')), project=str(conf(Config, 'DRIVE_CLIENT_ID') or '').split('-')[0],
+                           redirect_uri=conf(Config, 'DRIVE_REDIRECT_URI') or '', right_uri=_site() + url_for('urls.drive_callback'), site=_site())
+
+
+@urls_bp.route('/api/drive_status')
+@login_required
+def api_drive_status():
+    """いまの許可で本当に Drive につながるかと，その許可を出したアカウント"""
+    try:
+        email = drive_account(Config)
+        if email and email != _last_account():
+            _keep_account(email)
+        return jsonify({'ok': True, 'account': email})
+    except Exception as e:
+        logging.warning('urls drive status: %s', e)
+        return jsonify({'ok': False, 'error': str(e)[:400], 'account': _last_account()})
+
+
 @urls_bp.route('/drive_auth')
 @login_required
 def drive_auth():
     """Google Drive OAuth認証を開始する（PKCEなし）"""
+    missing = [k for k in ('DRIVE_CLIENT_ID', 'DRIVE_CLIENT_SECRET', 'DRIVE_REDIRECT_URI') if not conf(Config, k)]
+    if missing:
+        flash('config.py の ' + '・'.join(missing) + ' が未設定です', 'error')
+        return redirect(url_for('urls.drive_guide'))
     state = secrets.token_urlsafe(16)
     session['drive_oauth_state'] = state
 
@@ -462,7 +572,7 @@ def drive_auth():
         'response_type': 'code',
         'scope':         DRIVE_SCOPE,
         'access_type':   'offline',
-        'prompt':        'consent',
+        'prompt':        'select_account consent',      # 自動で選ばせず，必ずアカウントを選ぶ画面を出す（v1.10）
         'state':         state,
     }
     auth_url = GOOGLE_AUTH_URI + '?' + urlencode(params)
@@ -478,13 +588,13 @@ def drive_callback():
         saved_state    = session.get('drive_oauth_state', '')
         if returned_state != saved_state:
             flash('Drive認証エラー: stateが一致しません', 'error')
-            return redirect(url_for('urls.index'))
+            return redirect(url_for('urls.drive_guide'))
 
         code = request.args.get('code')
         if not code:
             error = request.args.get('error', '不明なエラー')
             flash(f'Drive認証がキャンセルされました: {error}', 'error')
-            return redirect(url_for('urls.index'))
+            return redirect(url_for('urls.drive_guide'))
 
         # codeをトークンに交換
         resp = http_requests.post(GOOGLE_TOKEN_URI, data={
@@ -498,12 +608,24 @@ def drive_callback():
 
         if 'error' in token_data:
             flash(f'Drive認証エラー: {token_data["error"]} - {token_data.get("error_description", "")}', 'error')
-            return redirect(url_for('urls.index'))
+            return redirect(url_for('urls.drive_guide'))
 
         refresh_token = token_data.get('refresh_token')
+        before = _last_account()
         if refresh_token:
             if save_refresh_token(refresh_token):
-                flash('✅ Google Drive連携が完了しました！', 'success')
+                try:
+                    account = drive_account(Config)
+                    _keep_account(account)
+                except Exception as e:
+                    logging.warning('drive_callback account: %s', e)
+                    account = ''
+                flash('✅ Google Drive連携が完了しました！' + (f'　許可を出したアカウント：{account}' if account else '')
+                      + '　最後に，PythonAnywhere でサイトを Reload してください', 'success')
+                if account and before and account != before:
+                    flash(f'前回は {before} の許可でした．アカウントを変えるつもりでなければ，もう一度連携して {before} を選んでください', 'error')
+                if 'drive.readonly' not in (token_data.get('scope') or 'drive.readonly'):
+                    flash('Drive のファイルを読む許可が付いていません．もう一度連携し，チェック欄をすべて入れてください', 'error')
             else:
                 flash('トークンの保存に失敗しました。config.pyを確認してください。', 'error')
         else:
@@ -513,7 +635,7 @@ def drive_callback():
         logging.error("drive_callback error: %s", e)
         flash(f'Drive認証エラー: {str(e)}', 'error')
 
-    return redirect(url_for('urls.index'))
+    return redirect(url_for('urls.drive_guide'))
 
 
 @urls_bp.route('/drive_analyze/<int:item_id>', methods=['POST'])
@@ -729,8 +851,8 @@ def item(item_id):
         flash('アイテムが見つかりません', 'error')
         return redirect(url_for('urls.index'))
 
-    self_url = f"{Config.BASE_URL}/urls/item/{item_id}"
-    drive_short_url = f"{Config.BASE_URL}/urls/d/{item_id}" if item.get('drive_path') else None
+    self_url = f"{_site()}/urls/item/{item_id}"
+    drive_short_url = f"{_site()}/urls/d/{item_id}" if item.get('drive_path') else None
     return render_template('urls/item.html', item=item, self_url=self_url,
                            drive_short_url=drive_short_url)
 
@@ -746,7 +868,7 @@ def drive_redirect(item_id):
         conn = mysql.connector.connect(**DatabaseConfig.default())
         cursor = conn.cursor(dictionary=True)
         cursor.execute("""
-            SELECT id, title, drive_path, memo, source_type, community, tags,
+            SELECT id, title, drive_path, drive_folder, memo, source_type, community, tags,
                    captured_at, created_at
             FROM urls_index WHERE id = %s
         """, (item_id,))
@@ -759,15 +881,15 @@ def drive_redirect(item_id):
             if row.get(col) and hasattr(row[col], 'strftime'):
                 row[col] = row[col].strftime('%Y-%m-%d %H:%M')
 
-        short_url = f"{Config.BASE_URL}/urls/d/{item_id}"
-        raw_url   = url_for('urls.raw', item_id=item_id)
+        short_url = f"{_site()}/urls/d/{item_id}"
+        raw_url   = url_for('urls.raw', item_id=item_id, view=1)
 
         return render_template(
             'urls/view.html',
             item=row,
             short_url=short_url,
             drive_path=row['drive_path'],
-            preview_url=raw_url,
+            preview_url=raw_url, download_url=url_for('urls.raw', item_id=item_id, dl=1),
         )
 
     except Exception as e:
@@ -781,54 +903,44 @@ def drive_redirect(item_id):
 
 # ─────────────────────────────────────────
 # /raw/<id> - FUJIN-P経由でDriveからファイルを取得し配信する
-# 簡易キャッシュ（/tmp）付き
+# 控え（一時領域）は Drive のファイルごとに持ち，出すたびに Drive の更新時刻と比べる
 # ─────────────────────────────────────────
 
-# キャッシュ設定
-_CACHE_DIR     = os.path.join(tempfile.gettempdir(), 'urls_drive_cache')
-_CACHE_TTL_SEC = 3600  # 1時間
-
-os.makedirs(_CACHE_DIR, exist_ok=True)
+_CACHE_DIR = os.path.join(tempfile.gettempdir(), 'urls_drive_cache')
+os.makedirs(_CACHE_DIR, mode=0o700, exist_ok=True)
 
 
-def _cache_paths(item_id):
-    """指定アイテムのキャッシュファイルパス（バイナリとメタ）を返す。"""
-    base = os.path.join(_CACHE_DIR, f'item_{item_id}')
+def _cache_paths(drive_id):
+    base = os.path.join(_CACHE_DIR, f'file_{drive_id}')
     return base + '.bin', base + '.json'
 
 
-def _read_cache(item_id):
-    """キャッシュが有効ならその内容を返す。なければNone。"""
-    bin_path, meta_path = _cache_paths(item_id)
+def _read_cache(drive_id):
+    bin_path, meta_path = _cache_paths(drive_id)
     try:
-        if not (os.path.exists(bin_path) and os.path.exists(meta_path)):
-            return None
-        mtime = os.path.getmtime(bin_path)
-        if time.time() - mtime > _CACHE_TTL_SEC:
-            return None  # 期限切れ
         with open(meta_path, 'r', encoding='utf-8') as f:
             meta = json.load(f)
         with open(bin_path, 'rb') as f:
             content = f.read()
-        return {
-            'content':  content,
-            'mimetype': meta.get('mimetype', 'application/octet-stream'),
-            'filename': meta.get('filename', 'file'),
-        }
-    except Exception as e:
-        logging.warning("urls cache read error: %s", e)
+        return dict(meta, content=content) if len(content) == meta['size'] else None
+    except (OSError, ValueError, KeyError):
         return None
 
 
-def _write_cache(item_id, content, mimetype, filename):
-    """キャッシュに書き込む。失敗しても黙って続行（あくまでキャッシュ）。"""
-    bin_path, meta_path = _cache_paths(item_id)
+def _write_cache(drive_id, result):
+    """控えに書く。失敗しても黙って続ける（あくまで控え）。"""
     try:
-        with open(bin_path, 'wb') as f:
-            f.write(content)
-        with open(meta_path, 'w', encoding='utf-8') as f:
-            json.dump({'mimetype': mimetype, 'filename': filename}, f)
-    except Exception as e:
+        for name in os.listdir(_CACHE_DIR):          # 1日たった控えは片づける
+            p = os.path.join(_CACHE_DIR, name)
+            if time.time() - os.path.getmtime(p) > 86400:
+                os.remove(p)
+        for path, data in zip(_cache_paths(drive_id), (result['content'], json.dumps(
+                {k: result[k] for k in ('mimetype', 'filename', 'modified')} | {'size': len(result['content'])}).encode())):
+            tmp = f'{path}.{os.getpid()}.{secrets.token_hex(4)}'
+            with open(tmp, 'wb') as f:
+                f.write(data)
+            os.replace(tmp, path)
+    except OSError as e:
         logging.warning("urls cache write error: %s", e)
 
 
@@ -852,86 +964,224 @@ def _safe_content_disposition(filename):
     return f'inline; filename="{ascii_fallback}"; filename*=UTF-8\'\'{utf8_encoded}'
 
 
+# 開いてもスクリプトが動かない種類．これ以外は，囲い（sandbox）の中で開く
+_PLAIN = re.compile(r'(application/pdf|image/(png|jpeg|gif|webp|bmp)|audio/.*|video/.*|text/plain|text/csv)$')
+_BOX = 'sandbox allow-popups allow-popups-to-escape-sandbox'
+# HTML は図などをスクリプトで描くものがあるので動かす．allow-same-origin は付けない：
+# このサイトの外の人として動くので，ログインやほかのページの中身には手が届かない（v1.9）
+_BOX_HTML = _BOX + ' allow-scripts allow-modals allow-downloads'
+
+
 @urls_bp.route('/raw/<int:item_id>')
 @login_required
 def raw(item_id):
     """
     アイテムの実コンテンツをDriveから取得して配信する。
     閲覧制御はFUJIN-Pログインで行い、Drive側の共有権限は問わない。
-    /tmpに1時間キャッシュ。
+    view=1 なら，ブラウザが見せられない種類（Word・Excel・Markdown など）を読めるページにして返す．dl=1 なら手元に落とす．
     """
+    item = get_url_by_id(item_id)
+    if not item or not item.get('drive_path'):
+        return "ファイルが見つかりません", 404
+    drive_id = drive_sync.drive_id_of(item['drive_path'])
+    if not drive_id:
+        return "Drive URLの解析に失敗しました", 500
+
+    cached = _read_cache(drive_id)
+    result = fetch_drive_file(Config, drive_id, known=cached and cached['modified'])
+    if not result.get('ok'):
+        logging.error("raw fetch failed: %s", result.get('error'))
+        return Response(f"表示できませんでした: {result.get('error', '')}", 502, mimetype='text/plain')
+    if result.get('same'):
+        result = cached
+    else:
+        _write_cache(drive_id, result)
+
+    data, name = result['content'], result['filename']
+    kind, mime = preview.kind(result['mimetype'], name, data)
+    headers = {'Content-Disposition': _safe_content_disposition(name), 'X-Content-Type-Options': 'nosniff'}
+    if request.args.get('dl'):
+        headers['Content-Disposition'] = headers['Content-Disposition'].replace('inline', 'attachment', 1)
+    elif kind == 'page' and request.args.get('view'):
+        return Response(preview.page(mime, name, data), content_type='text/html; charset=utf-8',
+                        headers={'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy':
+                                 _BOX + "; default-src 'none'; style-src 'unsafe-inline'"})
+    if mime in ('text/markdown', 'text/x-markdown'):
+        mime = 'text/plain'
+    if not _PLAIN.match(mime):
+        headers['Content-Security-Policy'] = _BOX_HTML if kind == 'html' else _BOX
+    enc = preview.charset(data) if kind == 'html' else 'utf-8' if mime in ('text/plain', 'text/csv') else ''
+    resp = Response(data, content_type=f'{mime}; charset={enc}' if enc else mime, headers=headers)
+    if kind == 'av':                              # 動画の途中への移動に応える
+        resp.make_conditional(request.environ, accept_ranges=True, complete_length=len(data))
+    return resp
+
+
+# ─────────────────────────────────────────
+# Drive との同期（v1.4，v1.5 で大量のファイルに対応）
+# Drive の「urls」フォルダに人が置いたものを見て回り，画面で認めたものだけを索引に加える．
+# ぱおの一括更新から頼まれたとき（refresh_index．v1.7）は，外したものと削除したものを除いて，新しいものを全部加える．
+# Drive から消えたものは印を付けて知らせるだけで，索引からは消さない．Drive には何も書かない．
+# ─────────────────────────────────────────
+
+_FROM_DRIVE = {'gone': 'Drive に見当たりません', 'trashed': 'Drive のゴミ箱にあります', 'unknown': '確かめられませんでした'}
+
+
+def _skip(cur, ids):
+    if ids:
+        cur.executemany("INSERT IGNORE INTO urls_skips (drive_id, skipped_at) VALUES (%s, %s)", [(i, get_jst_now()) for i in ids])
+
+
+def _skips():
+    return {r['drive_id'] for r in _query("SELECT drive_id FROM urls_skips")}
+
+
+def _compare():
+    """Drive と索引を突き合わせ，印（drive_missing_at）と置き場所（drive_folder）を今の姿に合わせる"""
+    root, files, other = drive_sync.scan(Config)
+    by_id = {f['id']: f for f in files}
+    conn = mysql.connector.connect(**DatabaseConfig.default())
     try:
-        # キャッシュ確認
-        cached = _read_cache(item_id)
-        if cached:
-            return Response(
-                cached['content'],
-                mimetype=cached['mimetype'],
-                headers={
-                    'Content-Disposition': _safe_content_disposition(cached['filename']),
-                    'X-Urls-Cache': 'hit',
-                },
-            )
-
-        # DBからdrive_pathを取得
-        conn = mysql.connector.connect(**DatabaseConfig.default())
-        cursor = conn.cursor(dictionary=True)
-        cursor.execute("SELECT drive_path FROM urls_index WHERE id = %s", (item_id,))
-        row = cursor.fetchone()
-        if not row or not row.get('drive_path'):
-            return "ファイルが見つかりません", 404
-
-        # Drive IDを抽出
-        drive_id = _extract_drive_id(row['drive_path'])
-        if not drive_id:
-            return "Drive URLの解析に失敗しました", 500
-
-        # Driveから取得
-        result = fetch_drive_file(Config, drive_id)
-        if not result.get('ok'):
-            logging.error("raw fetch failed: %s", result.get('error'))
-            return f"Driveからの取得に失敗しました: {result.get('error', '')}", 502
-
-        # キャッシュ書き込み
-        _write_cache(item_id, result['content'], result['mimetype'], result['filename'])
-
-        return Response(
-            result['content'],
-            mimetype=result['mimetype'],
-            headers={
-                'Content-Disposition': _safe_content_disposition(result['filename']),
-                'X-Urls-Cache': 'miss',
-            },
-        )
-
-    except Exception as e:
-        logging.error("raw error: %s", e)
-        return "エラーが発生しました", 500
+        cur = conn.cursor(dictionary=True)
+        cur.execute("SELECT id, title, drive_path, drive_folder, drive_missing_at, drive_modified_at, drive_name FROM urls_index WHERE drive_path > '' ORDER BY id")
+        rows = cur.fetchall()
+        for r in rows:
+            r['drive_id'] = drive_sync.drive_id_of(r['drive_path'])
+        state = drive_sync.check(Config, [r['drive_id'] for r in rows if r['drive_id'] and r['drive_id'] not in by_id])
+        now, warn, moved, linked, outside, updated = get_jst_now(), [], 0, 0, 0, 0
+        for r in rows:
+            f = by_id.get(r['drive_id'])
+            st = 'ok' if f else state.get(r['drive_id'], 'unknown')
+            if st != 'ok':
+                warn.append({'id': r['id'], 'title': r['title'] or '（タイトルなし）', 'why': _FROM_DRIVE[st]})
+            if st in ('gone', 'trashed'):
+                if not r['drive_missing_at']:
+                    cur.execute("UPDATE urls_index SET drive_missing_at=%s WHERE id=%s", (now, r['id']))
+            elif st == 'ok' and r['drive_missing_at']:
+                cur.execute("UPDATE urls_index SET drive_missing_at=NULL WHERE id=%s", (r['id'],))
+            if f:
+                linked += 1
+                if f['modified'] and r['drive_modified_at'] != f['modified']:
+                    updated += r['drive_modified_at'] is not None
+                    cur.execute("UPDATE urls_index SET drive_modified_at=%s WHERE id=%s", (f['modified'], r['id']))
+                if r['drive_name'] != f['name'][:500]:
+                    cur.execute("UPDATE urls_index SET drive_name=%s WHERE id=%s", (f['name'][:500], r['id']))
+                if (r['drive_folder'] or '') != f['folder']:
+                    moved += r['drive_folder'] is not None
+                    cur.execute("UPDATE urls_index SET drive_folder=%s WHERE id=%s", (f['folder'], r['id']))
+            elif st == 'ok':
+                outside += 1
+                cur.execute("UPDATE urls_index SET drive_folder=NULL WHERE id=%s", (r['id'],))
+        conn.commit()
     finally:
-        if 'conn' in locals() and conn.is_connected():
-            cursor.close()
-            conn.close()
+        conn.close()
+    known = {r['drive_id'] for r in rows}
+    return {'new': [f for f in files if f['id'] not in known], 'warn': warn, 'moved': moved, 'linked': linked,
+            'outside': outside, 'updated': updated, 'files': len(files), 'root': root, **other}
 
 
-def _extract_drive_id(drive_url):
-    """Google Drive webViewLink からファイルIDを抽出する。
+@urls_bp.route('/sync')
+@login_required
+def sync():
+    return render_template('urls/sync.html', drive_connected=bool(conf(Config, 'DRIVE_REFRESH_TOKEN')))
 
-    対応URL例:
-      https://drive.google.com/file/d/<ID>/view?usp=drivesdk
-      https://drive.google.com/open?id=<ID>
-      https://drive.google.com/uc?id=<ID>&export=...
-    """
-    if not drive_url:
-        return None
-    # /file/d/<ID>/  パターン
-    m = re.search(r'/file/d/([a-zA-Z0-9_-]+)', drive_url)
-    if m:
-        return m.group(1)
-    # ?id=<ID>  または  &id=<ID>  パターン
-    m = re.search(r'[?&]id=([a-zA-Z0-9_-]+)', drive_url)
-    if m:
-        return m.group(1)
-    return None
+
+def _scan_path(token):
+    return os.path.join(_CACHE_DIR, f'scan_{token}.json')
+
+
+@urls_bp.route('/sync/scan', methods=['POST'])
+@login_required
+def sync_scan():
+    try:
+        r = _compare()
+        for f in r['new']:
+            for k in ('created', 'modified'):
+                f[k] = f[k].strftime('%Y-%m-%d %H:%M:%S') if f[k] else ''
+        token = secrets.token_hex(16)
+        with open(_scan_path(token), 'w', encoding='utf-8') as fp:      # 登録のときに，もう一度 Drive を見なくて済むように
+            json.dump(r['new'], fp)
+    except Exception as e:
+        logging.exception('urls sync scan')
+        return jsonify({'ok': False, 'error': str(e)})
+    skips = _skips()
+    r['new'] = [[f['id'], f['name'], f['folder'], f['modified'][:16], f['link'], int(f['id'] in skips)] for f in r['new']]
+    return jsonify({'ok': True, 'token': token, **r})
+
+
+@urls_bp.route('/sync/apply', methods=['POST'])
+@login_required
+def sync_apply():
+    """画面で認めたファイルを索引に加える．画面からは ID だけを受け取り，中身は見たときの控えから取る"""
+    d = request.get_json(silent=True) or {}
+    ids, token = d.get('ids'), str(d.get('token') or '')
+    if not isinstance(ids, list) or not ids:
+        return jsonify({'ok': False, 'error': '登録するものが選ばれていません'})
+    try:
+        if not re.fullmatch(r'[0-9a-f]{32}', token):
+            raise FileNotFoundError
+        with open(_scan_path(token), encoding='utf-8') as fp:
+            found = json.load(fp)
+    except (OSError, ValueError):
+        return jsonify({'ok': False, 'error': '見てから時間がたっています．もう一度「Drive を見る」を押してください'})
+    want = {str(i) for i in ids}
+    try:
+        made = register(found, want, session.get('user_id'), skip_rest=True)
+        return jsonify({'ok': True, 'made': made, 'base': f'{_site()}/urls/d/', 'skipped': len(want) - len(made)})
+    except Exception as e:
+        logging.exception('urls sync apply')
+        return jsonify({'ok': False, 'error': str(e)})
+
+
+def register(found, want, uid, skip_rest=False):
+    """見つかったファイル（found）のうち want の ID のものを索引に加える．戻り値は [番号, 題名, フォルダ, Drive の ID] の並び．
+    skip_rest なら，選ばれなかったものを「自動では登録しない」ものとして覚える"""
+    conn = mysql.connector.connect(**DatabaseConfig.default())
+    try:
+        cur = conn.cursor()
+        cur.execute("SELECT GET_LOCK('urls_sync', 60)")          # 二重に押されても，同じものを2行にしない
+        if cur.fetchone()[0] != 1:
+            raise RuntimeError('別の同期が動いています．少し待ってからお試しください')
+        try:
+            cur.execute("SELECT drive_path FROM urls_index WHERE drive_path > ''")
+            known = {drive_sync.drive_id_of(r[0]) for r in cur.fetchall()}
+            cur.execute("SELECT COALESCE(MAX(id), 0) FROM urls_index")
+            last, now = cur.fetchone()[0], get_jst_now()
+            todo = [f for f in found if f['id'] in want and f['id'] not in known]
+            for i in range(0, len(todo), 500):
+                cur.executemany("""
+                    INSERT INTO urls_index (url, title, source_type, captured_at, drive_path, drive_folder,
+                                            drive_modified_at, drive_name, created_by, created_at, updated_at)
+                    VALUES (%s, %s, 'gdrive', %s, %s, %s, %s, %s, %s, %s, %s)
+                """, [(f['link'], (re.sub(r'\.[A-Za-z0-9]{1,5}$', '', f['name']) or f['name'])[:500], f['created'] or now,
+                       f['link'], f['folder'], f['modified'] or None, f['name'][:500], uid, now, now) for f in todo[i:i + 500]])
+            if want:
+                cur.executemany("DELETE FROM urls_skips WHERE drive_id = %s", [(i,) for i in want])
+            if skip_rest:
+                _skip(cur, [f['id'] for f in found if f['id'] not in want and f['id'] not in known])
+            mine = {f['id'] for f in todo}
+            cur.execute("SELECT id, title, drive_folder, drive_path FROM urls_index WHERE id > %s ORDER BY id", (last,))
+            made = [[r[0], r[1], r[2] or '', drive_sync.drive_id_of(r[3])] for r in cur.fetchall()]
+            conn.commit()
+            return [m for m in made if m[3] in mine]
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            cur.execute("SELECT RELEASE_LOCK('urls_sync')")
+            cur.fetchone()
+    finally:
+        conn.close()
+
+
+def refresh_index(uid):
+    """Drive の今の姿に索引を合わせ，新しいファイルを加える（v1.7．ぱおの一括更新から）．戻り値は _compare の結果＋made・held"""
+    r, skips = _compare(), _skips()
+    want = {f['id'] for f in r['new']} - skips
+    r['made'] = register(r['new'], want, uid) if want else []
+    r['held'] = len(r['new']) - len(want)
+    return r
+
 
 @urls_bp.route('/return_to_fujin')
 @login_required

@@ -10,16 +10,18 @@
         body {
             font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Hiragino Sans", sans-serif;
             background: linear-gradient(135deg, #0f4c75 0%, #1b6ca8 100%);
-            min-height: 100vh; padding: 15px;
+            height: 100vh; padding: 8px;
         }
-        .container { max-width: 1600px; margin: 0 auto; }
+        .container { max-width: 1600px; margin: 0 auto; height: 100%; display: flex; flex-direction: column; }
+        [hidden] { display: none !important; }
+        #tree { flex: 1; min-height: 160px; }
 
         .header {
-            background: white; padding: 14px 20px; border-radius: 10px;
-            margin-bottom: 12px; box-shadow: 0 2px 6px rgba(0,0,0,0.15);
+            background: white; padding: 6px 14px; border-radius: 8px; flex-wrap: wrap;
+            margin-bottom: 6px; box-shadow: 0 2px 6px rgba(0,0,0,0.15);
             display: flex; align-items: center; gap: 12px;
         }
-        .header h1 { font-size: 1.4rem; color: #0f4c75; flex: 1; }
+        .header h1 { font-size: 1.4rem; color: #0f4c75; flex: 1; white-space: nowrap; }
         .header h1 span.sub { font-size: 0.85rem; color: #888; font-weight: normal; margin-left: 8px; }
         .back-btn {
             padding: 7px 14px; background: #6366f1; color: white;
@@ -41,27 +43,32 @@
             border: none; border-radius: 6px; cursor: pointer; text-decoration: none;
             font-size: 0.85rem; font-weight: 600;
         }
+        .guide-btn {
+            padding: 6px 12px; background: #fff; color: #0f4c75; border: 1.5px solid #1b6ca8;
+            border-radius: 6px; text-decoration: none; font-size: 0.82rem; font-weight: 600;
+        }
+        .guide-btn:hover { background: #e8f1fb; }
         .drive-connected {
             padding: 6px 12px; background: #d1fae5; color: #065f46;
             border-radius: 6px; font-size: 0.82rem; font-weight: 600;
         }
 
         .search-bar {
-            background: white; padding: 12px 16px; border-radius: 10px;
-            margin-bottom: 12px; box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+            background: white; padding: 6px 14px; border-radius: 8px; flex-wrap: wrap;
+            margin-bottom: 6px; box-shadow: 0 2px 4px rgba(0,0,0,0.1);
             display: flex; gap: 8px; align-items: center;
         }
         .search-bar input {
-            flex: 1; padding: 9px 14px; border: 1.5px solid #d1d5db;
+            flex: 1; min-width: 180px; padding: 5px 12px; border: 1.5px solid #d1d5db;
             border-radius: 6px; font-size: 0.95rem; outline: none;
         }
         .search-bar input:focus { border-color: #1b6ca8; }
         .search-bar button {
-            padding: 9px 20px; background: #1b6ca8; color: white;
+            padding: 6px 16px; background: #1b6ca8; color: white;
             border: none; border-radius: 6px; cursor: pointer; font-weight: 600;
         }
-        .clear-btn {
-            padding: 9px 14px; background: #9ca3af; color: white;
+        .search-bar .clear-btn {
+            padding: 6px 12px; background: #9ca3af; color: white;
             border: none; border-radius: 6px; cursor: pointer; text-decoration: none;
         }
         .btn-return {
@@ -72,107 +79,6 @@
         }
         .btn-return:hover { background: #dc2626; color: white; }
         .search-info { font-size: 0.85rem; color: #6b7280; white-space: nowrap; }
-
-        .table-wrap {
-            background: white; border-radius: 10px;
-            box-shadow: 0 2px 6px rgba(0,0,0,0.1); overflow: hidden;
-        }
-        table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
-        thead tr { background: #0f4c75; color: white; }
-        thead th { padding: 11px 10px; text-align: left; font-weight: 600; white-space: nowrap; }
-        tbody tr { border-bottom: 1px solid #f0f0f0; transition: background 0.15s; }
-        tbody tr:hover { background: #f0f7ff; }
-        tbody td { padding: 9px 10px; vertical-align: top; }
-
-        .url-cell { min-width: 160px; max-width: 190px; }
-        .url-cell a {
-            color: #1b6ca8; text-decoration: none;
-            word-break: break-all; font-size: 0.82rem; display: block;
-        }
-        .url-cell a:hover { text-decoration: underline; }
-        .url-cell a.url2 { color: #0369a1; margin-top: 3px; }
-        .url-cell a.url3 { color: #0e7490; margin-top: 3px; }
-        .url-label {
-            display: inline-block; font-size: 0.7rem; font-weight: 700;
-            padding: 1px 5px; border-radius: 3px; margin-right: 3px; vertical-align: middle;
-        }
-        .url-label.l1 { background: #dbeafe; color: #1d4ed8; }
-        .url-label.l2 { background: #e0f2fe; color: #0369a1; }
-        .url-label.l3 { background: #cffafe; color: #0e7490; }
-
-        .title-cell { max-width: 190px; font-weight: 500; color: #1f2937; }
-
-        .badge {
-            display: inline-block; padding: 2px 8px; border-radius: 10px;
-            font-size: 0.78rem; font-weight: 600; white-space: nowrap;
-        }
-        .badge-slack     { background: #4a154b; color: white; }
-        .badge-evernote  { background: #00a82d; color: white; }
-        .badge-email     { background: #ea4335; color: white; }
-        .badge-web       { background: #1b6ca8; color: white; }
-        .badge-minutes   { background: #f59e0b; color: #1f2937; }
-        .badge-gdrive    { background: #34a853; color: white; }
-        .badge-other     { background: #9ca3af; color: white; }
-
-        .tags-cell { color: #6b7280; font-size: 0.82rem; }
-        .tag {
-            display: inline-block; background: #e0f2fe; color: #0369a1;
-            padding: 1px 7px; border-radius: 8px; margin: 1px 2px 1px 0; font-size: 0.78rem;
-        }
-        .date-cell { color: #6b7280; font-size: 0.82rem; white-space: nowrap; }
-        .memo-cell {
-            max-width: 150px; color: #6b7280; font-size: 0.82rem;
-            overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-        }
-
-        /* Drive保存済み */
-        .drive-saved {
-            display: inline-block; font-size: 0.72rem;
-            background: #d1fae5; color: #065f46;
-            padding: 2px 6px; border-radius: 4px; margin-top: 3px;
-        }
-        .drive-saved a { color: #065f46; text-decoration: none; }
-        .drive-saved a:hover { text-decoration: underline; }
-
-        .action-cell { white-space: nowrap; }
-        .edit-btn {
-            padding: 4px 7px; background: #6366f1; color: white;
-            border: none; border-radius: 4px; cursor: pointer;
-            font-size: 0.76rem; text-decoration: none; margin-right: 2px;
-        }
-        .del-btn {
-            padding: 4px 7px; background: #ef4444; color: white;
-            border: none; border-radius: 4px; cursor: pointer; font-size: 0.76rem;
-        }
-        .slack-btn {
-            padding: 4px 7px; background: #4a154b; color: white;
-            border: none; border-radius: 4px; cursor: pointer;
-            font-size: 0.76rem; margin-right: 2px;
-        }
-        .drive-btn {
-            padding: 4px 7px; background: #34a853; color: white;
-            border: none; border-radius: 4px; cursor: pointer;
-            font-size: 0.76rem; margin-right: 2px;
-        }
-        .drive-btn:disabled { background: #9ca3af; cursor: not-allowed; }
-        .drive-btn.saving { background: #9ca3af; }
-
-        .link-btn {
-            padding: 4px 7px; background: #0ea5e9; color: white;
-            border: none; border-radius: 4px; cursor: pointer;
-            font-size: 0.76rem; margin-right: 2px;
-        }
-        .link-btn:hover { background: #0284c7; }
-        .link-btn.copied { background: #10b981; }
-
-        /* URL列内のボタン行（Drive保存済みのときのみ表示） */
-        .url-actions { margin-top: 6px; display: flex; gap: 4px; flex-wrap: wrap; }
-        .preview-btn {
-            padding: 4px 7px; background: #8b5cf6; color: white;
-            border: none; border-radius: 4px; cursor: pointer;
-            font-size: 0.76rem;
-        }
-        .preview-btn:hover { background: #7c3aed; }
 
         .empty-state { text-align: center; padding: 60px 20px; color: #9ca3af; }
         .empty-state .icon { font-size: 3rem; margin-bottom: 12px; }
@@ -358,9 +264,12 @@
         <h1>🏔️ ウラルス <span class="sub">URL索引アーカイブ</span></h1>
         {% if drive_connected %}
             <span class="drive-connected">✅ Drive連携済み</span>
+            <a href="{{ url_for('urls.drive_guide') }}" class="guide-btn">❓ Drive（再）連携のしかた</a>
             <button class="upload-btn" onclick="openUploadModal()">📤 アップロード</button>
+            <a href="{{ url_for('urls.sync') }}" class="add-btn" style="background:#0ea5e9;">🔄 Driveと同期</a>
         {% else %}
             <a href="{{ url_for('urls.drive_auth') }}" class="drive-auth-btn">🔗 Drive連携</a>
+            <a href="{{ url_for('urls.drive_guide') }}" class="guide-btn">❓ Drive（再）連携のしかた</a>
         {% endif %}
         <a href="{{ url_for('urls.add') }}" class="add-btn">＋ 追加</a>
         <a href="{{ url_for('urls.return_to_fujin') }}" class="btn-return">🏠 FUJIN-Pダッシュボードに戻る</a>
@@ -380,93 +289,26 @@
     {% endwith %}
 
     <div class="search-bar">
-        <input type="text" id="search-input" placeholder="URL・タイトル・タグ・メモで検索..."
-               value="{{ search }}" onkeydown="if(event.key==='Enter') doSearch()">
+        <input type="text" id="search-input" placeholder="タイトル・フォルダ・URL・タグ・メモで検索..." value="{{ search }}"
+               onkeydown="if(event.key==='Enter') doSearch()">
         <button onclick="doSearch()">🔍 検索</button>
-        {% if search %}
-        <a href="{{ url_for('urls.index') }}" class="clear-btn">✕ クリア</a>
-        {% endif %}
-        <span class="search-info">{{ items|length }} 件表示</span>
+        <button class="clear-btn" id="clear-btn" onclick="$('#search-input').val(''); doSearch()" hidden>✕ クリア</button>
+        <button class="clear-btn" id="fold-btn" onclick="foldAll()">▶ すべて閉じる</button>
+        <button class="clear-btn" id="miss-btn" onclick="showList({ missing: 1 })" style="background:#d97706;" hidden></button>
+        <span class="search-info" id="count"></span>
     </div>
 
-    <div class="table-wrap">
-        {% if items %}
-        <table>
-            <thead>
-                <tr>
-                    <th style="width:290px">URL</th>
-                    <th style="width:250px">タイトル</th>
-                    <th style="width:80px">種別</th>
-                    <th style="width:110px">取得日時</th>
-                    <th style="width:135px">操作</th>
-                </tr>
-            </thead>
-            <tbody>
-            {% for item in items %}
-            <tr id="row-{{ item.id }}" data-url="{{ item.url }}">
-                <td class="url-cell">
-                    <span class="url-label l1">1</span>
-                    <a href="{{ item.url }}" target="_blank" rel="noopener noreferrer"
-                       title="{{ item.url }}">{{ item.url[:46] }}{% if item.url|length > 46 %}…{% endif %}</a>
-                    {% if item.url2 %}
-                    <span class="url-label l2">2</span>
-                    <a href="{{ item.url2 }}" target="_blank" rel="noopener noreferrer"
-                       class="url2" title="{{ item.url2 }}">{{ item.url2[:46] }}{% if item.url2|length > 46 %}…{% endif %}</a>
-                    {% endif %}
-                    {% if item.url3 %}
-                    <span class="url-label l3">3</span>
-                    <a href="{{ item.url3 }}" target="_blank" rel="noopener noreferrer"
-                       class="url3" title="{{ item.url3 }}">{{ item.url3[:46] }}{% if item.url3|length > 46 %}…{% endif %}</a>
-                    {% endif %}
-                    {% if item.drive_path %}
-                    <div class="url-actions" id="url-actions-{{ item.id }}">
-                        <button class="preview-btn" id="preview-btn-{{ item.id }}"
-                                onclick="openPreview({{ item.id }})"
-                                title="Google Drive情報のプレビュー">👁 プレビュー</button>
-                        <button class="link-btn" id="link-btn-{{ item.id }}"
-                                onclick="copyShortUrl({{ item.id }})"
-                                title="ウラルス短縮URLをコピー">🔗 短縮URLコピー</button>
-                    </div>
-                    {% endif %}
-                </td>
-                <td class="title-cell">
-                    <a href="{{ url_for('urls.item', item_id=item.id) }}"
-                       style="color:#0f4c75; text-decoration:none; font-weight:500;"
-                       title="詳細ページを開く">{{ item.title or '（タイトルなし）' }}</a>
-                </td>
-                <td>
-                    <span class="badge badge-{{ item.source_type or 'other' }}">
-                        {{ item.source_type or 'other' }}
-                    </span>
-                </td>
-                <td class="date-cell">{{ item.captured_at or item.created_at or '—' }}</td>
-                <td class="action-cell">
-                    {% if item.source_type == 'slack' %}
-                    <button class="slack-btn"
-                            onclick="openSlack('{{ item.url }}', '{{ item.title or 'Slack' }}')">💬</button>
-                    {% endif %}
-                    {% if drive_connected %}
-                    <button class="drive-btn" id="drive-btn-{{ item.id }}"
-                            onclick="saveToDrive({{ item.id }})">📁</button>
-                    {% endif %}
-                    <a href="{{ url_for('urls.edit', item_id=item.id) }}" class="edit-btn"
-                       title="コミュニティ・タグ・メモの閲覧・編集">備考</a>
-                    <button class="del-btn" onclick="deleteItem({{ item.id }})">削除</button>
-                </td>
-            </tr>
-            {% endfor %}
-            </tbody>
-        </table>
-        {% else %}
-        <div class="empty-state">
-            <div class="icon">🏔️</div>
-            <p>{% if search %}「{{ search }}」に一致するURLが見つかりません{% else %}まだURLが登録されていません{% endif %}</p>
+    <div class="tree" id="tree">
+        <div class="t-row t-head">
+            <button type="button" data-sort="name">名前</button><button type="button" class="t-c" data-sort="type">形式</button>
+            <button type="button" class="t-c" data-sort="date">日時</button><span>操作</span>
         </div>
-        {% endif %}
+        <div id="tree-body"></div>
     </div>
 
 </div>
 
+{% include 'urls/_tree.html' %}
 <!-- Slackモーダル -->
 <div class="modal-overlay" id="slack-modal">
     <div class="modal">
@@ -568,22 +410,96 @@
 // （診断が必要になったら true に戻す）
 const URLS_DEBUG_UI = false;
 
+// ─── エクスプローラー風の一覧 ───
+const API = { tree: '{{ url_for("urls.api_tree") }}', files: '{{ url_for("urls.api_files") }}' };
+const CAN_SAVE = {{ drive_connected|tojson }};
+const memo = { get(k, d) { try { return JSON.parse(localStorage.getItem('urls_' + k)) ?? d; } catch (e) { return d; } },
+               set(k, v) { try { localStorage.setItem('urls_' + k, JSON.stringify(v)); } catch (e) {} } };
+let opened = new Set(memo.get('open', [])), sort = memo.get('sort', { by: 'name', dir: 'asc' });
+const WEB = '\u0001web';                       // URL だけのもののまとまり
+async function getJson(url) {
+    try { const r = await fetch(url, { headers: { Accept: 'application/json' } });
+          if (r.redirected) return { ok: false, error: 'ログインが切れています．開き直してください' };
+          return await r.json(); }
+    catch (e) { return { ok: false, error: '読み込めませんでした' }; }
+}
+const natural = new Intl.Collator('ja', { numeric: true });
+async function files(params, offset) {
+    const r = await getJson(API.files + '?' + new URLSearchParams({ ...params, offset, sort: sort.by, dir: sort.dir }));
+    if (r.ok && sort.by === 'name' && !offset && r.rows.length === r.total)      // 全部そろっていれば，数字の大きさも見て並べる（資料2 → 資料10）
+        r.rows.sort((a, b) => natural.compare(a.title, b.title) * (sort.dir === 'desc' ? -1 : 1));
+    return r.ok ? r : { rows: [], total: 0, error: r.error };
+}
+const ICON = { slack: '💬', evernote: '🐘', email: '✉️', web: '🌐', minutes: '📋', other: '📎' };
+function icon(f) {
+    if (/document\/d\//.test(f.url)) return '📘'; if (/spreadsheets\/d\//.test(f.url)) return '📗'; if (/presentation\/d\//.test(f.url)) return '📙';
+    return ICON[f.type] || '📄';
+}
+function fileRow(f, withPath) {
+    const op = (t, title, fn, id) => { const b = mk('button', { type: 'button', textContent: t, title, onclick: fn }); b.setAttribute('aria-label', title); if (id) b.id = id; return b; };
+    const link = (t, title, href) => { const a = mk('a', { textContent: t, title, href }); a.setAttribute('aria-label', title); return a; };
+    const row = mk('div', { className: 't-row', id: 'row-' + f.id },
+        mk('div', { className: 't-name' }, mk('span', { className: 't-tw' }), mk('span', { className: 't-ic', textContent: icon(f) }),
+            mk('a', { textContent: f.title, title: f.title + '\n' + f.url, target: '_blank', rel: 'noopener noreferrer',
+                      href: f.drive ? '/urls/d/' + f.id : /^https?:/i.test(f.url) ? f.url : '/urls/item/' + f.id }),
+            f.missing ? mk('span', { textContent: '⚠️', title: 'Driveに見当たりません' }) : null,
+            withPath && f.folder ? mk('span', { className: 't-path', textContent: f.folder, title: f.folder }) : null),
+        mk('span', { className: 't-c t-dim', textContent: f.ext || f.type }), mk('span', { className: 't-c t-dim', textContent: f.date }),
+        mk('div', { className: 't-ops' },
+            f.drive ? op('🔗', '短縮URLをコピー', () => copyShortUrl(f.id), 'link-btn-' + f.id) : null,
+            f.type === 'slack' ? op('💬', 'Slackのメッセージを読む', () => openSlack(f.url, f.title)) : null,
+            CAN_SAVE && !f.drive ? op('📁', 'Driveに保存', () => saveToDrive(f.id), 'drive-btn-' + f.id) : null,
+            link('ℹ️', '詳細', '/urls/item/' + f.id), link(f.note ? '📝' : '✎', f.note ? '備考（記入あり）' : '備考', '/urls/edit/' + f.id),
+            op('🗑', '索引から削除（Driveのファイルは残ります）', () => deleteItem(f.id))));
+    row.dataset.url = f.url; return row;
+}
+const tree = new Tree(document.getElementById('tree-body'), {
+    files: (n, o) => files(n.path === WEB ? { web: 1 } : { folder: n.path }, o), row: f => fileRow(f),
+    isOpen: n => opened.has(n.path),
+    toggled: n => { n.open ? opened.add(n.path) : opened.delete(n.path); memo.set('open', [...opened].slice(-2000)); },
+});
+let mode = null;
+async function showTree() {
+    mode = null; $('#clear-btn').prop('hidden', true); $('#fold-btn').prop('hidden', false);
+    const r = await getJson(API.tree);
+    if (!r.ok) { showFlash(r.error, true); return; }
+    const root = tree.build(r.folders);
+    if (r.web) root.kids.push({ path: WEB, name: 'URLだけのもの（Driveに写しなし）', icon: '🌐', depth: 0, kids: [], own: r.web, total: r.web });
+    $('#count').text(r.total.toLocaleString() + ' 件');
+    $('#miss-btn').prop('hidden', !r.missing).text('⚠️ Driveに無いもの ' + r.missing.toLocaleString());
+    if (!r.total) { $('#tree-body').html('<p style="padding:30px; text-align:center; color:#9ca3af;">まだ何もありません．「📤 アップロード」か「🔄 Driveと同期」から始めてください</p>'); return; }
+    await tree.draw(); $('#tree').scrollTop(memo.get('top', 0));
+}
+async function showList(params) {                // 検索と「Driveに無いもの」は，フォルダ名を添えた平らな一覧
+    mode = params; $('#clear-btn').prop('hidden', false); $('#fold-btn').prop('hidden', true);
+    const t = new Tree(document.getElementById('tree-body'), { files: async (n, o) => { const r = await files(params, o); $('#count').text(r.total.toLocaleString() + ' 件見つかりました'); return r; }, row: f => fileRow(f, true) });
+    t.build({ '': 1 }); $('#tree').scrollTop(0); await t.draw();
+}
 function doSearch() {
     const q = $('#search-input').val().trim();
-    location.href = q
-        ? '{{ url_for("urls.index") }}?q=' + encodeURIComponent(q)
-        : '{{ url_for("urls.index") }}';
+    history.replaceState(null, '', q ? '?q=' + encodeURIComponent(q) : location.pathname);
+    return q ? showList({ q }) : showTree();
 }
+const redraw = () => mode ? showList(mode) : showTree();
+function foldAll() { opened.clear(); memo.set('open', []); for (const n of tree.nodes.values()) if (n.open && n.set) n.set(false); for (const n of tree.root.kids) if (n.open) n.set(false); $('#tree').scrollTop(0); }
+function sortMarks() { $('.t-head button').each(function() { const n = { name: '名前', type: '形式', date: '日時' }[this.dataset.sort]; this.textContent = n + (sort.by === this.dataset.sort ? (sort.dir === 'asc' ? ' ▲' : ' ▼') : ''); }); }
+$('.t-head button').on('click', function() {
+    sort = { by: this.dataset.sort, dir: sort.by === this.dataset.sort ? (sort.dir === 'asc' ? 'desc' : 'asc') : (this.dataset.sort === 'date' ? 'desc' : 'asc') };
+    memo.set('sort', sort); sortMarks(); redraw();
+});
+let topTimer; document.getElementById('tree').addEventListener('scroll', () => { if (!mode) { clearTimeout(topTimer); topTimer = setTimeout(() => memo.set('top', document.getElementById('tree').scrollTop), 200); } }, { passive: true });
+$(() => { sortMarks(); doSearch(); });
 
 function showFlash(msg, isError) {
     const $f = $('#flash-msg');
     $f.text(msg).removeClass('success error')
       .addClass(isError ? 'error' : 'success').show();
-    setTimeout(() => $f.fadeOut(), 5000);
+    clearTimeout(showFlash.t);
+    showFlash.t = setTimeout(() => $f.fadeOut(), isError ? 20000 : 5000);
 }
 
 function deleteItem(id) {
-    if (!confirm('このURLを削除しますか？')) return;
+    if (!confirm('索引から削除しますか？（Driveのファイルは残ります）')) return;
     $.ajax({
         url: '/urls/delete/' + id, method: 'POST',
         contentType: 'application/json',
@@ -606,10 +522,10 @@ function copyShortUrl(id) {
     const shortUrl = location.origin + '/urls/d/' + id;
     navigator.clipboard.writeText(shortUrl).then(function() {
         const $btn = $('#link-btn-' + id);
-        $btn.text('✅ コピー済み').addClass('copied');
+        $btn.text('✅');
         showFlash('🔗 リンクをコピーしました: ' + shortUrl, false);
         setTimeout(function() {
-            $btn.text('🔗 短縮URLコピー').removeClass('copied');
+            $btn.text('🔗');
         }, 2000);
     }).catch(function(err) {
         showFlash('コピーに失敗しました: ' + err.message, true);
@@ -913,28 +829,8 @@ async function executeDriveSaveViaBrowser(id, targetUrl) {
 
 // 保存成功時の共通処理
 function onDriveSaved(id, resp) {
-    const $btn = $('#drive-btn-' + id);
-    $btn.text('✅').css('background', '#065f46');
     showFlash('📁 Driveに保存しました: ' + resp.filename, false);
-    // URL列にプレビュー・短縮URLコピーのボタン行を追加（まだ無ければ）
-    const $urlCell = $('#row-' + id + ' .url-cell');
-    if ($urlCell.find('#url-actions-' + id).length === 0) {
-        $urlCell.append(
-            '<div class="url-actions" id="url-actions-' + id + '">' +
-            '<button class="preview-btn" id="preview-btn-' + id + '" ' +
-            'onclick="openPreview(' + id + ')" ' +
-            'title="Google Drive情報のプレビュー">👁 プレビュー</button>' +
-            '<button class="link-btn" id="link-btn-' + id + '" ' +
-            'onclick="copyShortUrl(' + id + ')" ' +
-            'title="ウラルス短縮URLをコピー">🔗 短縮URLコピー</button>' +
-            '</div>'
-        );
-    }
-}
-
-// Google Drive情報のプレビュー：短縮URLのビューページを新規タブで開く
-function openPreview(id) {
-    window.open('/urls/d/' + id, '_blank');
+    redraw();
 }
 
 // ─── 保存候補確認モーダル ───
@@ -1191,7 +1087,7 @@ function submitUpload() {
                 showFlash('📤 アップロード成功: ' + resp.filename, false);
                 closeUploadModal();
                 // 一覧をリロードして新しいアイテムを表示
-                setTimeout(function() { location.reload(); }, 800);
+                redraw();
             } else {
                 $('#upload-submit-btn').prop('disabled', false).text('📤 アップロード');
                 $('#upload-progress').hide();
@@ -1201,7 +1097,7 @@ function submitUpload() {
         error: function(xhr) {
             $('#upload-submit-btn').prop('disabled', false).text('📤 アップロード');
             $('#upload-progress').hide();
-            let msg = '通信エラー: ' + xhr.status;
+            let msg = (xhr.responseJSON && xhr.responseJSON.error) || '通信エラー: ' + xhr.status;
             if (xhr.status === 413) {
                 msg = 'ファイルサイズが大きすぎます（サーバ上限を超えています）';
             }

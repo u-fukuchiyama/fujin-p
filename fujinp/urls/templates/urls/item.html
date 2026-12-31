@@ -289,7 +289,7 @@
 <script>
 const SELF_URL        = '{{ self_url }}';
 const DRIVE_SHORT_URL = '{{ drive_short_url or "" }}';
-const SLACK_URL       = '{{ item.url }}';
+const SLACK_URL       = {{ item.url|tojson }};
 const SLACK_TYPE      = '{{ item.source_type }}';
 
 function copySelfUrl() {

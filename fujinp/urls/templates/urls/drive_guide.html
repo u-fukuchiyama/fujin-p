@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Drive（再）連携のしかた - ウラルス</title>
+    <style>
+        * { box-sizing: border-box; }
+        body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Hiragino Sans", "Noto Sans JP", sans-serif;
+               background: linear-gradient(135deg, #0f4c75 0%, #1b6ca8 100%) fixed; padding: 10px; color: #1f2937; line-height: 1.75; font-size: 15px; }
+        .container { max-width: 940px; margin: 0 auto; }
+        .box { background: #fff; padding: 16px 22px; border-radius: 10px; margin-bottom: 10px; box-shadow: 0 2px 6px rgba(0,0,0,.15); }
+        .head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+        h1 { font-size: 1.25rem; color: #0f4c75; margin: 0; flex: 1; } h2 { font-size: 1.05rem; color: #0f4c75; margin: 0 0 8px; }
+        p { margin: 6px 0; }
+        .btn { display: inline-block; padding: 9px 18px; background: #1b6ca8; color: #fff; border-radius: 6px; font-weight: 700; text-decoration: none; }
+        .btn.sub { background: #6b7280; font-size: .9rem; padding: 7px 14px; } .btn.go { background: #ea4335; }
+        table { border-collapse: collapse; width: 100%; font-size: .92rem; margin: 8px 0; }
+        th, td { border: 1px solid #d1d5db; padding: 7px 10px; text-align: left; vertical-align: top; } th { background: #eef4fa; white-space: nowrap; }
+        .flash { font-weight: 600; } .flash.success { background: #d1fae5; color: #065f46; } .flash.error { background: #fee2e2; color: #991b1b; }
+        .state { border-radius: 8px; padding: 10px 14px; background: #f3f4f6; font-weight: 600; overflow-wrap: anywhere; }
+        .state.ok { background: #d1fae5; color: #065f46; } .state.bad { background: #fee2e2; color: #991b1b; }
+        .two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; } @media (max-width: 700px) { .two { grid-template-columns: 1fr; } }
+        .acc { border: 2px solid #9ca3af; border-radius: 10px; padding: 10px 14px; } .acc.key { border-color: #ea4335; background: #fff7f6; }
+        .acc b { display: block; } .acc .who { font-size: 1.02rem; font-weight: 700; overflow-wrap: anywhere; }
+        ol.steps { padding-left: 1.6em; margin: 8px 0; } ol.steps > li { margin-bottom: 9px; } ol.steps > li::marker { font-weight: 700; color: #ea4335; }
+        code, pre { font-family: ui-monospace, Consolas, monospace; background: #f3f4f6; border-radius: 4px; } code { padding: 1px 5px; overflow-wrap: anywhere; }
+        pre { padding: 10px 12px; overflow-x: auto; font-size: .85rem; line-height: 1.6; } .muted { color: #6b7280; font-size: .9rem; }
+        summary { cursor: pointer; font-weight: 700; color: #0f4c75; }
+    </style>
+</head>
+<body>
+<div class="container">
+    <div class="box head">
+        <h1>❓ Drive（再）連携のしかた</h1>
+        <a class="btn sub" href="{{ url_for('urls.index') }}">← ウラルスへ</a>
+    </div>
+    {% for category, message in get_flashed_messages(with_categories=true) %}
+    <div class="box flash {{ category }}">{{ message }}</div>
+    {% endfor %}
+
+    <div class="box">
+        <h2>いまの状態</h2>
+        <div class="state" id="state" role="status">{{ 'Drive につながるか確かめています…' if connected else 'まだ連携していません' }}</div>
+        <p class="muted">「有効」と出ていれば，連携をやり直す必要はありません．</p>
+    </div>
+
+    <div class="box">
+        <h2>まず知っておくこと：アカウントは2つ出てきます</h2>
+        <div class="two">
+            <div class="acc"><b>① このサイトに入るアカウント</b><div class="who">{{ me or '（いまログイン中の管理者）' }}</div>
+                <p>この画面を開けていれば，それで足りています．Drive の持ち主と違っていて構いません．</p></div>
+            <div class="acc key"><b>② Drive を見せるアカウント</b><div class="who" id="who">{{ last or '読ませたい Drive の持ち主' }}</div>
+                <p><strong>Google の画面で選ぶのは，こちらです．</strong>ここで選んだアカウントが見られるファイルを，このサイトが読めるようになります．</p></div>
+        </div>
+        <p>どのブラウザ（Chrome のどのウィンドウ）を使うかは，<strong>この画面を開けているもの</strong>で決めます．②のアカウントでログインしたウィンドウに移る必要はありません．②は，次の手順の途中で選びます．</p>
+    </div>
+
+    <div class="box">
+        <h2>手順</h2>
+        {% if not ready %}<div class="state bad">config.py に，連携のための設定がまだありません．先に，下の「はじめて設定するとき」を行ってください．</div>{% endif %}
+        <ol class="steps">
+            <li>下のボタンを押します．<br><a class="btn go" href="{{ url_for('urls.drive_auth') }}">🔗 Drive連携を始める</a></li>
+            <li>「アカウントの選択」が出たら，<strong>②のアカウント{% if last %}（前回は {{ last }}）{% endif %}</strong>を選びます．
+                <br>一覧に無ければ「別のアカウントを使用」を押し，②のアカウントでログインします．
+                <br>Chrome が「プロファイルに切り替えますか？」と尋ねたら，<strong>「キャンセル」</strong>を押して，このウィンドウで続けます．</li>
+            <li>許可の画面で，チェック欄があれば<strong>すべて入れて</strong>，「続行」か「許可」を押します．</li>
+            <li>この画面に戻り，「✅ 完了しました」の横に出る<strong>アカウントが②と同じ</strong>であることを確かめます．違っていたら，1からやり直します．</li>
+            <li>PythonAnywhere の Web のページで，このサイトを <strong>Reload</strong> します．新しい許可を，サイト全体に行き渡らせるためです．</li>
+            <li>この画面を開き直し，上の「いまの状態」が「有効」になっていれば終わりです．</li>
+        </ol>
+    </div>
+
+    <div class="box">
+        <h2>うまくいかないとき</h2>
+        <table>
+            <tr><th>画面の表示</th><th>理由と対処</th></tr>
+            <tr><td>組織内でのみ利用可能です<br><code>org_internal</code></td><td>組織の外のアカウント（個人の Gmail など）を選んでいます．戻って，②の組織のアカウントを選びます．</td></tr>
+            <tr><td>審査プロセスを完了していません<br><code>access_denied</code></td><td>Google 側のアプリが「外部」の「テスト中」で，選んだアカウントがテスターに入っていません．アカウントを確かめ，合っていれば下の「許可が切れるわけ」のとおり設定を変えます．</td></tr>
+            <tr><td><code>redirect_uri_mismatch</code></td><td>Google に登録した戻り先が違います．<code>{{ right_uri }}</code> を登録します．登録が効くまで5分ほどかかることがあります．</td></tr>
+            <tr><td><code>invalid_client</code></td><td>config.py の <code>DRIVE_CLIENT_ID</code> か <code>DRIVE_CLIENT_SECRET</code> の写し違いです．</td></tr>
+            <tr><td>トークンの保存に失敗しました</td><td>config.py に <code>DRIVE_REFRESH_TOKEN = None</code> の行がありません．字下げをそろえて足します．</td></tr>
+            <tr><td>完了したのに，ファイルを読めない</td><td>Reload をしていないか，違うアカウントを選んでいます．上の「いまの状態」のアカウントを確かめます．②のアカウントに見る権限の無いファイルは，連携しても読めません．</td></tr>
+        </table>
+    </div>
+
+    <div class="box">
+        <h2>許可が切れるわけ</h2>
+        <table>
+            <tr><th>Google 側のアプリの種類</th><th>許可の期限</th></tr>
+            <tr><td>内部（組織のアカウントだけが使う）</td><td>期限はありません．大学などの組織の Drive には，これが向いています．</td></tr>
+            <tr><td>外部・本番環境</td><td>期限はありません．個人の Drive には，これが向いています．「確認されていません」と出ることがありますが，自分で作ったアプリなら「詳細」から進めます．</td></tr>
+            <tr><td>外部・テスト中</td><td><strong>7日で切れます．</strong>Google Cloud の「Google Auth Platform」→「対象」で「アプリを公開」を押し，本番環境にしてから連携し直します．</td></tr>
+        </table>
+        <p>このほか，②のアカウントが止まったとき，Google アカウントの「リンク済みアプリ」で接続を消したとき，Google Cloud のプロジェクトを消したときにも切れます．担当者が交代するときは，新しい担当者のアカウントで連携し直します．</p>
+    </div>
+
+    <div class="box">
+        <details{{ ' open' if not ready }}><summary>はじめて設定するとき（Google Cloud と config.py）</summary>
+            <ol class="steps">
+                <li><strong>②のアカウント</strong>でログインしたウィンドウで <a href="https://console.cloud.google.com/projectcreate" target="_blank" rel="noopener noreferrer">Google Cloud のプロジェクト作成</a>を開き，Drive 専用のプロジェクトを作ります．無料トライアルの登録は要りません．</li>
+                <li>「Google Auth Platform」で「開始」を押し，「対象」を選びます．組織の Drive なら「内部」，個人の Drive なら「外部」です．外部のときは，続けて「アプリを公開」も押します．</li>
+                <li>「API とサービス」→「ライブラリ」で，<strong>Google Drive API</strong> を「有効にする」にします．</li>
+                <li>「クライアント」で「ウェブ アプリケーション」を作り，「承認済みのリダイレクト URI」に次を入れます．<pre>{{ right_uri }}</pre></li>
+                <li>出てきた ID とシークレットを，config.py の <code>class Config:</code> の中に入れます．シークレットは，メールやチャットに貼らないでください．
+<pre>    DRIVE_CLIENT_ID = '（クライアント ID）'
+    DRIVE_CLIENT_SECRET = '（クライアント シークレット）'
+    DRIVE_REDIRECT_URI = '{{ right_uri }}'
+    DRIVE_REFRESH_TOKEN = None</pre></li>
+                <li>Reload してから，上の「手順」に進みます．</li>
+            </ol>
+        </details>
+    </div>
+
+    <div class="box">
+        <details><summary>このサイトの設定（問い合わせのときに）</summary>
+            <table>
+                <tr><th>サイト</th><td>{{ site }}</td></tr>
+                <tr><th>Google Cloud のプロジェクト番号</th><td>{{ project or '（未設定）' }}</td></tr>
+                <tr><th>戻り先（config.py）</th><td>{{ redirect_uri or '（未設定）' }}{% if redirect_uri and redirect_uri != right_uri %}<br><strong style="color:#991b1b;">このサイトのアドレスと違います．{{ right_uri }} が正しい値です．</strong>{% endif %}</td></tr>
+                <tr><th>許可</th><td>{{ '入っています' if connected else '入っていません' }}</td></tr>
+            </table>
+            <p class="muted">許可は config.py の <code>DRIVE_REFRESH_TOKEN</code> に入ります．秘密の値は，この画面には出しません．</p>
+        </details>
+    </div>
+</div>
+{% if connected %}
+<script>
+fetch({{ url_for('urls.api_drive_status')|tojson }}, { headers: { Accept: 'application/json' } }).then(r => r.json()).then(r => {
+    const s = document.getElementById('state');
+    s.className = 'state ' + (r.ok ? 'ok' : 'bad');
+    s.textContent = r.ok ? '✅ 有効です．' + (r.account ? r.account + ' の Drive を読んでいます' : '')
+                         : '⚠️ つながりません．' + r.error + (r.account ? '（前回のアカウント：' + r.account + '）' : '');
+    if (r.account) document.getElementById('who').textContent = r.account;
+}).catch(() => { document.getElementById('state').textContent = '確かめられませんでした．画面を開き直してください'; });
+</script>
+{% endif %}
+</body>
+</html>

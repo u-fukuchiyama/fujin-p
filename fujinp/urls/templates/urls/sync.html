@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Driveと同期 - ウラルス</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        [hidden] { display: none !important; }
+        body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Hiragino Sans", sans-serif;
+               background: linear-gradient(135deg, #0f4c75 0%, #1b6ca8 100%); height: 100vh; padding: 8px; color: #1f2937; }
+        .container { max-width: 1400px; margin: 0 auto; height: 100%; display: flex; flex-direction: column; gap: 6px; }
+        #new-box { flex: 1; min-height: 220px; display: flex; flex-direction: column; } #new-tree { flex: 1; min-height: 0; border: 1px solid #e5e7eb; }
+        #new-tree .t-row { grid-template-columns: minmax(0, 1fr) 126px; } #new-tree input { margin: 0; }
+        .pane { max-height: 24vh; overflow-y: scroll; border: 1px solid #e5e7eb; } .pane .t-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); padding-left: 8px; }
+        .box { background: white; padding: 8px 14px; border-radius: 8px; box-shadow: 0 2px 6px rgba(0,0,0,0.15); }
+        .head { display: flex; align-items: center; gap: 12px; }
+        h1 { font-size: 1.1rem; color: #0f4c75; flex: 1; }
+        h2 { font-size: 0.92rem; color: #0f4c75; }
+        p { line-height: 1.5; font-size: 0.85rem; }
+        .muted { color: #6b7280; font-size: 0.85rem; }
+        .btn { padding: 8px 16px; background: #1b6ca8; color: white; border: none; border-radius: 6px; cursor: pointer;
+               font-size: 0.9rem; font-weight: 600; text-decoration: none; }
+        .btn.go { background: #10b981; } .btn.sub { background: #6b7280; } .btn.mini { padding: 3px 8px; font-size: 0.78rem; }
+        .btn:disabled { background: #9ca3af; cursor: default; }
+        .bar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 4px; }
+        .warn { border-left: 5px solid #f59e0b; }
+        #state.error { background: #fee2e2; color: #991b1b; }
+    </style>
+</head>
+<body>
+<div class="container">
+    <div class="box head">
+        <h1>🔄 Driveと同期</h1>
+        <a class="btn sub" href="{{ url_for('urls.index') }}">← 一覧へ</a>
+    </div>
+
+    <div class="box">
+        <p>Google Drive の「urls」フォルダとその中のフォルダを見て，まだ短縮URLの無いファイルを探します．登録するのは，下で選んだものだけです．外したものは覚えておき，ぱおの「一括更新」でも登録しません．</p>
+        <p class="muted">Drive のファイルには何も書き込みません．Drive から消えたものは知らせるだけで，ウラルスの索引は消しません．</p>
+        <div class="bar" style="margin:12px 0 0;">
+            {% if drive_connected %}<button class="btn" id="scan">Drive を見る</button>
+            {% else %}<a class="btn" href="{{ url_for('urls.drive_guide') }}">🔗 Drive連携</a>{% endif %}
+            <a class="btn sub" id="reauth" href="{{ url_for('urls.drive_guide') }}" hidden>❓ Drive（再）連携のしかた</a>
+        </div>
+    </div>
+
+    <div class="box" id="state" role="status" hidden></div>
+
+    <div class="box" id="made-box" hidden>
+        <div class="bar"><h2 id="made-h"></h2><button class="btn mini" id="copy-all">題名と短縮URLをまとめてコピー</button></div>
+        <div class="tree pane" id="made"></div>
+    </div>
+
+    <div class="box" id="new-box" hidden>
+        <div class="bar">
+            <h2 id="new-h"></h2>
+            <label class="muted"><input type="checkbox" id="all" checked> すべて選ぶ</label>
+            <button class="btn go" id="apply"></button>
+        </div>
+        <div class="tree" id="new-tree"></div>
+    </div>
+
+    <div class="box warn" id="warn-box" hidden>
+        <div class="bar"><h2 id="warn-h"></h2><span class="muted">索引はそのまま残してあります．要らなければ，一覧で 🗑 を押してください．</span></div>
+        <div class="tree pane" id="warn"></div>
+    </div>
+</div>
+{% include 'urls/_tree.html' %}
+<script>
+const $ = id => document.getElementById(id);
+const URLS = { scan: {{ url_for('urls.sync_scan')|tojson }}, apply: {{ url_for('urls.sync_apply')|tojson }}, item: {{ url_for('urls.item', item_id=0)|tojson }} };
+function say(msg, bad) { $('state').hidden = !msg; $('state').className = 'box' + (bad ? ' error' : ''); $('state').textContent = msg || ''; $('reauth').hidden = !(bad && /許可|認証|連携/.test(msg)); }
+async function post(url, data) {
+    try {
+        const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' }, body: JSON.stringify(data || {}) });
+        try { return await r.json(); }
+        catch (e) { return { ok: false, error: r.redirected ? 'ログインが切れています．ログインし直してください' : `サーバの返事を読めませんでした（HTTP ${r.status}）` }; }
+    } catch (e) { return { ok: false, error: '通信できませんでした．もう一度押してください' }; }
+}
+
+// ── まだURLの無いファイルの木．f = [ID, 名前, フォルダ, 更新, リンク] ──
+let token = '', files = [], off = new Set(), byFolder = new Map(), boxes = [];
+const under = (n, p) => !n.path || p === n.path || p.startsWith(n.path + '/');
+const PAGE = 300;
+const tree = new Tree($('new-tree'), {
+    files: (n, o) => { const L = byFolder.get(n.path) || []; return { rows: L.slice(o, o + PAGE), total: L.length }; },
+    row: f => {
+        const c = mk('input', { type: 'checkbox', checked: !off.has(f[0]), onchange: () => { c.checked ? off.delete(f[0]) : off.add(f[0]); marks(); } });
+        c.setAttribute('aria-label', f[1]); boxes.push(() => { c.checked = !off.has(f[0]); });
+        return mk('div', { className: 't-row' }, mk('div', { className: 't-name' }, mk('span', { className: 't-tw' }), c, mk('span', { className: 't-ic', textContent: '📄' }),
+            mk('a', { textContent: f[1], title: f[1], href: f[4], target: '_blank', rel: 'noopener noreferrer' })), mk('span', { className: 't-c t-dim', textContent: f[3] }));
+    },
+    folder: (n, head) => {
+        const c = mk('input', { type: 'checkbox', onchange: () => pick(n, c.checked) });
+        c.setAttribute('aria-label', n.path + ' をまとめて選ぶ'); head.querySelector('.t-tw').after(c);
+        boxes.push(() => { const k = n.offs || 0; c.checked = k < n.total; c.indeterminate = k > 0 && k < n.total; });
+        head.append(mk('span'));
+    },
+});
+function pick(n, on) { for (const f of files) if (under(n, f[2])) on ? off.delete(f[0]) : off.add(f[0]); marks(); }
+function marks() {
+    for (const n of tree.nodes.values()) n.offs = 0;
+    for (const f of files) if (off.has(f[0])) for (let n = tree.nodes.get(f[2]); n; n = n.up) n.offs++;
+    for (const b of boxes) b();
+    const n = files.length - off.size;
+    $('apply').textContent = `選んだ ${n.toLocaleString()} 件に短縮URLを付ける`; $('apply').disabled = !n;
+    $('all').checked = n > 0; $('all').indeterminate = n > 0 && off.size > 0;
+}
+async function show(list) {
+    files = list; off = new Set(list.filter(f => f[5]).map(f => f[0])); boxes = []; byFolder = new Map(); const n = {};
+    for (const f of files) { if (!byFolder.has(f[2])) byFolder.set(f[2], []); byFolder.get(f[2]).push(f); n[f[2]] = (n[f[2]] || 0) + 1; }
+    const c = new Intl.Collator('ja', { numeric: true }); for (const L of byFolder.values()) L.sort((a, b) => c.compare(a[1], b[1]));
+    tree.build(n); $('new-box').hidden = !files.length;
+    $('new-h').textContent = `まだ短縮URLの無いファイル（${files.length.toLocaleString()} 件）`;
+    if (tree.root.kids.length === 1 && !tree.root.own) tree.opt.isOpen = k => k.depth === 0; else tree.opt.isOpen = null;
+    await tree.draw(); marks();
+}
+// 折りたたんでいた枝を開いたとき，チェックの姿を合わせる
+new MutationObserver(() => { clearTimeout(marks.t); marks.t = setTimeout(marks, 0); }).observe($('new-tree'), { childList: true, subtree: true });
+
+async function scan() {
+    $('scan').disabled = true; $('new-box').hidden = $('warn-box').hidden = $('made-box').hidden = true; say('Drive を見ています…（多いときは数分かかります）');
+    const r = await post(URLS.scan);
+    $('scan').disabled = false; $('scan').textContent = 'もう一度 Drive を見る';
+    if (!r.ok) return say(r.error, true);
+    token = r.token;
+    say(`Drive のファイル ${r.files.toLocaleString()} 件（フォルダ ${r.folders.toLocaleString()}）を見ました．短縮URLのあるもの ${r.linked.toLocaleString()} 件，無いもの ${r.new.length.toLocaleString()} 件．`
+        + (r.moved ? `フォルダを移ったもの ${r.moved.toLocaleString()} 件は，置き場所を直しました．` : '')
+        + (r.outside ? `「urls」フォルダの外にあるもの ${r.outside.toLocaleString()} 件は，そのまま使えます．` : '')
+        + (r.shortcuts ? `ショートカット ${r.shortcuts.toLocaleString()} 件は対象外です．` : ''));
+    $('state').append(' ', mk('a', { textContent: '📂 Driveの「urls」フォルダを開く', href: 'https://drive.google.com/drive/folders/' + r.root, target: '_blank', rel: 'noopener noreferrer' }));
+    $('warn').replaceChildren(...r.warn.slice(0, 2000).map(w => mk('div', { className: 't-row' }, mk('a', { textContent: w.title, title: w.title, href: URLS.item.replace(/0$/, w.id) }), mk('span', { className: 't-dim', textContent: w.why }))));
+    $('warn-h').textContent = `⚠️ Driveのファイルとつながらないもの（${r.warn.length.toLocaleString()} 件）`; $('warn-box').hidden = !r.warn.length;
+    await show(r.new);
+}
+async function apply() {
+    const ids = files.filter(f => !off.has(f[0])).map(f => f[0]);
+    $('apply').disabled = $('scan').disabled = true; say('登録しています…');
+    const r = await post(URLS.apply, { ids, token });
+    $('scan').disabled = false;
+    if (!r.ok) { say(r.error, true); return marks(); }
+    const url = m => r.base + m[0];
+    $('made').replaceChildren(...r.made.slice(0, 2000).map(m => mk('div', { className: 't-row' }, mk('span', { textContent: (m[2] ? m[2] + '/' : '') + m[1], title: m[1] }), mk('a', { textContent: url(m), href: url(m), target: '_blank' }))));
+    $('made-h').textContent = `${r.made.length.toLocaleString()} 件に短縮URLを付けました` + (r.made.length > 2000 ? '（下には2,000件までを出しています）' : ''); $('made-box').hidden = false;
+    $('copy-all').onclick = async () => {
+        await navigator.clipboard.writeText(r.made.map(m => m[1] + '\t' + url(m)).join('\n'));
+        $('copy-all').textContent = '✅ コピーしました'; setTimeout(() => { $('copy-all').textContent = '題名と短縮URLをまとめてコピー'; }, 2000);
+    };
+    const done = new Set(ids); await show(files.filter(f => !done.has(f[0])).map(f => [...f.slice(0, 5), 1]));
+    say('登録しました．一覧に戻ると，フォルダごとに並んでいます．' + (r.skipped ? `すでに登録済みだったもの ${r.skipped.toLocaleString()} 件は飛ばしました．` : ''));
+}
+if ($('scan')) $('scan').onclick = scan;
+$('apply').onclick = apply;
+$('all').onchange = () => { off = new Set($('all').checked ? [] : files.map(f => f[0])); marks(); };
+</script>
+</body>
+</html>

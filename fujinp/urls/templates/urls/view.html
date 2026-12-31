@@ -82,8 +82,8 @@
             display: flex;
         }
         .preview-area iframe {
-            width: 100%; height: 100%;
-            border: none;
+            width: 100%; height: auto;
+            border: none; background: white;
             min-height: 600px;
         }
         .preview-fallback {
@@ -110,10 +110,15 @@
         <span class="url-text" id="short-url">{{ short_url }}</span>
         <button class="copy-btn" id="copy-btn" onclick="copyShortUrl()">📋 コピー</button>
     </div>
+    <a href="{{ download_url }}" class="open-drive-btn" style="background:#6b7280;">⬇ 元のファイル</a>
+    <a href="{{ drive_path }}" class="open-drive-btn" target="_blank" rel="noopener noreferrer">Driveで開く</a>
 </div>
 
-{% if item.community or item.tags or item.captured_at %}
+{% if item.community or item.tags or item.captured_at or item.drive_folder %}
 <div class="meta-bar">
+    {% if item.drive_folder %}
+    <div class="meta-item"><span class="meta-key">📂</span><span class="meta-val">{{ item.drive_folder }}</span></div>
+    {% endif %}
     {% if item.community %}
     <div class="meta-item">
         <span class="meta-key">コミュニティ:</span>

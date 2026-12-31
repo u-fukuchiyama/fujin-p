@@ -1,0 +1,83 @@
+{# エクスプローラー風の木（一覧と同期の画面で共用．v1.5）
+   Tree(box, opt)  opt.folders: {道筋: 直下のファイル数}, opt.files(node, offset) → {rows, total}, opt.row(行), opt.folder(node, 行の要素) #}
+<style>
+.tree { background: #fff; border-radius: 8px; overflow-y: scroll; overflow-x: hidden; font-size: 13px; color: #1f2937; }
+.t-row { display: grid; grid-template-columns: minmax(0, 1fr) 84px 126px 132px; align-items: center; height: 25px; padding-right: 8px; }
+.t-row > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.t-row:hover { background: #e8f1fb; }
+.t-head { position: sticky; top: 0; z-index: 2; background: #0f4c75; color: #fff; font-weight: 600; height: 28px; }
+.t-head:hover { background: #0f4c75; }
+.t-head button { background: none; border: 0; color: inherit; font: inherit; cursor: pointer; text-align: left; padding: 0 0 0 10px; }
+.t-head button + button, .t-head span { padding-left: 0; }
+.t-name { display: flex; align-items: center; gap: 5px; min-width: 0; padding-left: calc(8px + var(--d, 0) * 18px); height: 100%; }
+.t-name a, .t-name .t-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #1f2937; text-decoration: none; }
+.t-name a:hover { text-decoration: underline; color: #1b6ca8; }
+.t-path { color: #9ca3af; font-size: 12px; overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; }
+.t-tw { width: 16px; flex: none; text-align: center; background: none; border: 0; cursor: pointer; color: #4b5563; font-size: 10px; padding: 0; }
+.t-ic { flex: none; width: 18px; text-align: center; }
+.t-dir { cursor: pointer; } .t-dir .t-label { font-weight: 600; }
+.t-n { color: #9ca3af; font-size: 12px; flex: none; }
+.t-dim { color: #6b7280; font-size: 12px; }
+.t-ops { display: flex; gap: 2px; }
+.t-ops button, .t-ops a { border: 0; background: none; cursor: pointer; font-size: 13px; line-height: 21px; width: 23px; text-align: center; border-radius: 4px; text-decoration: none; padding: 0; color: #4b5563; }
+.t-ops button:hover, .t-ops a:hover { background: #cfe3f7; }
+.t-more { padding: 3px 0 3px calc(34px + var(--d, 0) * 18px); }
+.t-more button { border: 0; background: #e5e7eb; border-radius: 4px; padding: 2px 10px; font-size: 12px; cursor: pointer; }
+.t-kids { content-visibility: auto; contain-intrinsic-size: auto 500px; }
+@media (max-width: 700px) { .t-row { grid-template-columns: minmax(0, 1fr) 132px; } .t-row > .t-c { display: none; } }
+</style>
+<script>
+function mk(tag, attrs, ...kids) {
+    const e = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs || {})) k in e && k !== 'list' ? e[k] = v : e.setAttribute(k, v);
+    e.append(...kids.filter(x => x != null)); return e;
+}
+class Tree {
+    constructor(box, opt) { this.box = box; this.opt = opt; this.nodes = new Map(); }
+    // 道筋の一覧から木を組む（途中のフォルダは，ファイルが無くても補う）
+    build(folders) {
+        const root = { path: '', name: '', depth: -1, kids: [], own: folders[''] || 0, total: 0 };
+        this.nodes = new Map([['', root]]);
+        const need = p => {
+            if (this.nodes.has(p)) return this.nodes.get(p);
+            const i = p.lastIndexOf('/'), up = need(i < 0 ? '' : p.slice(0, i));
+            const n = { path: p, name: p.slice(i + 1), depth: up.depth + 1, kids: [], own: 0, total: 0, up };
+            up.kids.push(n); this.nodes.set(p, n); return n;
+        };
+        for (const [p, c] of Object.entries(folders)) if (p) need(p).own = c;
+        const c = new Intl.Collator('ja', { numeric: true });
+        const walk = n => { n.kids.sort((a, b) => c.compare(a.name, b.name)); n.total = n.own; for (const k of n.kids) { walk(k); n.total += k.total; } };
+        walk(root); this.root = root; return root;
+    }
+    async draw() { this.box.replaceChildren(); await this.fill(this.root, this.box); }
+    async fill(n, into) {
+        for (const k of n.kids) into.append(this.dir(k));
+        if (n.own) await this.page(n, into, 0);
+    }
+    async page(n, into, offset) {
+        const wait = mk('div', { className: 't-more t-dim', textContent: '読み込んでいます…' }); wait.style.setProperty('--d', n.depth + 1); into.append(wait);
+        const r = await this.opt.files(n, offset);
+        wait.remove();
+        for (const f of r.rows) { const e = this.opt.row(f); e.style.setProperty('--d', n.depth + 1); into.append(e); }
+        const got = offset + r.rows.length;
+        if (r.error || got < r.total) {
+            const b = mk('button', { type: 'button', textContent: r.error ? r.error + '（もう一度）' : `続きを表示（残り ${(r.total - got).toLocaleString()} 件）` });
+            const m = mk('div', { className: 't-more' }, b); m.style.setProperty('--d', n.depth + 1);
+            b.onclick = () => { m.remove(); this.page(n, into, got); }; into.append(m);
+        }
+    }
+    dir(n) {
+        const tw = mk('button', { type: 'button', className: 't-tw' }), ic = mk('span', { className: 't-ic' }), kids = mk('div', { className: 't-kids', hidden: true });
+        const head = mk('div', { className: 't-row t-dir', title: n.path }, mk('div', { className: 't-name' }, tw, ic,
+            mk('span', { className: 't-label', textContent: n.name }), mk('span', { className: 't-n', textContent: n.total.toLocaleString() })));
+        head.style.setProperty('--d', n.depth);
+        if (this.opt.folder) this.opt.folder(n, head);
+        const show = on => { n.open = on; kids.hidden = !on; tw.textContent = on ? '▼' : '▶'; ic.textContent = n.icon || (on ? '📂' : '📁');
+                             tw.setAttribute('aria-expanded', on); tw.setAttribute('aria-label', n.name + (on ? 'を閉じる' : 'を開く')); };
+        n.set = on => { show(on); if (on && !n.done) { n.done = true; this.fill(n, kids); } };
+        head.onclick = e => { if (e.target.closest('input,a')) return; n.set(!n.open); if (this.opt.toggled) this.opt.toggled(n); };
+        show(false); if (this.opt.isOpen && this.opt.isOpen(n)) n.set(true);
+        const w = mk('div', {}, head, kids); return w;
+    }
+}
+</script>
